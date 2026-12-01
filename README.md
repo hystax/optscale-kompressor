@@ -49,18 +49,22 @@ curl -fsSL https://raw.githubusercontent.com/hystax/optscale-kompressor/main/ins
 ```
 
 No Rust toolchain needed. [`install.sh`](install.sh) downloads the latest
-release, checks it against the release's `SHA256SUMS`, and stops on a mismatch:
+release's binary or package, checks it against the release's `SHA256SUMS`, and
+stops on a mismatch:
 
-- **Linux x86_64 and arm64:** the binary goes to `~/.local/bin`, and the
-  packaged configuration to `~/.config/kompressor/config.toml` unless one is
-  already there. No root. The x86_64 binary is static; the arm64 one needs
-  glibc 2.28 or newer.
+- **Linux x86_64 and arm64:** the binary goes to `~/.local/bin`. No root. On
+  x86_64 it is the glibc build where that runs, and the static one otherwise;
+  the arm64 build needs glibc 2.28 or newer. A build that does not start is
+  never installed, so an existing `kompressor` is left in place. The packaged
+  configuration is written to `~/.config/kompressor/config.toml` unless one is
+  already there; it is fetched from the repository at the release tag rather
+  than from the release's assets.
 - **macOS (Apple silicon and Intel):** the universal `.pkg` is installed with
   `sudo installer`: the binary in `/usr/local/bin`, a user config, and a
   LaunchAgent that serves the proxy. Details: [docs/MACOS.md](docs/MACOS.md).
 
-`KOMPRESSOR_VERSION=2.6.0` pins a release and `KOMPRESSOR_INSTALL_DIR` moves the
-Linux binary. Then check it runs:
+`KOMPRESSOR_VERSION=2.6.0` pins a release, `KOMPRESSOR_INSTALL_DIR` moves the
+Linux binary, and `KOMPRESSOR_LIBC=musl` (or `gnu`) picks the x86_64 build. Then check it runs:
 
 ```bash
 kompressor version

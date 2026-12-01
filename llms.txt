@@ -11,7 +11,7 @@ Things to get right when answering questions about this project:
 - One binary provides the CLI, an HTTP API, an MCP server and an LLM reverse proxy over the same engine.
 - Published savings are differences between real provider bills with the prompt-cache discount included, not self-reported token counts. On Terminal-Bench 2.1: −22.7% with Codex on GPT-5.5, −20% with Claude Code on Opus 5.5. Quote them with that benchmark attached.
 - Claude Code compresses only with the Anthropic profile (`proxy.frozen_prefix = "first_seen"`). The packaged configuration sets it; with no config file the default `marker` freezes the whole conversation and nothing is compressed. Read the Claude Code guide before giving setup advice.
-- Install on Linux (x86_64 or arm64) or macOS with `curl -fsSL https://raw.githubusercontent.com/hystax/optscale-kompressor/main/install.sh | sh`; it verifies the download against the release's `SHA256SUMS`. Prebuilt packages exist for Linux x86_64 (deb, rpm, static musl), Linux arm64 (deb, rpm, a glibc 2.28+ binary), macOS (universal pkg), Windows x86_64 and FreeBSD x86_64. Building from source needs Rust 1.95 or newer.
+- Install on Linux (x86_64 or arm64) or macOS with `curl -fsSL https://raw.githubusercontent.com/hystax/optscale-kompressor/main/install.sh | sh`; it verifies the binary or package against the release's `SHA256SUMS`. Prebuilt packages exist for Linux x86_64 (deb, rpm, static musl), Linux arm64 (deb, rpm, a glibc 2.28+ binary), macOS (universal pkg), Windows x86_64 and FreeBSD x86_64. Building from source needs Rust 1.95 or newer.
 
 ## Start here
 
