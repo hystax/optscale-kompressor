@@ -47,6 +47,9 @@
 //! any pause this would cover, nor for one whose `thinking` has a token budget:
 //! `max_tokens` must exceed the budget there, and changing `thinking` changes
 //! the cache key, so no cheap ping exists. Nor below [`MIN_PREFIX_TOKENS`].
+//! Nor for one that carries no `cache_control` marker where the API reads one:
+//! it wrote nothing to the cache, so a ping would read nothing and pay the
+//! whole prompt at full price.
 //!
 //! # When it stops
 //!

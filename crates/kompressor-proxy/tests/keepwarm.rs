@@ -287,6 +287,23 @@ async fn a_one_hour_request_is_not_kept_warm() {
 }
 
 #[tokio::test]
+async fn a_request_with_no_cache_marker_is_not_kept_warm() {
+    // Nothing was written to the cache, so a ping would only read the whole
+    // prompt again at full price.
+    let harness = keeping_warm(3).await;
+    answering(&harness, "tool_use", 0).await;
+    let mut body = conversation(1);
+    body["system"][0]
+        .as_object_mut()
+        .unwrap()
+        .remove("cache_control");
+    harness.post("/v1/messages", &body).await;
+    tokio::time::sleep(INTERVAL * 3).await;
+    assert!(pings(&harness).await.is_empty());
+    assert_eq!(harness.state.keepwarm().armed(), 0);
+}
+
+#[tokio::test]
 async fn it_can_be_turned_on_for_anthropic_alone() {
     let harness = Harness::with(|config| {
         config.proxy.cache_keep_warm = false;
