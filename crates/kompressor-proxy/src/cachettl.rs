@@ -52,6 +52,48 @@ pub(crate) fn extend_cache_ttl(body: &mut Value) -> usize {
     changed
 }
 
+/// Whether the body carries a `cache_control` marker anywhere the Messages
+/// API reads one — the same places [`extend_cache_ttl`] looks. A body without
+/// one writes nothing to the provider's cache, so there is nothing to read
+/// back or keep warm.
+pub(crate) fn marks_cache(body: &Value) -> bool {
+    let Some(object) = body.as_object() else {
+        return false;
+    };
+    let blocks = |value: Option<&Value>| -> bool {
+        value
+            .and_then(Value::as_array)
+            .is_some_and(|blocks| blocks.iter().any(marked))
+    };
+    marked(body)
+        || blocks(object.get("system"))
+        || blocks(object.get("tools"))
+        || object
+            .get("messages")
+            .and_then(Value::as_array)
+            .is_some_and(|messages| {
+                messages.iter().any(|message| {
+                    message
+                        .get("content")
+                        .and_then(Value::as_array)
+                        .is_some_and(|content| {
+                            content.iter().any(|block| {
+                                marked(block)
+                                    || (block.get("type").and_then(Value::as_str)
+                                        == Some("tool_result")
+                                        && blocks(block.get("content")))
+                            })
+                        })
+                })
+            })
+}
+
+fn marked(block: &Value) -> bool {
+    block
+        .get("cache_control")
+        .is_some_and(|marker| !marker.is_null())
+}
+
 fn upgrade_block(block: &mut Value) -> usize {
     block.as_object_mut().map_or(0, upgrade)
 }
@@ -119,6 +161,42 @@ mod tests {
         let before = body.clone();
         assert_eq!(extend_cache_ttl(&mut body), 0);
         assert_eq!(body, before);
+    }
+
+    #[test]
+    fn a_marker_is_found_wherever_the_api_reads_one() {
+        let text = |marker: Value| json!({"type": "text", "text": "x", "cache_control": marker});
+        let mark = json!({"type": "ephemeral"});
+        for body in [
+            json!({"cache_control": mark, "messages": []}),
+            json!({"system": [text(mark.clone())], "messages": []}),
+            json!({"tools": [{"name": "Bash", "input_schema": {}, "cache_control": mark}]}),
+            json!({"messages": [{"role": "user", "content": [text(mark.clone())]}]}),
+            json!({"messages": [{"role": "user", "content": [
+                {"type": "tool_result", "tool_use_id": "t", "content": [text(mark.clone())]}
+            ]}]}),
+        ] {
+            assert!(marks_cache(&body), "{body}");
+        }
+    }
+
+    #[test]
+    fn a_body_the_api_reads_no_marker_in_is_unmarked() {
+        for body in [
+            json!({"system": "plain", "messages": [{"role": "user", "content": "hi"}]}),
+            json!({"system": [{"type": "text", "text": "x", "cache_control": null}]}),
+            // The agent's own data and a schema property, not markers.
+            json!({"messages": [{"role": "assistant", "content": [
+                {"type": "tool_use", "id": "t", "name": "Write",
+                 "input": {"content": {"cache_control": {"type": "ephemeral"}}}}
+            ]}]}),
+            json!({"tools": [{"name": "Api", "input_schema": {"properties": {
+                "cache_control": {"type": "object"}
+            }}}]}),
+            json!([1, 2]),
+        ] {
+            assert!(!marks_cache(&body), "{body}");
+        }
     }
 
     #[test]

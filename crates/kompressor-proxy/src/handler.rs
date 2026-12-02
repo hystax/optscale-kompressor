@@ -568,6 +568,12 @@ fn keep_warm_for(
             &parsed
         }
     };
+    // A request with no marker wrote nothing to the cache, so a ping would
+    // read nothing either: the whole prompt again at full price, with no later
+    // read to pay it back.
+    if !crate::cachettl::marks_cache(sent) {
+        return None;
+    }
     let ping = crate::keepwarm::Ping::for_request(
         sent,
         url,
