@@ -196,7 +196,11 @@ fn compress_json_reports_the_type_the_sizes_and_the_handles() {
 #[test]
 fn compress_takes_the_configured_mode_unless_a_mode_flag_is_given() {
     let dir = tempfile::tempdir().unwrap();
-    let config = write(dir.path(), "lossless.toml", "[engine]\nmode = \"lossless\"\n");
+    let config = write(
+        dir.path(),
+        "lossless.toml",
+        "[engine]\nmode = \"lossless\"\n",
+    );
     let config = config.to_str().unwrap();
 
     let value_of = |args: &[&str], env: &[(&str, &str)]| -> serde_json::Value {
@@ -238,7 +242,10 @@ fn compress_takes_the_configured_mode_unless_a_mode_flag_is_given() {
         "the structured environment name sets the mode"
     );
     assert_eq!(
-        value_of(&["--mode", "lossless"], &[("KOMPRESSOR_MODE", "aggressive")])["mode"],
+        value_of(
+            &["--mode", "lossless"],
+            &[("KOMPRESSOR_MODE", "aggressive")]
+        )["mode"],
         "lossless",
         "an explicit flag overrides the environment"
     );
