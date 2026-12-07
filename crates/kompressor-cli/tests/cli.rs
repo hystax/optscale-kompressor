@@ -189,6 +189,67 @@ fn compress_json_reports_the_type_the_sizes_and_the_handles() {
     );
 }
 
+/// Precedence for `compress`: an explicit `--mode` beats the configuration
+/// (file or environment), and the configuration beats the built-in default.
+/// Without this, a config that says `mode = "lossless"` was silently replaced
+/// by clap's default.
+#[test]
+fn compress_takes_the_configured_mode_unless_a_mode_flag_is_given() {
+    let dir = tempfile::tempdir().unwrap();
+    let config = write(dir.path(), "lossless.toml", "[engine]\nmode = \"lossless\"\n");
+    let config = config.to_str().unwrap();
+
+    let value_of = |args: &[&str], env: &[(&str, &str)]| -> serde_json::Value {
+        let mut command = kompressor();
+        command.env_remove("KOMPRESSOR_MODE");
+        command.env_remove("KOMPRESSOR__ENGINE__MODE");
+        for (key, value) in env {
+            command.env(key, value);
+        }
+        let assert = command
+            .args(["compress", "--json"])
+            .args(args)
+            .write_stdin(varying_log())
+            .assert()
+            .success();
+        serde_json::from_slice(&assert.get_output().stdout).expect("one JSON object")
+    };
+
+    // the configuration file
+    assert_eq!(
+        value_of(&["--config", config], &[])["mode"],
+        "lossless",
+        "configured mode, no flag"
+    );
+    assert_eq!(
+        value_of(&["--config", config, "--mode", "recoverable"], &[])["mode"],
+        "recoverable",
+        "an explicit flag overrides the configuration"
+    );
+    // the environment, flat and structured, with no file
+    assert_eq!(
+        value_of(&[], &[("KOMPRESSOR_MODE", "lossless")])["mode"],
+        "lossless",
+        "the flat environment name sets the mode"
+    );
+    assert_eq!(
+        value_of(&[], &[("KOMPRESSOR__ENGINE__MODE", "aggressive")])["mode"],
+        "aggressive",
+        "the structured environment name sets the mode"
+    );
+    assert_eq!(
+        value_of(&["--mode", "lossless"], &[("KOMPRESSOR_MODE", "aggressive")])["mode"],
+        "lossless",
+        "an explicit flag overrides the environment"
+    );
+    // nothing configured: the built-in default, which is recoverable
+    assert_eq!(
+        value_of(&[], &[])["mode"],
+        "recoverable",
+        "the built-in default with no configuration"
+    );
+}
+
 #[test]
 fn detect_json_names_the_type_and_the_compressor_it_selects() {
     let assert = kompressor()

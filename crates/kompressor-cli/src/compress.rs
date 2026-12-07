@@ -23,7 +23,8 @@ fn load_engine(path: Option<&std::path::Path>) -> Result<EngineOptions, CliError
 pub struct CompressArgs {
     pub file: Option<String>,
     pub config: Option<std::path::PathBuf>,
-    pub mode: Mode,
+    /// An explicit mode; `None` keeps the configured one.
+    pub mode: Option<Mode>,
     pub role: String,
     pub forced: Option<ForcedType>,
     pub json: bool,
@@ -71,8 +72,10 @@ pub fn compress(args: CompressArgs) -> CliResult {
     // into two identical runs.
     let config = kompressor_core::Config::load(args.config.as_deref())
         .map_err(|e| CliError::Usage(e.to_string()))?;
+    // Precedence: an explicit `--mode`, then the configuration (file or
+    // environment), then the built-in default already in that configuration.
     let options = EngineOptions {
-        mode: args.mode,
+        mode: args.mode.unwrap_or(config.engine.mode),
         ..config.engine.clone()
     };
     options
