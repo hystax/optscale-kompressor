@@ -182,9 +182,9 @@ struct CompressCmd {
     /// the way the server would.
     #[arg(long)]
     config: Option<PathBuf>,
-    /// aggressive, lossless or recoverable.
-    #[arg(long, default_value = "recoverable", value_parser = parse_mode)]
-    mode: Mode,
+    /// aggressive, lossless or recoverable. Omit it to use the configured mode.
+    #[arg(long, value_parser = parse_mode)]
+    mode: Option<Mode>,
     /// Role the payload arrived as. A protected role is left untouched.
     #[arg(long, default_value = "tool")]
     role: String,
