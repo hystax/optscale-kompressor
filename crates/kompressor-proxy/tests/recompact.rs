@@ -456,6 +456,7 @@ async fn a_partial_read_does_not_supersede_the_whole_file() {
     assert!(!the_read(&sent[3]).starts_with("[Read superseded"));
 }
 
+#[cfg(feature = "code-aware")]
 fn handlers() -> String {
     (0..12)
         .map(|n| {
@@ -472,6 +473,7 @@ fn handlers() -> String {
 
 /// The Anthropic profile: source is left alone, because a body elided from a
 /// file in use is fetched straight back.
+#[cfg(feature = "code-aware")]
 fn maturing(matured: bool) -> impl FnOnce(&mut Config) {
     move |config| {
         first_seen(ColdRecompact::Observed)(config);

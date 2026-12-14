@@ -7,9 +7,14 @@ license.workspace = true
 repository.workspace = true
 description = "OptScale Kompressor as an MCP server: the compress and retrieve operations as tools an agent runtime can call."
 
+[features]
+default = ["code-aware"]
+# Source-code compression with tree-sitter, as in the other crates.
+code-aware = ["kompressor-core/code-aware"]
+
 [dependencies]
-kompressor-core = { path = "../kompressor-core" }
-kompressor-engine = { path = "../kompressor-engine" }
+kompressor-core = { path = "../kompressor-core", default-features = false }
+kompressor-engine = { path = "../kompressor-engine", default-features = false }
 kompressor-stats = { path = "../kompressor-stats" }
 kompressor-store = { path = "../kompressor-store" }
 
@@ -17,6 +22,7 @@ rmcp = { version = "3.11.0", features = ["server", "client", "macros", "transpor
 schemars = "1"
 
 axum = { workspace = true }
+futures-util = { workspace = true }
 http = { workspace = true }
 tokio = { workspace = true }
 tracing = { workspace = true }

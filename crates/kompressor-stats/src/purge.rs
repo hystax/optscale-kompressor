@@ -122,6 +122,9 @@ pub struct Purged {
     pub content_bytes: Option<u64>,
     /// Whether the days were rolled up before their rows went.
     pub rolled_up: bool,
+    /// Context rows in the tenant/date window that cannot be checked against
+    /// the requested labels. These are unknown matches, never deletions.
+    pub unavailable_labels: u64,
 }
 
 /// Do — or, with `dry_run`, rehearse — `kind` over `scope` on the database
@@ -150,6 +153,7 @@ pub fn purge(
         OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX,
     )?;
     conn.execute_batch("PRAGMA busy_timeout=5000;")?;
+    conn.execute_batch("PRAGMA foreign_keys=ON;")?;
     if !crate::schema::has_table(&conn, "request_context")? {
         return Err(StatsError::Invalid(
             "this statistics database predates request provenance (schema v13); let the \
@@ -162,6 +166,23 @@ pub fn purge(
     let mut tables = BTreeMap::new();
     let mut rolled_up = false;
     let mut content_bytes = None;
+    let unavailable_labels = if scope.run_id.is_some() || scope.experiment_id.is_some() {
+        tx.query_row(
+            "SELECT count(*) FROM request_context WHERE (?1 IS NULL OR tenant=?1)
+             AND (?2 IS NULL OR time_ms<?2)
+             AND ((?3 AND json_extract(context,'$.run_id') IS NULL)
+               OR (?4 AND json_extract(context,'$.experiment_id') IS NULL))",
+            rusqlite::params![
+                scope.tenant,
+                scope.before_ms,
+                scope.run_id.is_some(),
+                scope.experiment_id.is_some()
+            ],
+            |row| row.get::<_, i64>(0),
+        )? as u64
+    } else {
+        0
+    };
     match kind {
         PurgeKind::Rows if scope.by_day_only() => {
             let cutoff = scope.before_ms.unwrap_or(0);
@@ -187,46 +208,36 @@ pub fn purge(
             // `request_context` last: the run and experiment filters of the
             // other tables are read from it.
             for table in [
+                "proxy_requests",
                 "optimization_events",
                 "retrieval_events",
                 "protected_ref_events",
-                "proxy_requests",
                 "request_context",
             ] {
                 let (filter, values) = filter(&scope, table);
-                let n = tx.execute(
-                    &format!("DELETE FROM {table} AS t WHERE {filter}"),
-                    params_from_iter(values),
-                )?;
+                let delete = || {
+                    Ok(tx.execute(
+                        &format!("DELETE FROM {table} AS t WHERE {filter}"),
+                        params_from_iter(values),
+                    )?)
+                };
+                // Proxy rows go first, so the unindexed child check can be
+                // skipped as in retention unless an imported link remains.
+                let n = if table == "optimization_events" {
+                    crate::retention::delete_compressions(&tx, delete)?
+                } else {
+                    delete()?
+                };
+                if table == "optimization_events" && n > 0 {
+                    crate::history::forget_removed(&tx, None, scope.tenant.as_deref())?;
+                }
                 tables.insert(table.to_string(), n as u64);
             }
         }
         PurgeKind::Context => {
-            // The analysis history reads the settings of requests it has not
-            // archived yet: archive them first, and nothing it reports
-            // changes when the copy goes.
-            let now = std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map_or(0, |d| d.as_millis() as i64);
-            crate::history::archive_before(&tx, scope.before_ms.unwrap_or(now).min(now))?;
-            let (filter, values) = filter(&scope, "request_context");
-            let bytes: i64 = tx.query_row(
-                &format!(
-                    "SELECT COALESCE(SUM(length(CAST(context AS BLOB))), 0)
-                     FROM request_context AS t WHERE context IS NOT NULL AND {filter}"
-                ),
-                params_from_iter(values.clone()),
-                |row| row.get(0),
-            )?;
-            content_bytes = Some(bytes.max(0) as u64);
-            let n = tx.execute(
-                &format!(
-                    "UPDATE request_context AS t SET context = NULL
-                     WHERE context IS NOT NULL AND {filter}"
-                ),
-                params_from_iter(values),
-            )?;
-            tables.insert("request_context".to_string(), n as u64);
+            let (n, bytes) = trim_matching(&tx, &scope, usize::MAX)?;
+            content_bytes = Some(bytes);
+            tables.insert("request_context".to_string(), n);
         }
     }
     tables.retain(|_, n| *n > 0);
@@ -245,6 +256,7 @@ pub fn purge(
         freed_bytes,
         content_bytes,
         rolled_up,
+        unavailable_labels,
     })
 }
 
@@ -257,13 +269,69 @@ pub(crate) fn trim_contexts(
     older_than_ms: i64,
     limit: usize,
 ) -> Result<u64, StatsError> {
-    crate::history::archive_before(conn, older_than_ms)?;
-    Ok(conn.execute(
-        "UPDATE request_context SET context = NULL WHERE rowid IN (
-           SELECT rowid FROM request_context
-            WHERE time_ms < ?1 AND context IS NOT NULL LIMIT ?2)",
-        rusqlite::params![older_than_ms, limit as i64],
-    )? as u64)
+    let scope = PurgeScope {
+        before_ms: Some(older_than_ms),
+        ..Default::default()
+    };
+    Ok(trim_matching(conn, &scope, limit)?.0)
+}
+
+/// Select a bounded batch of keys, archive and clear exactly those keys in
+/// the caller's transaction. Rows already cleared drop out of the next batch.
+fn trim_matching(
+    conn: &Connection,
+    scope: &PurgeScope,
+    mut limit: usize,
+) -> Result<(u64, u64), StatsError> {
+    let (filter, values) = filter(scope, "request_context");
+    // A keyset cursor on (time_ms, rowid): each batch starts after the last
+    // row the previous one read. Restarting from the oldest row made every
+    // batch step over all the rows earlier batches had already cleared, so
+    // a large manual trim cost grew with the square of its batches. Rows are
+    // only cleared here, in this transaction, so nothing new can appear
+    // behind the cursor.
+    let n = values.len();
+    let mut select = conn.prepare(&format!(
+        "SELECT tenant,request_id,length(CAST(context AS BLOB)),time_ms,rowid
+         FROM request_context AS t
+         WHERE context IS NOT NULL AND {filter}
+           AND (time_ms,rowid) > (?{a},?{b})
+         ORDER BY time_ms,rowid LIMIT ?{c}",
+        a = n + 1,
+        b = n + 2,
+        c = n + 3
+    ))?;
+    let (mut total, mut bytes) = (0, 0);
+    let mut after = (i64::MIN, i64::MIN);
+    while limit > 0 {
+        let batch = limit.min(2048);
+        let mut keys = BTreeMap::<String, Vec<String>>::new();
+        let mut rows = select.query(params_from_iter(values.iter().chain([
+            &Value::Integer(after.0),
+            &Value::Integer(after.1),
+            &Value::Integer(batch as i64),
+        ])))?;
+        let mut found = 0;
+        while let Some(row) = rows.next()? {
+            keys.entry(row.get(0)?).or_default().push(row.get(1)?);
+            bytes += row.get::<_, i64>(2)? as u64;
+            after = (row.get(3)?, row.get(4)?);
+            found += 1;
+        }
+        drop(rows);
+        for (tenant, ids) in keys {
+            let ids = serde_json::to_string(&ids)?;
+            crate::history::archive_requests(conn, &tenant, &ids)?;
+            total+=conn.prepare_cached("UPDATE request_context SET context=NULL
+                WHERE tenant=?1 AND request_id IN (SELECT value FROM json_each(?2)) AND context IS NOT NULL")?
+                .execute(rusqlite::params![tenant,ids])? as u64;
+        }
+        if found < batch {
+            break;
+        }
+        limit -= found;
+    }
+    Ok((total, bytes))
 }
 
 /// The `WHERE` clause matching `scope` on `table` (aliased `t`) and the

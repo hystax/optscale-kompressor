@@ -2785,24 +2785,28 @@ async fn buffered_response(
     started: Instant,
 ) -> Response {
     let path = outbound.path();
+    let max_body = state.core.config().proxy.max_body_bytes;
     let relayed = match nonstream::run(
         outbound,
         family,
         retriever.as_ref(),
         budget,
         &state.failopen,
+        max_body,
     )
     .await
     {
         Ok(relayed) => relayed,
         Err(error) => {
-            tracing::warn!(request_id = %request_id, %path, %error, "the upstream could not be reached; answered 502");
+            let message = match error {
+                crate::upstream::BodyError::TooLarge { .. } => {
+                    "the upstream response exceeded proxy.max_body_bytes"
+                }
+                crate::upstream::BodyError::Transport(_) => "the upstream could not be reached",
+            };
+            tracing::warn!(request_id = %request_id, %path, %error, "{message}; answered 502");
             recorder.finish(None, 0, 0, None, started, Some(error.to_string()));
-            return error_response(
-                StatusCode::BAD_GATEWAY,
-                "the upstream could not be reached",
-                &request_id,
-            );
+            return error_response(StatusCode::BAD_GATEWAY, message, &request_id);
         }
     };
 
@@ -2881,7 +2885,29 @@ async fn stream_response(
     // An error, or a response that is not an event stream after all, is a whole
     // body: relaying it as one is both simpler and what the client expects.
     if !status.is_success() || !is_event_stream(upstream.headers(), prepared.stream) {
-        let body = upstream.bytes().await.unwrap_or_default();
+        let max_body = state.core.config().proxy.max_body_bytes;
+        let body = match crate::upstream::read_bounded(upstream, max_body).await {
+            Ok(body) => body,
+            Err(error) => {
+                recorder.finish(
+                    Some(status.as_u16()),
+                    0,
+                    0,
+                    None,
+                    started,
+                    Some(error.to_string()),
+                );
+                let message = match error {
+                    crate::upstream::BodyError::TooLarge { .. } => {
+                        "the upstream response exceeded proxy.max_body_bytes"
+                    }
+                    crate::upstream::BodyError::Transport(_) => {
+                        "the upstream response was incomplete"
+                    }
+                };
+                return error_response(StatusCode::BAD_GATEWAY, message, &request_id);
+            }
+        };
         recorder.finish(Some(status.as_u16()), 0, 0, None, started, None);
         let mut response = Response::new(Body::from(body));
         *response.status_mut() = status;

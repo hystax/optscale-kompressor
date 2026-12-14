@@ -192,11 +192,17 @@
     "the source_code bucket is that disassembly and numbered source the agent read",
     "by line. ALL@recoverable still equals the recorded baseline's 43.95%. So ALL",
     "44→40, source_code 40→22, 8k-32k 51.5→43 and `size:<8k` 22.5→19, each about",
-    "4pp under the new value."
+    "4pp under the new value.",
+    "",
+    "2026-12-14 strict lossless exception. Separated repeats must retain",
+    "their positions. Global folding made the old numbers irreversible.",
+    "894 payloads, measured via direct replay and HTTP. ALL 0.6950%,",
+    "<8k 0.8177%, 8k-32k 0.9045%. Only these three floors change.",
+    "The HTTP suite now also expands adjacent counts and compares exact bytes."
   ],
   "floors": {
     "ALL@aggressive": 40.0,
-    "ALL@lossless": 1.5,
+    "ALL@lossless": 0.6,
     "ALL@recoverable": 40.0,
     "build@aggressive": 61.0,
     "build@recoverable": 61.0,
@@ -216,8 +222,8 @@
     "size:<8k@aggressive": 19.0,
     "size:8k-32k@recoverable": 43.0,
     "size:8k-32k@aggressive": 43.0,
-    "size:<8k@lossless": 1.5,
-    "size:8k-32k@lossless": 6.0,
+    "size:<8k@lossless": 0.7,
+    "size:8k-32k@lossless": 0.8,
     "size:>=32k@recoverable": 82.0,
     "size:>=32k@aggressive": 82.0
   }

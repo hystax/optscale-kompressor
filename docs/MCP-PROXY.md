@@ -109,6 +109,7 @@ command = "npx"
 args = ["-y", "@modelcontextprotocol/server-filesystem", "/home/YOUR_USER/work"]
 compress = true
 startup_timeout = "60s"   # to answer initialize; the default
+list_timeout = "10s"      # to answer each tools/list; the default
 ```
 
 Each `name` must be unique and must not contain `__`, the separator between a
@@ -235,6 +236,7 @@ and what to ask is "did you call retrieve", not "do you see markers".
 | the server fails to start, `TOML parse error` near `[[mcp.servers]]` | stale binary; it does not know the key |
 | only our four tools, nothing prefixed | a `command` that is not on PATH for the spawning process, one that exits immediately, an entry with no `command` (or a `url`), or `KOMPRESSOR_MCP_FRONTED` set in the launching environment |
 | the session is slow to start, then one server's tools are missing | that server did not answer `initialize` within its `startup_timeout` (default 60 s) and was killed; raise it for a slow first `npx` download |
+| one server's tools missing from some listings, others' present | that server did not answer `tools/list` within its `list_timeout` (default 10 s); up to eight server requests run concurrently across listings, with the timeout starting when a slot opens |
 | one of two entries' tools missing | both have the same `name`; the later one is skipped |
 | `mcp server … could not run …` in a result | the fronted server failed; its other tools and ours keep working by design |
 | a marker with no handle | a lossless fold, or `mode` is not `recoverable` |

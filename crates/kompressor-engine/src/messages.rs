@@ -2502,6 +2502,7 @@ mod tests {
 
     /// Twelve functions of forty-odd lines each: bodies past the length the
     /// code compressor elides.
+    #[cfg(feature = "code-aware")]
     fn source_file() -> String {
         (0..12)
             .map(|n| {
@@ -2528,6 +2529,7 @@ mod tests {
     };
 
     /// The profile that leaves source alone, as the Anthropic one does.
+    #[cfg(feature = "code-aware")]
     fn without_code_elision() -> EngineOptions {
         EngineOptions {
             enable_code_aware: false,

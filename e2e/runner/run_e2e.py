@@ -1170,6 +1170,38 @@ def keep_warm() -> None:
           f"{before} before, {len(pings_seen())} after")
 
 
+def strict_lossless_round_trips() -> None:
+    """A shorter log must retain line order, blank lines and the last LF."""
+    print("\nstrict lossless log folding")
+    frame = "Chunk ID: alpha\nWall time: 0.1 seconds\nProcess exited with code 1\nOutput:\n"
+    line = "waiting indefinitely for a response from the service"
+    other = "received the next event from the service"
+    # Keep both runs and separated copies outside the default 20-line tail.
+    tail = [f"final event {i} acknowledged" for i in range(20)]
+    lines = [line] * 18 + [other, line, "", line] + [other] * 12 + tail
+    for ending in ("", "\n"):
+        original = frame + "\n".join(lines) + ending
+        folded = compress_raw(original, "lossless")
+        label = "with final LF" if ending else "without final LF"
+        check(len(folded) < len(original) and " [×18]" in folded and " [×12]" in folded,
+              f"adjacent identical lines actually fold {label}")
+        expanded = []
+        for row in folded.split("\n"):
+            match = re.fullmatch(r"(.*) \[×([1-9][0-9]*)\]", row)
+            if match and int(match[2]) <= len(lines):
+                expanded.extend([match[1]] * int(match[2]))
+            else:
+                expanded.append(row)
+        check("\n".join(expanded).encode() == original.encode(),
+              f"counts expand to the exact original bytes {label}")
+    for label, prefix in [("literal count", "literal [×3]\n"),
+                          ("mixed terminators", "mixed\r\n"),
+                          ("Unicode line separator", "mixed\u2028")]:
+        original = frame + prefix + "\n".join(lines)
+        check(compress_raw(original, "lossless") == original,
+              f"strict lossless preserves {label} verbatim")
+
+
 def efficiency(floors: dict) -> None:
     """Compression per detected type, through the HTTP surface, in every mode.
 
@@ -1299,6 +1331,7 @@ def main() -> int:
     cross_turn_fold_needs_no_handle()
     declines_are_honest()
     keep_warm()
+    strict_lossless_round_trips()
     efficiency(floors)
 
     for note in notes:

@@ -26,7 +26,7 @@ use kompressor_wire::ApiFamily;
 use crate::failopen::{FailOpen, Stage};
 use crate::retrieve::{Budget, Retriever};
 use crate::turn::{self, Turn};
-use crate::upstream::Outbound;
+use crate::upstream::{BodyError, Outbound};
 
 /// What the buffered path produced.
 pub(crate) struct Relayed {
@@ -49,7 +49,8 @@ pub(crate) async fn run(
     retriever: Option<&Retriever>,
     mut budget: Budget,
     failopen: &FailOpen,
-) -> Result<Relayed, reqwest::Error> {
+    max_body: usize,
+) -> Result<Relayed, BodyError> {
     let mut rounds = 0u32;
     let mut injected = 0u32;
     // usage of the rounds the client will never see
@@ -88,12 +89,14 @@ pub(crate) async fn run(
                 if rounds > 0 {
                     failopen.record(Stage::RetrieveRound, &error);
                 }
-                return Err(error);
+                return Err(error.into());
             }
         };
         let status = response.status();
         let headers = response.headers().clone();
-        let body = match response.bytes().await {
+        // Bounded like the request: a reply past `proxy.max_body_bytes` is an
+        // error, never a truncated body relayed as complete.
+        let body = match crate::upstream::read_bounded(response, max_body).await {
             Ok(body) => body,
             Err(error) => {
                 if rounds > 0 {

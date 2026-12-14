@@ -179,7 +179,11 @@ over `core`, so adding a fourth costs nothing the others have to know about.
 
 `engine`'s own dependencies are `serde`, `serde_json`, `regex`, `memchr`,
 `blake2`, `base64`, `flate2`, `csv`, `once_cell`, `tracing`, and — behind the
-default `code-aware` feature — `tree-sitter` with nine grammar crates. There is
+default `code-aware` feature — `tree-sitter` with nine grammar crates. Every
+workspace crate that depends on `engine`, `core`, `server` or `mcp` does so with
+`default-features = false`; Cargo unifies features across the workspace, so
+one default dependency would bring the grammars back into a
+`--no-default-features` build. There is
 no `tokio` in `engine`, `store`, `stats`, `wire` or `bench`. `core` has it for
 one thing: the semaphore that admits engine work (`AppCore::engine_slots`), which
 has to be awaited by the surfaces that share it. Nothing in `core` spawns a
@@ -1463,7 +1467,7 @@ Tool descriptions and the server `instructions` spell out every marker shape fro
 
 - **Streamable HTTP** at `/mcp` on the shared listener: stateless — each POST independent, JSON responses — so the surface scales horizontally without sticky sessions. The header set read for tenant resolution is the same as §10.2. Origin/Host checks are configurable (`mcp.allowed_hosts`, default any, because the usual deployment is an internal service reached by its own DNS name). An SDK default of localhost-only host checking rejects exactly that request as misdirected: the caller's connection hangs and the retrieval capability silently never registers.
 - **stdio** via `kompressor mcp serve [--config PATH]`. An agent runtime spawns this process and speaks JSON-RPC down the pipe, so there is no connection to read a credential from: the tenant is fixed for the life of the process and resolved once at startup, through the same `Authenticator` the HTTP surface uses (`KOMPRESSOR_API_KEY`, or `KOMPRESSOR_SECRET` with `KOMPRESSOR_TENANT`). It opens the same SQLite files a running `serve` uses, WAL making one writer and many readers safe across processes, so a local proxy and a stdio tool server share one set of retained fragments and a handle minted by either resolves through the other. Logging goes to stderr on this path, at `log.level` and in `log.format` like any other command, because stdout is the protocol and one stray line there is a protocol violation the runtime reports as a broken server.
-- **Proxy mode**, on the stdio transport only: when `[[mcp.servers]]` names servers (`name`, and exactly one of `command` with optional `args` and `env`, or `url`, which is not supported yet and skipped; `compress`, default true), `mcp serve` spawns each one (`startup_timeout`, default 60 s, bounds its `initialize`), lists our four tools first and theirs as `<name>__<tool>`, forwards a call for theirs with its arguments as sent, and passes the text blocks of the result through `compress_raw`. An entry that cannot be fronted — misconfigured, a name already used by an earlier entry or holding `__`, a command that does not start or does not answer in time — is skipped with a `warn` on stderr, and the rest are served. Every spawned server gets `KOMPRESSOR_MCP_FRONTED=1`, and a process started with it ignores its own `[[mcp.servers]]`, so a configuration that fronts this binary cannot recurse. A spawned server inherits the environment except for what this process authenticates with — `KOMPRESSOR_API_KEY`, `KOMPRESSOR_SECRET`, `KOMPRESSOR_TENANT` — which it is given only if its entry's `env` names it. Calls to one server are not serialised: a slow call delays neither another call to it nor `tools/list`. The HTTP transport does not front servers. Setup: [MCP-PROXY.md](MCP-PROXY.md); layout and decisions: [design/MCP-PROXY.md](design/MCP-PROXY.md).
+- **Proxy mode**, on the stdio transport only: when `[[mcp.servers]]` names servers (`name`, and exactly one of `command` with optional `args` and `env`, or `url`, which is not supported yet and skipped; `compress`, default true), `mcp serve` spawns each one (`startup_timeout`, default 60 s, bounds its `initialize`), lists our four tools first and theirs as `<name>__<tool>`, forwards a call for theirs with its arguments as sent, and passes the text blocks of the result through `compress_raw`. An entry that cannot be fronted — misconfigured, a name already used by an earlier entry or holding `__`, a command that does not start or does not answer in time — is skipped with a `warn` on stderr, and the rest are served. Every spawned server gets `KOMPRESSOR_MCP_FRONTED=1`, and a process started with it ignores its own `[[mcp.servers]]`, so a configuration that fronts this binary cannot recurse. A spawned server inherits the environment except for what this process authenticates with — `KOMPRESSOR_API_KEY`, `KOMPRESSOR_SECRET`, `KOMPRESSOR_TENANT` — which it is given only if its entry's `env` names it. Calls to one server are not serialised: a slow call delays neither another call to it nor `tools/list`. `tools/list` shares eight concurrent requests across listings, each under its `list_timeout` (default 10 s); one that misses it contributes no tools to that listing, and the others keep configured order. The HTTP transport does not front servers. Setup: [MCP-PROXY.md](MCP-PROXY.md); layout and decisions: [design/MCP-PROXY.md](design/MCP-PROXY.md).
 
 ### 11.3 Session hints
 
@@ -1568,7 +1572,9 @@ Tool-call **arguments** in assistant turns are never touched; tool **outputs** a
      forwarded request names (content-addressed, expire normally) — no saving, no promotion
    file (revert on failed retention; enqueue stats; non-blocking) only after the race is won
    write slots back; if any marker present and inject_retrieve_tool ⇒ add the tool definition (§12.6)
-6. forward upstream (reqwest, streaming), header policy (§12.7); if stream ⇒ SSE relay (§12.6/§12.9)
+6. forward upstream (reqwest, streaming), header policy (§12.7); if stream ⇒ SSE relay (§12.6/§12.9);
+   a reply read whole (buffered, an error, or a non-SSE answer to a stream request) is bounded by
+   proxy.max_body_bytes too — over it ⇒ 502 naming the setting, recorded, never a cut body
 7. capture usage (usage object or final SSE chunk); enqueue ProxyRequest event; touch protected refs
 ```
 
@@ -2314,7 +2320,7 @@ enabled = true
 path    = "/mcp"
 servers = []                        # [[mcp.servers]] to front from `mcp serve`, §11.2;
                                     # each: name, command, args, env, url, compress = true,
-                                    # startup_timeout = "60s"
+                                    # startup_timeout = "60s", list_timeout = "10s"
 allowed_hosts = []                  # empty = accept any Host
 max_retrievals_per_minute = 120
 
@@ -2434,6 +2440,10 @@ Designed in this document but **not built**: `migrate` (schemas are
 applied on open), `compress --ephemeral`, and the `bench sample`, `needles`
 and `calibrate-tokens` subcommands (§18.6 describes the metrics). `bench
 replay` and `bench extract` ship.
+
+`compress` and `detect` read at most `server.max_body_bytes` (default 64 MiB)
+from the file or standard input, the bound the HTTP API puts on the same
+payload; a larger input is a usage error naming the setting.
 
 `bench replay` is the one command that does **not** consult configuration
 discovery. Every other command reads `$KOMPRESSOR_CONFIG`, then

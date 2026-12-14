@@ -34,7 +34,7 @@ use crate::markers::{fold_suffix, has_marker, omission_marker};
 use crate::options::EngineOptions;
 use crate::preamble::split_harness_preamble;
 use crate::refs::RefCollector;
-use crate::text::{chars_len, is_blank, join_lines, split_lines};
+use crate::text::{chars_len, is_blank, is_line_boundary, join_lines, split_lines};
 use crate::types::Context;
 
 /// A separator line that names what follows: `==== file ====`, `--- section ---`,
@@ -258,6 +258,32 @@ pub fn crush_log(
     }
 }
 
+// A count cannot encode positions. Only the legacy non-strict mode
+// permits a global fold, and never when the caller requested adjacency.
+fn fold_identity(opts: &EngineOptions, identity: Identity) -> Identity {
+    match identity {
+        _ if !opts.is_lossless() => identity,
+        Identity::AdjacentValues | Identity::AdjacentExact => Identity::AdjacentExact,
+        _ if opts.declines_as_lossless() => Identity::AdjacentExact,
+        _ => Identity::Exact,
+    }
+}
+
+// The template renderer joins with LF. Decline other separators in strict
+// mode and restore the final terminator that split_lines strips.
+fn finish_fold(body: &str, opts: &EngineOptions, mut out: String) -> Option<String> {
+    if opts.declines_as_lossless() {
+        // A literal count and a count we generated have the same spelling.
+        if body.contains("[×") || body.chars().any(|c| c != '\n' && is_line_boundary(c)) {
+            return None;
+        }
+        if body.ends_with('\n') {
+            out.push('\n');
+        }
+    }
+    Some(out)
+}
+
 /// Fold `content` by template only, never by score.
 ///
 /// For callers that offer a payload to the fold as a *second reading* of
@@ -276,14 +302,12 @@ pub fn fold_log(
     identity: Identity,
 ) -> Option<String> {
     let mark = refs.mark();
-    let identity = if opts.is_lossless() {
-        Identity::Exact
-    } else {
-        identity
-    };
+    let identity = fold_identity(opts, identity);
     let (preamble, body) = split_harness_preamble(content);
     let lines = split_lines(body);
-    match fold_templates(&lines, opts, identity, refs, 0) {
+    match fold_templates(&lines, opts, identity, refs, 0)
+        .and_then(|out| finish_fold(body, opts, out))
+    {
         Some(out) if chars_len(&out) < chars_len(body) => Some(format!("{preamble}{out}")),
         _ => {
             refs.rollback(mark);
@@ -304,10 +328,10 @@ fn crush_framed(
     identity: Identity,
 ) -> Option<String> {
     let (preamble, body) = split_harness_preamble(content);
+    let crushed = finish_fold(body, opts, crush_body(body, opts, refs, identity)?)?;
     if preamble.is_empty() {
-        return crush_body(content, opts, refs, identity);
+        return Some(crushed);
     }
-    let crushed = crush_body(body, opts, refs, identity)?;
     // measured against the body, because the frame it will be re-attached to is
     // the same either way
     if chars_len(&crushed) >= chars_len(body) {
@@ -333,8 +357,12 @@ fn crush_body(
 ) -> Option<String> {
     let lossless = opts.is_lossless();
     // only byte-identical lines may fold, which is what makes the lossless
-    // reading recoverable from the `[×N]` count alone
-    let identity = if lossless { Identity::Exact } else { identity };
+    // reading recoverable from the `[×N]` count alone. The count says nothing
+    // about *where* the folded lines stood, though, so a caller that asked for
+    // an adjacent reading keeps it: widening `AdjacentValues` to a global
+    // `Exact` here made lossless the one mode that pulled a GenBank CDS's
+    // `/codon_start=1` up onto a different gene fifteen lines earlier.
+    let identity = fold_identity(opts, identity);
     let lines = split_lines(content);
     if lossless || echoed_line_count(&quoted_source_runs(&lines)) < ECHO_MIN {
         return fold(&lines, opts, identity, refs, 0);
@@ -515,6 +543,7 @@ fn fold_templates(
         }
         if is_blank(line) {
             if lossless {
+                previous = None;
                 // preserved in place and never folded, so the blank structure
                 // of the original is reproducible
                 slot_of.push(Some(out.len()));
@@ -1297,6 +1326,70 @@ mod tests {
             )
             .is_none()
         );
+    }
+
+    /// Lossless narrows an adjacent reading to byte-identical lines; it must
+    /// not also widen it to the whole payload. A `[×N]` count can say how many
+    /// times a line occurred, never where, so a line repeated far apart has to
+    /// keep every occurrence where it stood — as it does in the other modes.
+    #[test]
+    fn lossless_keeps_an_adjacent_reading_adjacent() {
+        let content = "     gene            88..567\n\
+                       /gene=\"folA\"\n\
+                       CDS             88..567\n\
+                       /gene=\"folA\"\n\
+                       /codon_start=1\n\
+                       pad\n\
+                       pad\n\
+                       pad\n\
+                       CDS             complement(1744..2604)\n\
+                       /codon_start=1\n";
+        for identity in [Identity::AdjacentExact, Identity::AdjacentValues] {
+            let mut refs = RefCollector::disabled();
+            let out = crush_log(
+                content,
+                &options(Mode::Lossless, 0),
+                &ctx(),
+                &mut refs,
+                identity,
+            )
+            .expect("the adjacent run of identical lines still folds");
+            assert_eq!(
+                out.matches("/gene=\"folA\"").count(),
+                2,
+                "{identity:?}: each feature keeps its own qualifier, got {out:?}"
+            );
+            assert_eq!(
+                out.matches("/codon_start=1").count(),
+                2,
+                "{identity:?}: a repeat five rows away is not pulled up, got {out:?}"
+            );
+            assert!(out.contains("pad [×3]"), "{identity:?}: got {out:?}");
+        }
+    }
+
+    #[test]
+    fn strict_folds_preserve_order_blanks_and_line_endings() {
+        let input =
+            "repeating line\n\nrepeating line\nnext\nrepeating line\nsteady\nsteady\nsteady\n";
+        let opts = options(Mode::Lossless, 0);
+        for fold in [crush_log, fold_log] {
+            for identity in [Identity::Values, Identity::AdjacentValues, Identity::Exact] {
+                let mut refs = RefCollector::disabled();
+                let out = fold(input, &opts, &ctx(), &mut refs, identity).unwrap();
+                assert_eq!(out.replace("steady [×3]", "steady\nsteady\nsteady"), input);
+                assert!(
+                    fold(
+                        &input.replace('\n', "\r\n"),
+                        &opts,
+                        &ctx(),
+                        &mut refs,
+                        identity
+                    )
+                    .is_none()
+                );
+            }
+        }
     }
 
     #[test]

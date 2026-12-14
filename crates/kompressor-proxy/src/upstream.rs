@@ -180,10 +180,42 @@ impl Outbound {
                 return Ok(response);
             }
             // An error is small; reading it is the only way to know whose it is.
+            // A reply past `REFUSAL_SNIFF_LIMIT` is not a refusal of one field:
+            // it goes on unread, or with what was read put back in front, so
+            // the caller's own bound still applies to the whole of it.
             let status = response.status();
             let version = response.version();
             let headers = response.headers().clone();
-            let bytes = response.bytes().await?;
+            let rebuild = |body: reqwest::Body| {
+                let mut rebuilt = http::Response::new(body);
+                *rebuilt.status_mut() = status;
+                *rebuilt.version_mut() = version;
+                *rebuilt.headers_mut() = headers.clone();
+                reqwest::Response::from(rebuilt)
+            };
+            if response
+                .content_length()
+                .is_some_and(|declared| declared > REFUSAL_SNIFF_LIMIT as u64)
+            {
+                return Ok(response);
+            }
+            let mut response = response;
+            let mut read = bytes::BytesMut::new();
+            while let Some(chunk) = response.chunk().await? {
+                if chunk.len() > REFUSAL_SNIFF_LIMIT - read.len() {
+                    use futures_util::StreamExt;
+                    // Relay the crossing chunk directly. It can be much larger
+                    // than the sniff budget, so never copy it into the prefix.
+                    let head = futures_util::stream::iter([
+                        Ok::<_, reqwest::Error>(read.freeze()),
+                        Ok(chunk),
+                    ]);
+                    let body = reqwest::Body::wrap_stream(head.chain(response.bytes_stream()));
+                    return Ok(rebuild(body));
+                }
+                read.extend_from_slice(&chunk);
+            }
+            let bytes = read.freeze();
             // Stripped from the original each time: every field refused so
             // far comes out, and a refusal that names nothing new ends it.
             match guard
@@ -192,13 +224,7 @@ impl Outbound {
                 .flatten()
             {
                 Some(stripped) if stripped != body => body = stripped,
-                _ => {
-                    let mut rebuilt = http::Response::new(bytes);
-                    *rebuilt.status_mut() = status;
-                    *rebuilt.version_mut() = version;
-                    *rebuilt.headers_mut() = headers;
-                    return Ok(reqwest::Response::from(rebuilt));
-                }
+                _ => return Ok(rebuild(bytes.into())),
             }
         }
         self.send_body(body).await
@@ -247,5 +273,132 @@ impl Outbound {
     /// it. Cloned before the `Outbound` is moved into the path that sends it.
     pub(crate) fn waited(&self) -> Arc<AtomicU64> {
         self.waited_us.clone()
+    }
+}
+
+/// Why a buffered upstream reply could not be read whole.
+#[derive(Debug)]
+pub(crate) enum BodyError {
+    /// The connection failed or the body ended early.
+    Transport(reqwest::Error),
+    /// The body is, or would grow, larger than `proxy.max_body_bytes`.
+    TooLarge { limit: usize },
+}
+
+impl std::fmt::Display for BodyError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            BodyError::Transport(error) => error.fmt(f),
+            BodyError::TooLarge { limit } => write!(
+                f,
+                "the upstream response is larger than proxy.max_body_bytes ({limit} bytes)"
+            ),
+        }
+    }
+}
+
+impl From<reqwest::Error> for BodyError {
+    fn from(error: reqwest::Error) -> Self {
+        BodyError::Transport(error)
+    }
+}
+
+/// How much of a 400 reply is read to see whether it refuses an added field.
+/// Such a refusal is a short JSON error; a longer reply is relayed as it is.
+const REFUSAL_SNIFF_LIMIT: usize = 64 * 1024;
+
+/// The whole body of `response`, or an error once it passes `limit` bytes.
+///
+/// `Response::bytes` buffered whatever the provider sent, however large;
+/// requests were bounded by `proxy.max_body_bytes` and replies by nothing.
+/// A declared length over the limit is refused before anything is read, and
+/// an undeclared one stops at the first chunk past it. Either way the caller
+/// gets an error, never a truncated body it could relay as complete.
+pub(crate) async fn read_bounded(
+    mut response: reqwest::Response,
+    limit: usize,
+) -> Result<Bytes, BodyError> {
+    if response
+        .content_length()
+        .is_some_and(|declared| declared > limit as u64)
+    {
+        return Err(BodyError::TooLarge { limit });
+    }
+    let mut body = bytes::BytesMut::new();
+    while let Some(chunk) = response.chunk().await? {
+        if chunk.len() > limit - body.len() {
+            return Err(BodyError::TooLarge { limit });
+        }
+        body.extend_from_slice(&chunk);
+    }
+    Ok(body.freeze())
+}
+
+/// Run alone so unrelated test allocations cannot inflate the high-water mark.
+#[cfg(all(test, target_os = "linux"))]
+#[tokio::test]
+#[ignore = "peak RSS measurement, run with --ignored --nocapture --test-threads=1"]
+async fn buffered_reply_peak_memory() {
+    fn kib(field: &str) -> usize {
+        std::fs::read_to_string("/proc/self/status")
+            .unwrap()
+            .lines()
+            .find_map(|line| line.strip_prefix(field))
+            .unwrap()
+            .split_whitespace()
+            .next()
+            .unwrap()
+            .parse()
+            .unwrap()
+    }
+    let limit = kompressor_core::config::Config::default()
+        .proxy
+        .max_body_bytes;
+    for size in [limit, limit + 1] {
+        // Generate one chunk at a time, without another copy of the reply.
+        let chunks = (0..size).step_by(65536).map(move |start| {
+            Ok::<_, std::io::Error>(Bytes::from(vec![b'x'; (size - start).min(65536)]))
+        });
+        let response = http::Response::new(reqwest::Body::wrap_stream(futures_util::stream::iter(
+            chunks,
+        )));
+        std::fs::write("/proc/self/clear_refs", "5").unwrap();
+        let before = kib("VmRSS:");
+        let result = read_bounded(response.into(), limit).await;
+        let peak = kib("VmHWM:");
+        println!(
+            "buffered reply bytes={size} baseline_kib={before} peak_kib={peak} increase_kib={}",
+            peak.saturating_sub(before)
+        );
+        if size == limit {
+            assert_eq!(result.unwrap().len(), limit);
+        } else {
+            assert!(matches!(result, Err(BodyError::TooLarge { .. })));
+        }
+    }
+}
+
+#[cfg(test)]
+#[tokio::test]
+async fn bounded_reply_accepts_exact_limit_and_rejects_one_more() {
+    for len in [8, 9] {
+        for declared in [false, true] {
+            let bytes = Bytes::from(vec![42; len]);
+            let body = if declared {
+                reqwest::Body::from(bytes.clone())
+            } else {
+                reqwest::Body::wrap_stream(futures_util::stream::iter([
+                    Ok::<_, std::io::Error>(bytes.slice(..4)),
+                    Ok(bytes.slice(4..)),
+                ]))
+            };
+            let response = http::Response::new(body);
+            let result = read_bounded(response.into(), 8).await;
+            if len == 8 {
+                assert_eq!(result.unwrap(), bytes);
+            } else {
+                assert!(matches!(result, Err(BodyError::TooLarge { limit: 8 })));
+            }
+        }
     }
 }

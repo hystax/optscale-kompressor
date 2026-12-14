@@ -1,14 +1,14 @@
 {
   "format": 4,
-  "coverage_pct": 43.9872,
-  "claimed_pct": 63.4633,
+  "coverage_pct": 43.9578,
+  "claimed_pct": 63.2222,
   "payloads": 894,
   "chars_in": 3821424,
-  "chars_out": 2140485,
+  "chars_out": 2141610,
   "billed": {
-    "coverage_pct": 45.0815,
+    "coverage_pct": 44.9714,
     "chars_in": 15886252.0,
-    "chars_out": 8724492.6,
+    "chars_out": 8741980.7,
     "cache_read_rate": 0.1
   },
   "buckets": {
@@ -29,23 +29,23 @@
     "html": {
       "payloads": 6,
       "chars_in": 62743,
-      "chars_out": 21603,
-      "saved_pct": 65.5691,
-      "billed_out": 49405.8
+      "chars_out": 21620,
+      "saved_pct": 65.542,
+      "billed_out": 49468.7
     },
     "listing": {
-      "payloads": 49,
-      "chars_in": 419030,
-      "chars_out": 20698,
-      "saved_pct": 95.0605,
-      "billed_out": 93101.3
+      "payloads": 47,
+      "chars_in": 406820,
+      "chars_out": 19605,
+      "saved_pct": 95.1809,
+      "billed_out": 89606.0
     },
     "log": {
       "payloads": 49,
       "chars_in": 705932,
-      "chars_out": 200371,
-      "saved_pct": 71.6161,
-      "billed_out": 1149020.2
+      "chars_out": 199872,
+      "saved_pct": 71.6868,
+      "billed_out": 1148521.2
     },
     "mixed": {
       "payloads": 37,
@@ -55,11 +55,11 @@
       "billed_out": 275005.6
     },
     "search": {
-      "payloads": 22,
-      "chars_in": 73158,
-      "chars_out": 22637,
-      "saved_pct": 69.0574,
-      "billed_out": 50407.1
+      "payloads": 26,
+      "chars_in": 76155,
+      "chars_out": 23202,
+      "saved_pct": 69.5332,
+      "billed_out": 50959.4
     },
     "source_code": {
       "payloads": 60,
@@ -78,9 +78,9 @@
     "text": {
       "payloads": 62,
       "chars_in": 306063,
-      "chars_out": 214915,
-      "saved_pct": 29.7808,
-      "billed_out": 702609.2
+      "chars_out": 207837,
+      "saved_pct": 32.0934,
+      "billed_out": 687932.4
     },
     "untouched:build": {
       "payloads": 21,
@@ -118,11 +118,11 @@
       "billed_out": 245608.8
     },
     "untouched:search": {
-      "payloads": 20,
-      "chars_in": 19939,
-      "chars_out": 19939,
+      "payloads": 16,
+      "chars_in": 16942,
+      "chars_out": 16942,
       "saved_pct": 0.0,
-      "billed_out": 127923.8
+      "billed_out": 124926.8
     },
     "untouched:source_code": {
       "payloads": 85,
@@ -139,11 +139,11 @@
       "billed_out": 51688.3
     },
     "untouched:text": {
-      "payloads": 341,
-      "chars_in": 732404,
-      "chars_out": 732404,
+      "payloads": 343,
+      "chars_in": 744614,
+      "chars_out": 744614,
       "saved_pct": 0.0,
-      "billed_out": 3027167.0
+      "billed_out": 3065708.0
     }
   },
   "per_payload": {
@@ -325,7 +325,7 @@
     "0J-F-bZ0ti9X": [
       "search",
       1371,
-      1089
+      756
     ],
     "0a06482baa4ddead": [
       "text",
@@ -880,7 +880,7 @@
     "2df72ba7227ba885": [
       "html",
       7934,
-      1511
+      1528
     ],
     "2e0926e57f629b64": [
       "untouched:text",
@@ -908,9 +908,9 @@
       859
     ],
     "2f849201ce95c35e": [
-      "listing",
+      "untouched:text",
       6052,
-      470
+      6052
     ],
     "2fbceca96045": [
       "untouched:text",
@@ -1695,7 +1695,7 @@
     "5ff6e60afbae98ab": [
       "text",
       19614,
-      19527
+      12823
     ],
     "603e4e4a82f72602": [
       "untouched:text",
@@ -1790,7 +1790,7 @@
     "6EJUitJTEoHz": [
       "search",
       4127,
-      792
+      695
     ],
     "6a078db0d12092dd": [
       "source_code",
@@ -1915,7 +1915,7 @@
     "70c087b524f4cddb": [
       "log",
       39873,
-      9080
+      8581
     ],
     "70c61df85dad3a43": [
       "untouched:text",
@@ -2080,7 +2080,7 @@
     "7Cjpte_uS4jP": [
       "search",
       1958,
-      624
+      529
     ],
     "7a5e6dbd1d80fc12": [
       "text",
@@ -2220,7 +2220,7 @@
     "83ed7d4590189696": [
       "text",
       13117,
-      12622
+      12248
     ],
     "841c24584ca80baa": [
       "untouched:text",
@@ -2583,9 +2583,9 @@
       1410
     ],
     "974de7dccea4e853": [
-      "listing",
+      "untouched:text",
       6158,
-      575
+      6158
     ],
     "976ae9b9177dbddb": [
       "untouched:text",
@@ -2788,14 +2788,14 @@
       6873
     ],
     "BC_kGQI4uweV": [
-      "untouched:search",
+      "search",
       824,
-      824
+      571
     ],
     "BDaoUF_cDdew": [
       "search",
       1626,
-      500
+      387
     ],
     "CLdzzcyQnHEv": [
       "log",
@@ -2803,9 +2803,9 @@
       1326
     ],
     "D-oeEd2QdLKM": [
-      "untouched:search",
+      "search",
       881,
-      881
+      784
     ],
     "G-JiO8mfhwy4": [
       "untouched:build",
@@ -2840,7 +2840,7 @@
     "ORlKB_6PHPty": [
       "search",
       3430,
-      517
+      429
     ],
     "RGv4FmPEVLfR": [
       "log",
@@ -2850,7 +2850,7 @@
     "RvF-LVVnqBXq": [
       "search",
       523,
-      338
+      279
     ],
     "T1uWTgZNL6VX": [
       "untouched:build",
@@ -4030,7 +4030,7 @@
     "e24ebe13d1c40aa5": [
       "listing",
       4629,
-      992
+      944
     ],
     "e253da890aaa86c4": [
       "text",
@@ -4435,7 +4435,7 @@
     "fR_hw1pRi6SJ": [
       "search",
       2190,
-      754
+      627
     ],
     "fa47389b3628804a": [
       "untouched:html",
@@ -4558,14 +4558,14 @@
       1549
     ],
     "kFImWwXWddIq": [
-      "untouched:search",
+      "search",
       718,
-      718
+      567
     ],
     "lSMYdmF6s7HS": [
       "search",
       1247,
-      695
+      632
     ],
     "mChar-7b--W1": [
       "search",
@@ -4578,19 +4578,19 @@
       1453
     ],
     "neigu1kn3Gn4": [
-      "untouched:search",
+      "search",
       574,
-      574
+      456
     ],
     "oVXXKL7vmHbU": [
       "search",
       1564,
-      953
+      632
     ],
     "pxtglICfS4BI": [
       "search",
       1101,
-      574
+      491
     ],
     "t8uCpiQN4tZ6": [
       "untouched:build",
@@ -4610,12 +4610,12 @@
     "ungPjWY0P7ob": [
       "search",
       10960,
-      2507
+      2247
     ],
     "wVvm2WozjWDC": [
       "search",
       1791,
-      809
+      635
     ]
   },
   "query_dependent": {
@@ -4624,11 +4624,11 @@
     "ids": []
   },
   "timing": {
-    "ms_per_kb": 0.2118,
-    "p50_ms": 0.1413,
-    "p95_ms": 4.1691,
-    "max_ms": 24.9725,
-    "mean_ms": 0.8841
+    "ms_per_kb": 0.3147,
+    "p50_ms": 0.2324,
+    "p95_ms": 6.2045,
+    "max_ms": 38.8757,
+    "mean_ms": 1.3135
   },
   "violations": {}
 }

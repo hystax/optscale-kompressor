@@ -607,6 +607,15 @@ pub struct McpServerConfig {
     /// its first run.
     #[serde(with = "humantime_serde")]
     pub startup_timeout: Duration,
+    /// How long the server has to answer `tools/list` before it contributes
+    /// nothing to that listing.
+    ///
+    /// Every fronted server is asked at once, and the client's `tools/list`
+    /// waits for the slowest. Without a deadline, one server that started and
+    /// then stopped answering held every listing — our own tools included —
+    /// for as long as it stayed silent.
+    #[serde(with = "humantime_serde")]
+    pub list_timeout: Duration,
 }
 
 impl Default for McpServerConfig {
@@ -619,6 +628,7 @@ impl Default for McpServerConfig {
             url: None,
             compress: true,
             startup_timeout: Duration::from_secs(60),
+            list_timeout: Duration::from_secs(10),
         }
     }
 }
@@ -2421,16 +2431,18 @@ impl Config {
         {
             return Err(ConfigError::Invalid(problem));
         }
-        if let Some(server) = self
-            .mcp
-            .servers
-            .iter()
-            .find(|s| s.startup_timeout.is_zero())
-        {
-            return Err(ConfigError::Invalid(format!(
-                "mcp.servers {:?}: startup_timeout must be greater than zero",
-                server.name
-            )));
+        for server in &self.mcp.servers {
+            for (key, value) in [
+                ("startup_timeout", server.startup_timeout),
+                ("list_timeout", server.list_timeout),
+            ] {
+                if value.is_zero() {
+                    return Err(ConfigError::Invalid(format!(
+                        "mcp.servers {:?}: {key} must be greater than zero",
+                        server.name
+                    )));
+                }
+            }
         }
         self.engine
             .validate()
@@ -2656,6 +2668,27 @@ mod tests {
             .validate()
             .expect_err("a zero timeout fails every server");
         assert!(error.to_string().contains("startup_timeout"), "{error}");
+    }
+
+    #[test]
+    fn an_mcp_server_list_timeout_is_a_duration_above_zero() {
+        let config: Config = toml::from_str(
+            "[[mcp.servers]]\nname = \"fs\"\ncommand = \"npx\"\nlist_timeout = \"2s\"\n",
+        )
+        .expect("parses");
+        assert_eq!(config.mcp.servers[0].list_timeout, Duration::from_secs(2));
+        assert_eq!(
+            McpServerConfig::default().list_timeout,
+            Duration::from_secs(10)
+        );
+        config.validate().expect("valid");
+
+        let zero: Config = toml::from_str(
+            "[[mcp.servers]]\nname = \"fs\"\ncommand = \"npx\"\nlist_timeout = \"0s\"\n",
+        )
+        .expect("parses");
+        let error = zero.validate().expect_err("zero lists nothing");
+        assert!(error.to_string().contains("list_timeout"), "{error}");
     }
 
     #[test]

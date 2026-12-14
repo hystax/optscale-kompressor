@@ -1110,6 +1110,13 @@ async function purge(dryRun) {
   $("purge-result").className = dryRun ? "" : "good";
   $("purge-result").textContent = (dryRun ? "This " + what : "Done: it " + what.replace(/^deletes/, "deleted").replace(/^empties/, "emptied"))
     + (space ? " — " + space : "") + (purged.rolled_up ? "; the days were rolled up first" : "") + ".";
+  if (purged.unavailable_labels) {
+    $("purge-result").textContent += " " + count(purged.unavailable_labels)
+      + " requests in this tenant and date range lack a requested label and were excluded.";
+  }
+  if (dryRun && kind === "context" && purged.rows) {
+    $("purge-result").textContent += " Clearing settings also removes the labels used by later run and experiment filters.";
+  }
   return purged;
 }
 $("purge-scope").addEventListener("submit", async event => {

@@ -729,6 +729,7 @@ fn set_pragmas(conn: &Connection, read_only: bool) -> Result<(), StatsError> {
         conn.execute_batch(&format!(
             "PRAGMA synchronous=NORMAL; PRAGMA journal_size_limit={JOURNAL_SIZE_LIMIT};"
         ))?;
+        conn.execute_batch("PRAGMA foreign_keys=ON;")?;
     }
     if read_only {
         // Report queries sort and group whole windows (percentiles, per-request

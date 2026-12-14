@@ -89,6 +89,18 @@ const TEXT_FOLDS_IN_PLACE: &str = "Plain text folded by a value-normalised \
      run the tasks that saw the wide fold took 17.5% more agent steps than the \
      uncompressed run.";
 
+/// Why a GenBank record moved when column alignment stopped being enough to
+/// call a payload a listing.
+const WRAPPED_TEXT_IS_NOT_A_LISTING: &str = "A GenBank flat file. Its `ORIGIN` \
+     section is six ten-letter words per line at fixed offsets, which the \
+     column test read as a listing, so the sampler dropped 89 of its 98 lines \
+     — sequence and feature table — behind one handle. On a Harbor run the \
+     model fetched that handle back in all three trials that read the file, \
+     once in full. A listing's rows are records and carry a digit or a name's \
+     punctuation somewhere past any leading counter; these rows carry only \
+     letters, so the file is text now and ships whole. Lossless was already \
+     whole and still is; nothing else in either corpus moved.";
+
 /// Why disassembly moved when the detector learned to recognise it.
 const DISASSEMBLY_SHIPS_WHOLE: &str = "Disassembly. The vectors were recorded \
      by a detector that read `objdump` rows as a listing, which samples away the \
@@ -148,6 +160,16 @@ const KNOWN_DELTAS: &[(&str, &str, &str)] = &[
     ("edd95442fd9778ef", "*", TEXT_FOLDS_IN_PLACE),
     ("f77897c833d80e11", "*", TEXT_FOLDS_IN_PLACE),
     ("dae24a04ef823b86", "*", DISASSEMBLY_SHIPS_WHOLE),
+    (
+        "974de7dccea4e853",
+        "aggressive",
+        WRAPPED_TEXT_IS_NOT_A_LISTING,
+    ),
+    (
+        "974de7dccea4e853",
+        "recoverable",
+        WRAPPED_TEXT_IS_NOT_A_LISTING,
+    ),
     (
         "97cf0b663b3a8011",
         "*",
@@ -422,6 +444,7 @@ const KNOWN_DETECTION_DELTAS: &[(&str, &str)] = &[
     ("48bedede9df6b003", DISASSEMBLY_SHIPS_WHOLE),
     ("dae24a04ef823b86", DISASSEMBLY_SHIPS_WHOLE),
     ("dd9ba3749d237e37", DISASSEMBLY_SHIPS_WHOLE),
+    ("974de7dccea4e853", WRAPPED_TEXT_IS_NOT_A_LISTING),
     (
         "d0175da218a5e184",
         "A JSON document behind a harness frame. The vectors were recorded by a \

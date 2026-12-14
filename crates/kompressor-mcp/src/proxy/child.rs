@@ -115,6 +115,8 @@ pub struct Upstream {
     /// for the one before it, and made `tools/list` — which asks every server
     /// — wait on any call that never returned.
     service: Arc<RunningService<RoleClient, ()>>,
+    /// How long `tools/list` waits for this server (`list_timeout`).
+    list_timeout: std::time::Duration,
 }
 
 impl Upstream {
@@ -166,19 +168,35 @@ impl Upstream {
             name,
             compress: config.compress,
             service: Arc::new(service),
+            list_timeout: config.list_timeout,
         })
     }
 
-    /// This server's tools, or none if it has died.
+    /// This server's tools, or none if it has died or did not answer within
+    /// its `list_timeout`.
     ///
-    /// A dead server contributes an empty list rather than failing the whole
-    /// `tools/list`: the client keeps every other server's tools and ours.
-    pub async fn tools(&self) -> Vec<Tool> {
-        match self.service.list_all_tools().await {
-            Ok(tools) => tools,
-            Err(error) => {
-                tracing::warn!(server = %self.name, %error, "mcp server did not list its tools");
-                Vec::new()
+    /// A dead or silent server contributes an empty list rather than failing
+    /// or holding the whole `tools/list`: the client keeps every other
+    /// server's tools and ours. The future owns what it needs, so the listing
+    /// can poll servers concurrently within the shared discovery limit.
+    pub fn tools(&self) -> impl std::future::Future<Output = Vec<Tool>> + Send + 'static {
+        let (name, service, deadline) =
+            (self.name.clone(), self.service.clone(), self.list_timeout);
+        async move {
+            match tokio::time::timeout(deadline, service.list_all_tools()).await {
+                Ok(Ok(tools)) => tools,
+                Ok(Err(error)) => {
+                    tracing::warn!(server = %name, %error, "mcp server did not list its tools");
+                    Vec::new()
+                }
+                Err(_) => {
+                    tracing::warn!(
+                        server = %name,
+                        timeout = ?deadline,
+                        "mcp server did not list its tools in time; listed without them"
+                    );
+                    Vec::new()
+                }
             }
         }
     }

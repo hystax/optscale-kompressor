@@ -9,8 +9,9 @@
 
 use crate::error::StatsError;
 use crate::writer::StatsWriter;
-use rusqlite::params;
+use rusqlite::{OptionalExtension, params};
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
 
 /// Rows removed by one [`StatsWriter::prune`].
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -55,57 +56,42 @@ impl StatsWriter {
     /// surface, and keeping it is what makes pruning safe.
     pub fn prune(&mut self, older_than_ms: i64) -> Result<PruneCounts, StatsError> {
         let conn = self.connection_mut();
-        let tx = conn.transaction()?;
+        let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
         let counts = prune_on(&tx, older_than_ms)?;
         tx.commit()?;
         Ok(counts)
     }
 
-    /// Recompute `daily_rollups` for `day` (`YYYY-MM-DD`, UTC).
-    ///
-    /// Full recompute and replace rather than an incremental add, so running it
-    /// twice for the same day is a no-op rather than a doubling — which matters
-    /// because the daily job will be re-run by hand the first time anyone
-    /// doubts a number.
+    /// Add uncounted events for `day` (YYYY-MM-DD, UTC) to daily_rollups.
+    /// Retention may have removed any subset of the original rows. Preserve
+    /// their contributions and mark new rows in the same transaction.
     ///
     /// Retrievals are attributed to the mode of the compression that shares
-    /// their `request_id`, and to `unknown` when there is no such row. Dropping
+    /// their `request_id`, and to `unknown` when there is no such row. The
+    /// unary `+` on `o.tenant` keeps the planner on `oe_request`: without
+    /// `ANALYZE` statistics it preferred `oe_tenant_time` to skip a sort of
+    /// one or two rows, and walked the tenant's whole history from the
+    /// oldest row to find the request — 974 thousand VM steps for one day of
+    /// a year's backlog, against 3.4 thousand. Dropping
     /// the unattributable ones instead would quietly delete debits and leave
     /// only credits, making the preserved aggregate flattering rather than
     /// merely incomplete.
     pub fn rollup(&mut self, day: &str) -> Result<usize, StatsError> {
         let conn = self.connection_mut();
         let tx = conn.transaction()?;
-        // A recompute is only a recompute while the rows it computes from are
-        // still here. Once retention has archived and pruned a day, this would
-        // delete the archive and rebuild it from nothing — turning the one
-        // surviving copy into zero. Refuse instead: there is nothing to
-        // recompute from, and the existing archive is already the answer.
         let (start, end) = day_bounds_ms(&tx, day)?;
-        let raw: i64 = tx.query_row(
-            &format!(
-                "SELECT EXISTS (
-                   SELECT 1 FROM optimization_events WHERE {}
-                   UNION ALL
-                   SELECT 1 FROM retrieval_events WHERE {})",
-                on_day("optimization_events", "", 1),
-                on_day("retrieval_events", "", 1),
-            ),
-            params![start, end],
-            |row| row.get(0),
-        )?;
-        if raw == 0 {
+        let tenants = tenants_json(&tx, &EVENT_TABLES)?;
+        let written = rollup_on(&tx, day, &tenants)?;
+        if written == 0 {
             return Ok(0);
         }
-        tx.execute("DELETE FROM daily_rollups WHERE day = ?1", params![day])?;
-        let written = rollup_on(&tx, day, true)?;
         for table in ["optimization_events", "retrieval_events"] {
             tx.execute(
                 &format!(
-                    "UPDATE {table} SET rolled_up = 1 WHERE {}",
-                    on_day(table, "", 1)
+                    "UPDATE {table} SET rolled_up = 1 WHERE rolled_up = 0 AND {}",
+                    on_day("", 1)
                 ),
-                params![start, end],
+                params![start, end, tenants],
             )?;
         }
         tx.commit()?;
@@ -131,7 +117,9 @@ impl StatsWriter {
         older_than_ms: i64,
         max_days: usize,
     ) -> Result<PruneCounts, StatsError> {
-        let tx = self.connection_mut().transaction()?;
+        let tx = self
+            .connection_mut()
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
         let counts = maintain_on(&tx, older_than_ms, max_days)?;
         tx.commit()?;
         Ok(counts)
@@ -153,42 +141,38 @@ pub(crate) fn maintain_on(
     if max_days == 0 {
         return Ok(PruneCounts::default());
     }
-    let cutoff = older_than_ms.div_euclid(86_400_000) * 86_400_000;
-    let days = {
-        let mut statement = tx.prepare(
-            "SELECT DISTINCT date(time_ms/1000,'unixepoch') FROM (
-                   SELECT time_ms FROM optimization_events WHERE time_ms < ?1
-                   UNION ALL SELECT time_ms FROM retrieval_events WHERE time_ms < ?1
-                   UNION ALL SELECT time_ms FROM proxy_requests WHERE time_ms < ?1
-                 ) ORDER BY 1",
-        )?;
-
-        statement
-            .query_map(params![cutoff], |row| row.get::<_, String>(0))?
-            .collect::<Result<Vec<_>, _>>()?
-    };
+    let cutoff = older_than_ms.div_euclid(DAY) * DAY;
+    // Only the first `max_days` days are archived, so only one more than that
+    // is looked for: enough to know whether the pass is capped. Each tenant's
+    // next day is one seek on its (tenant, time_ms) index, where the
+    // `SELECT DISTINCT date(...) ... WHERE time_ms < ?` this replaces read and
+    // sorted every row before the cutoff — the whole backlog — on every pass.
+    let tenants = tenant_list(tx, &EVENT_TABLES)?;
+    let wanted = max_days.saturating_add(1);
+    let mut days = BTreeSet::new();
+    for (_, day) in days_before(tx, &EVENT_TABLES, &tenants, cutoff, wanted)? {
+        days.insert(day);
+    }
+    let days: Vec<i64> = days.into_iter().take(wanted).collect();
+    let capped = days.len() > max_days;
+    let days = &days[..days.len().min(max_days)];
+    let tenants = serde_json::to_string(&tenants)?;
+    for &day_ms in days {
+        let day = day_name(tx, day_ms)?;
+        rollup_on(tx, &day, &tenants)?;
+        requests_rollup_on(tx, &day, false, &tenants)?;
+        conversations_rollup_on(tx, &day, false, &tenants)?;
+    }
     // When the backlog is longer than one pass allows, prune only as far as
     // the days actually archived: deleting past that would drop rows whose
     // rollup has not been written yet.
-    let capped = days.len() > max_days;
-    let days = &days[..days.len().min(max_days)];
-    for day in days {
-        rollup_on(tx, day, false)?;
-        requests_rollup_on(tx, day, false)?;
-        conversations_rollup_on(tx, day, false)?;
-    }
     let horizon = match (capped, days.last()) {
-        (true, Some(last)) => day_after_ms(tx, last)?.min(cutoff),
+        (true, Some(&last)) => (last + DAY).min(cutoff),
         _ => cutoff,
     };
     prune_on(tx, horizon)
 }
-
-fn rollup_on(
-    conn: &rusqlite::Connection,
-    day: &str,
-    include_rolled: bool,
-) -> Result<usize, StatsError> {
+fn rollup_on(conn: &rusqlite::Connection, day: &str, tenants: &str) -> Result<usize, StatsError> {
     let (start, end) = day_bounds_ms(conn, day)?;
     Ok(conn.execute(
         &format!(
@@ -203,17 +187,17 @@ fn rollup_on(
                       1 AS requests, tokens_in AS tokens_in, (CASE WHEN coalesce(outcome,'') = 'discarded' THEN tokens_in ELSE tokens_out END) AS tokens_out,
                       0 AS retrievals, 0 AS hits, 0 AS retrieved
                  FROM optimization_events
-                WHERE {} AND (?2 OR rolled_up = 0)
+                WHERE {} AND rolled_up = 0
                UNION ALL
                SELECT ?1 AS day, r.tenant,
                       COALESCE((SELECT o.mode FROM optimization_events o
-                                WHERE o.tenant = r.tenant AND o.request_id = r.request_id
+                                WHERE +o.tenant = r.tenant AND o.request_id = r.request_id
                                 ORDER BY o.time_ms, o.id LIMIT 1), 'unknown') AS mode,
                       r.surface, 0, 0, 0,
                       1 AS retrievals, r.found AS hits,
                       CASE WHEN r.found = 1 THEN r.returned_tokens ELSE 0 END AS retrieved
                  FROM retrieval_events r
-                WHERE {} AND (?2 OR r.rolled_up = 0)
+                WHERE {} AND r.rolled_up = 0 AND r.withheld = 0
              )
              GROUP BY day, tenant, mode, surface
              ON CONFLICT(day, tenant, mode, surface) DO UPDATE SET
@@ -223,10 +207,10 @@ fn rollup_on(
                retrievals = daily_rollups.retrievals + excluded.retrievals,
                retrieval_hits = daily_rollups.retrieval_hits + excluded.retrieval_hits,
                retrieved_tokens = daily_rollups.retrieved_tokens + excluded.retrieved_tokens",
-            on_day("optimization_events", "", 3),
-            on_day("retrieval_events", "r.", 3),
+            on_day("", 2),
+            on_day("r.", 2),
         ),
-        params![day, include_rolled, start, end],
+        params![day, start, end, tenants],
     )?)
 }
 
@@ -240,6 +224,7 @@ fn requests_rollup_on(
     conn: &rusqlite::Connection,
     day: &str,
     include_rolled: bool,
+    tenants: &str,
 ) -> Result<usize, StatsError> {
     let (start, end) = day_bounds_ms(conn, day)?;
     Ok(conn.execute(
@@ -262,9 +247,9 @@ fn requests_rollup_on(
            cache_read_tokens = daily_requests.cache_read_tokens + excluded.cache_read_tokens,
            cache_write_tokens = daily_requests.cache_write_tokens + excluded.cache_write_tokens,
            completion_tokens = daily_requests.completion_tokens + excluded.completion_tokens",
-            on_day("proxy_requests", "", 3),
+            on_day("", 3),
         ),
-        params![day, include_rolled, start, end],
+        params![day, include_rolled, start, end, tenants],
     )?)
 }
 
@@ -286,6 +271,7 @@ fn conversations_rollup_on(
     conn: &rusqlite::Connection,
     day: &str,
     include_rolled: bool,
+    tenants: &str,
 ) -> Result<usize, StatsError> {
     let (start, end) = day_bounds_ms(conn, day)?;
     Ok(conn.execute(
@@ -296,9 +282,9 @@ fn conversations_rollup_on(
               WHERE {}
                 AND conversation IS NOT NULL
                 AND (?2 OR rolled_up = 0)",
-            on_day("proxy_requests", "", 3),
+            on_day("", 3),
         ),
-        params![day, include_rolled, start, end],
+        params![day, include_rolled, start, end, tenants],
     )?)
 }
 
@@ -320,27 +306,109 @@ fn day_bounds_ms(conn: &rusqlite::Connection, day: &str) -> Result<(i64, i64), S
     )?)
 }
 
-/// The rows of `table` (aliased by `alias`, `""` or `"r."`) inside the day
-/// whose bounds are bound at `?{first}` and `?{first + 1}`.
+/// The rows (aliased by `alias`, `""` or `"r."`) inside the day whose bounds
+/// are bound at `?{first}` and `?{first + 1}`, for the tenants in the JSON
+/// array bound at `?{first + 2}`.
 ///
-/// The `tenant IN (SELECT DISTINCT tenant ...)` term carries no filtering of
-/// its own: it gives the planner the leading column of the `(tenant, time_ms)`
-/// index, so each tenant's day is a range seek and the only full read is of
-/// the small index, not the table.
-fn on_day(table: &str, alias: &str, first: usize) -> String {
+/// The tenant list carries no filtering of its own: it gives the planner the
+/// leading column of the `(tenant, time_ms)` index, so each tenant's day is a
+/// range seek. It used to be `tenant IN (SELECT DISTINCT tenant FROM t)`,
+/// which read the whole index to learn a handful of names — for every
+/// statement of every day. [`tenant_list`] learns them with one seek each.
+fn on_day(alias: &str, first: usize) -> String {
     format!(
-        "{alias}tenant IN (SELECT DISTINCT tenant FROM {table}) \
+        "{alias}tenant IN (SELECT value FROM json_each(?{list})) \
          AND {alias}time_ms >= ?{first} AND {alias}time_ms < ?{next}",
-        next = first + 1
+        next = first + 1,
+        list = first + 2
     )
 }
 
-/// Midnight UTC after `day`, in epoch milliseconds — the exclusive upper bound
-/// for the rows a pass that stopped at `day` is allowed to delete.
-fn day_after_ms(conn: &rusqlite::Connection, day: &str) -> Result<i64, StatsError> {
+const DAY: i64 = 86_400_000;
+
+/// The event tables a maintenance pass archives; each has a `(tenant,
+/// time_ms)` index.
+pub(crate) const EVENT_TABLES: [&str; 3] =
+    ["optimization_events", "retrieval_events", "proxy_requests"];
+
+/// Every tenant with a row in any of `tables`, in order.
+///
+/// One seek per tenant on each table's `(tenant, time_ms)` index — "the next
+/// tenant after this one" — rather than a `DISTINCT` over every index entry.
+pub(crate) fn tenant_list(
+    conn: &rusqlite::Connection,
+    tables: &[&str],
+) -> Result<Vec<String>, StatsError> {
+    let mut all = BTreeSet::new();
+    for table in tables {
+        let mut first = conn.prepare_cached(&format!(
+            "SELECT tenant FROM {table} ORDER BY tenant LIMIT 1"
+        ))?;
+        let mut next = conn.prepare_cached(&format!(
+            "SELECT tenant FROM {table} WHERE tenant > ?1 ORDER BY tenant LIMIT 1"
+        ))?;
+        let mut current: Option<String> = first.query_row([], |r| r.get(0)).optional()?;
+        while let Some(tenant) = current {
+            current = next.query_row([&tenant], |r| r.get(0)).optional()?;
+            all.insert(tenant);
+        }
+    }
+    Ok(all.into_iter().collect())
+}
+
+/// [`tenant_list`] as the JSON array the statements here bind.
+fn tenants_json(conn: &rusqlite::Connection, tables: &[&str]) -> Result<String, StatsError> {
+    Ok(serde_json::to_string(&tenant_list(conn, tables)?)?)
+}
+
+/// The `(tenant, UTC midnight)` pairs before `cutoff` that have a row in any
+/// of `tables`: at most `per_tenant` days for each tenant of each table, the
+/// earliest first.
+///
+/// Each day costs one seek: the first row at or after the cursor, which then
+/// jumps to the next midnight. So the work follows the number of distinct
+/// tenant-days found, not the number of rows before the cutoff. Capped at
+/// `n`, the result always holds the `n` earliest days overall, because each
+/// of those is among the `n` earliest of some tenant.
+pub(crate) fn days_before(
+    conn: &rusqlite::Connection,
+    tables: &[&str],
+    tenants: &[String],
+    cutoff: i64,
+    per_tenant: usize,
+) -> Result<BTreeSet<(String, i64)>, StatsError> {
+    let mut found = BTreeSet::new();
+    for table in tables {
+        let mut seek = conn.prepare_cached(&format!(
+            "SELECT time_ms FROM {table} WHERE tenant = ?1 AND time_ms >= ?2 AND time_ms < ?3
+             ORDER BY time_ms LIMIT 1"
+        ))?;
+        for tenant in tenants {
+            let mut cursor = i64::MIN;
+            for _ in 0..per_tenant {
+                let Some(time) = seek
+                    .query_row(params![tenant, cursor, cutoff], |r| r.get::<_, i64>(0))
+                    .optional()?
+                else {
+                    break;
+                };
+                let day = time.div_euclid(DAY) * DAY;
+                found.insert((tenant.clone(), day));
+                match day.checked_add(DAY) {
+                    Some(next) => cursor = next,
+                    None => break,
+                }
+            }
+        }
+    }
+    Ok(found)
+}
+
+/// `YYYY-MM-DD` of the UTC midnight `day_ms`.
+fn day_name(conn: &rusqlite::Connection, day_ms: i64) -> Result<String, StatsError> {
     Ok(conn.query_row(
-        "SELECT CAST(strftime('%s', ?1, '+1 day') AS INTEGER) * 1000",
-        params![day],
+        "SELECT date(?1 / 1000, 'unixepoch')",
+        params![day_ms],
         |row| row.get(0),
     )?)
 }
@@ -350,23 +418,37 @@ pub(crate) fn prune_on(
     older_than_ms: i64,
 ) -> Result<PruneCounts, StatsError> {
     crate::history::archive_before(conn, older_than_ms)?;
+    // Per tenant, so each delete is a range on the `(tenant, time_ms)` index.
+    // `WHERE time_ms < ?` alone has no index to use and read every row of the
+    // table, the retained ones included, to find the day leaving it.
+    let tenants = serde_json::to_string(&tenant_list(
+        conn,
+        &[
+            "optimization_events",
+            "retrieval_events",
+            "protected_ref_events",
+            "proxy_requests",
+        ],
+    )?)?;
+    let delete = |table: &str| -> Result<usize, StatsError> {
+        Ok(conn.execute(
+            &format!(
+                "DELETE FROM {table}
+                  WHERE tenant IN (SELECT value FROM json_each(?2)) AND time_ms < ?1"
+            ),
+            params![older_than_ms, tenants],
+        )?)
+    };
+    let proxy_requests = delete("proxy_requests")?;
+    let optimization_events = delete_compressions(conn, || delete("optimization_events"))?;
+    if older_than_ms.rem_euclid(DAY) != 0 && optimization_events > 0 {
+        crate::history::forget_removed(conn, Some(older_than_ms.div_euclid(DAY) * DAY), None)?;
+    }
     let counts = PruneCounts {
-        optimization_events: conn.execute(
-            "DELETE FROM optimization_events WHERE time_ms < ?1",
-            params![older_than_ms],
-        )?,
-        retrieval_events: conn.execute(
-            "DELETE FROM retrieval_events WHERE time_ms < ?1",
-            params![older_than_ms],
-        )?,
-        protected_ref_events: conn.execute(
-            "DELETE FROM protected_ref_events WHERE time_ms < ?1",
-            params![older_than_ms],
-        )?,
-        proxy_requests: conn.execute(
-            "DELETE FROM proxy_requests WHERE time_ms < ?1",
-            params![older_than_ms],
-        )?,
+        optimization_events,
+        retrieval_events: delete("retrieval_events")?,
+        protected_ref_events: delete("protected_ref_events")?,
+        proxy_requests,
         store_samples: conn.execute(
             "DELETE FROM store_samples WHERE time_ms < ?1",
             params![older_than_ms],
@@ -374,4 +456,35 @@ pub(crate) fn prune_on(
     };
     conn.execute("DELETE FROM request_context WHERE time_ms<?1 AND NOT EXISTS(SELECT 1 FROM optimization_events o WHERE o.tenant=request_context.tenant AND o.request_id=request_context.request_id) AND NOT EXISTS(SELECT 1 FROM proxy_requests p WHERE p.tenant=request_context.tenant AND p.request_id=request_context.request_id) AND NOT EXISTS(SELECT 1 FROM retrieval_events r WHERE r.tenant=request_context.tenant AND r.request_id=request_context.request_id)",[older_than_ms])?;
     Ok(counts)
+}
+
+// The child column is unindexed. Check once under the write lock already
+// acquired by the proxy DELETE. Imported links require normal FK enforcement.
+// SQLite's db_config (unlike PRAGMA) can scope the change inside a transaction.
+pub(crate) fn delete_compressions(
+    conn: &rusqlite::Connection,
+    delete: impl FnOnce() -> Result<usize, StatsError>,
+) -> Result<usize, StatsError> {
+    use rusqlite::config::DbConfig::SQLITE_DBCONFIG_ENABLE_FKEY as FK;
+    if conn.is_autocommit()
+        || conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM proxy_requests WHERE compression_event_id IS NOT NULL)",
+            [],
+            |row| row.get::<_, bool>(0),
+        )?
+    {
+        return delete();
+    }
+    struct Restore<'a>(&'a rusqlite::Connection);
+    impl Drop for Restore<'_> {
+        fn drop(&mut self) {
+            let _ = self.0.set_db_config(FK, true);
+        }
+    }
+    conn.set_db_config(FK, false)?;
+    let guard = Restore(conn);
+    let result = delete();
+    conn.set_db_config(FK, true)?;
+    std::mem::forget(guard);
+    result
 }
