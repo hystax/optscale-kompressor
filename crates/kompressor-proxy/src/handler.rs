@@ -432,10 +432,28 @@ async fn run(state: ProxyState, request: axum::extract::Request, request_id: Str
     recorder.timing = Some(outbound.timing());
     recorder.keep_warm = keep_warm;
 
-    if prepared.stream {
+    // Dispatch on the actual response. The stream flag is only a hint:
+    // providers can return a JSON completion or SSE regardless of the flag.
+    // Both paths must intercept our tools without resending the first turn.
+    let upstream = match outbound.send().await {
+        Ok(response) => response,
+        Err(error) => {
+            let path = outbound.path();
+            tracing::warn!(request_id = %request_id, %path, %error, "the upstream could not be reached; answered 502");
+            recorder.finish(None, 0, 0, None, started, Some(error.to_string()));
+            return error_response(
+                StatusCode::BAD_GATEWAY,
+                "the upstream could not be reached",
+                &request_id,
+            );
+        }
+    };
+
+    if upstream.status().is_success() && is_event_stream(upstream.headers(), prepared.stream) {
         stream_response(
             state.clone(),
             outbound,
+            upstream,
             family,
             retriever,
             budget,
@@ -450,6 +468,7 @@ async fn run(state: ProxyState, request: axum::extract::Request, request_id: Str
         buffered_response(
             state.clone(),
             outbound,
+            upstream,
             family,
             retriever,
             budget,
@@ -2775,6 +2794,7 @@ pub(crate) fn resolve_mode(
 async fn buffered_response(
     state: ProxyState,
     outbound: Outbound,
+    upstream: reqwest::Response,
     family: Option<ApiFamily>,
     retriever: Option<Retriever>,
     budget: Budget,
@@ -2785,14 +2805,15 @@ async fn buffered_response(
     started: Instant,
 ) -> Response {
     let path = outbound.path();
-    let max_body = state.core.config().proxy.max_body_bytes;
+    let proxy = &state.core.config().proxy;
     let relayed = match nonstream::run(
-        outbound,
+        outbound.with_timeout(proxy.upstream_read_timeout),
+        upstream,
         family,
         retriever.as_ref(),
         budget,
         &state.failopen,
-        max_body,
+        proxy.max_body_bytes,
     )
     .await
     {
@@ -2801,6 +2822,11 @@ async fn buffered_response(
             let message = match error {
                 crate::upstream::BodyError::TooLarge { .. } => {
                     "the upstream response exceeded proxy.max_body_bytes"
+                }
+                crate::upstream::BodyError::Transport(ref cause)
+                    if cause.is_body() || cause.is_decode() =>
+                {
+                    "the upstream response was incomplete"
                 }
                 crate::upstream::BodyError::Transport(_) => "the upstream could not be reached",
             };
@@ -2844,6 +2870,7 @@ async fn buffered_response(
 async fn stream_response(
     state: ProxyState,
     outbound: Outbound,
+    upstream: reqwest::Response,
     family: Option<ApiFamily>,
     retriever: Option<Retriever>,
     budget: Budget,
@@ -2853,22 +2880,8 @@ async fn stream_response(
     mode: ProxyMode,
     started: Instant,
 ) -> Response {
-    let path = outbound.path();
-    let upstream = match outbound.send().await {
-        Ok(response) => response,
-        Err(error) => {
-            tracing::warn!(request_id = %request_id, %path, %error, "the upstream could not be reached; answered 502");
-            recorder.finish(None, 0, 0, None, started, Some(error.to_string()));
-            return error_response(
-                StatusCode::BAD_GATEWAY,
-                "the upstream could not be reached",
-                &request_id,
-            );
-        }
-    };
-
     let status = upstream.status();
-    log_upstream_status(status, &request_id, &path);
+    log_upstream_status(status, &request_id, &outbound.path());
     let mut response_headers = headers::client_headers(upstream.headers());
     // Rounds are reported as zero on a streamed response and cannot be
     // anything else: the headers go out before the first frame arrives, and a
@@ -2881,39 +2894,6 @@ async fn stream_response(
         prepared.saved_tokens,
         0,
     );
-
-    // An error, or a response that is not an event stream after all, is a whole
-    // body: relaying it as one is both simpler and what the client expects.
-    if !status.is_success() || !is_event_stream(upstream.headers(), prepared.stream) {
-        let max_body = state.core.config().proxy.max_body_bytes;
-        let body = match crate::upstream::read_bounded(upstream, max_body).await {
-            Ok(body) => body,
-            Err(error) => {
-                recorder.finish(
-                    Some(status.as_u16()),
-                    0,
-                    0,
-                    None,
-                    started,
-                    Some(error.to_string()),
-                );
-                let message = match error {
-                    crate::upstream::BodyError::TooLarge { .. } => {
-                        "the upstream response exceeded proxy.max_body_bytes"
-                    }
-                    crate::upstream::BodyError::Transport(_) => {
-                        "the upstream response was incomplete"
-                    }
-                };
-                return error_response(StatusCode::BAD_GATEWAY, message, &request_id);
-            }
-        };
-        recorder.finish(Some(status.as_u16()), 0, 0, None, started, None);
-        let mut response = Response::new(Body::from(body));
-        *response.status_mut() = status;
-        *response.headers_mut() = response_headers;
-        return response;
-    }
 
     // A family we do not walk has no turn to intercept, so its stream skips the
     // machine entirely and is piped through. Buffering it to look for a tool
@@ -3003,7 +2983,10 @@ fn is_event_stream(headers: &HeaderMap, asked_for_stream: bool) -> bool {
         .get(http::header::CONTENT_TYPE)
         .and_then(|value| value.to_str().ok())
     {
-        Some(value) => value.contains("event-stream"),
+        Some(value) => value
+            .split(';')
+            .next()
+            .is_some_and(|mime| mime.trim().eq_ignore_ascii_case("text/event-stream")),
         None => asked_for_stream,
     }
 }
@@ -3829,5 +3812,10 @@ mod tests {
         assert!(is_event_stream(&sse, true));
         // A provider that labels the stream is believed whatever we asked.
         assert!(is_event_stream(&sse, false));
+        sse.insert(
+            http::header::CONTENT_TYPE,
+            http::HeaderValue::from_static("Text/Event-Stream; charset=utf-8"),
+        );
+        assert!(is_event_stream(&sse, true));
     }
 }

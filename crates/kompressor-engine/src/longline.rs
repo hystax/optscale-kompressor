@@ -143,25 +143,8 @@ pub fn clip_long_lines(
     // a clip landing there would cut the exit code off the payload.
     let (preamble, body) = split_harness_preamble(content);
 
-    let lines = split_lines(body);
-    if !lines.iter().any(|line| worth_clipping(line, limit)) {
-        return None;
-    }
-
-    let mut out = Vec::with_capacity(lines.len());
-    for line in &lines {
-        if worth_clipping(line, limit) {
-            out.push(clip_line(line, limit, opts.long_line_tail_chars, refs));
-        } else {
-            out.push((*line).to_string());
-        }
-    }
-    let mut joined = out.join("\n");
-    if body.ends_with('\n') {
-        joined.push('\n');
-    }
-    let result = format!("{preamble}{joined}");
-    (chars_len(&result) < chars_len(content)).then_some(result)
+    let clipped = clip_kept_lines(body, opts, refs)?;
+    Some(format!("{preamble}{clipped}"))
 }
 
 /// Clip one line, keeping its head and, when `tail` allows, its last
@@ -501,6 +484,17 @@ mod tests {
         let (head, rest) = out.trim_end().split_once("…[+").unwrap();
         let (_, tail) = rest.split_once("]…").unwrap();
         assert_eq!(format!("{head}{}{tail}", refs.pairs()[0].1), line);
+    }
+
+    #[test]
+    fn fallback_clipping_keeps_an_existing_handle_visible() {
+        let o = opts(Mode::Recoverable);
+        let mut refs = o.collector();
+        let marked = format!("{} [×3 ref:k_AAAAAAAAAAAA]", "z".repeat(3000));
+        let input = format!("{marked}\n{}\n", "q".repeat(3000));
+        let out = clip_long_lines(&input, &o, &mut refs).unwrap();
+        assert!(out.starts_with(&marked));
+        assert_eq!(refs.pairs().len(), 1);
     }
 
     #[test]

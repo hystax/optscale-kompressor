@@ -129,8 +129,67 @@ pub fn heading_search(content: &str) -> Option<String> {
     (unfold(&folded).as_deref() == Some(content)).then_some(folded)
 }
 
+/// Single-file grep output has no path to factor. Keep the exact number
+/// strings, including gaps and padding, on runs of adjacent identical hits.
+const NUMBERED: &str = "[identical hits grouped by line number: 12,15:text]";
+const MAX_GROUP: usize = 64;
+
+pub(crate) fn group_numbered(body: &str, keep_tail: usize) -> Option<String> {
+    let lines: Vec<_> = body.split_terminator('\n').collect();
+    let end = lines.len().saturating_sub(keep_tail);
+    let mut out = String::from(NUMBERED);
+    let mut i = 0;
+    while i < lines.len() {
+        let (number, text) = lines[i].split_once(':')?;
+        out.push('\n');
+        out.push_str(number);
+        i += 1;
+        let stop = end.min(i.saturating_add(MAX_GROUP - 1));
+        while i < stop {
+            let (next, other) = lines[i].split_once(':')?;
+            if other != text {
+                break;
+            }
+            out.push(',');
+            out.push_str(next);
+            i += 1;
+        }
+        out.push(':');
+        out.push_str(text);
+    }
+    if body.ends_with('\n') {
+        out.push('\n');
+    }
+    Some(out)
+}
+
+fn unfold_numbered(text: &str) -> Option<String> {
+    let (frame, grouped) = crate::preamble::split_harness_preamble(text);
+    let rows = grouped.strip_prefix(NUMBERED)?.strip_prefix('\n')?;
+    let mut out = String::from(frame);
+    for row in rows.split_terminator('\n') {
+        let (numbers, value) = row.split_once(':')?;
+        for (i, number) in numbers.split(',').enumerate() {
+            if i >= MAX_GROUP || number.is_empty() || !number.bytes().all(|b| b.is_ascii_digit()) {
+                return None;
+            }
+            out.push_str(number);
+            out.push(':');
+            out.push_str(value);
+            out.push('\n');
+        }
+    }
+    if !rows.ends_with('\n') {
+        out.pop();
+    }
+    Some(out)
+}
+
 /// The text a reversible fold was made from, or `None` when `text` is not one.
 pub fn unfold(text: &str) -> Option<String> {
+    if !text.starts_with(SEARCH_HEADING) {
+        return unfold_numbered(text);
+    }
     let body = text.strip_prefix(SEARCH_HEADING)?.strip_prefix('\n')?;
     let mut out: Vec<String> = Vec::new();
     let mut current: Option<&str> = None;
@@ -151,7 +210,8 @@ pub fn unfold(text: &str) -> Option<String> {
 /// The accounting guard's test for a shrink that carries no marker: the fold
 /// declares itself, and declaring is not enough, so it is undone and compared.
 pub fn unfolds_to(before: &str, after: &str) -> bool {
-    after.starts_with(SEARCH_HEADING) && unfold(after).as_deref() == Some(before)
+    (after.starts_with(SEARCH_HEADING) || after.contains(NUMBERED))
+        && unfold(after).as_deref() == Some(before)
 }
 
 #[cfg(test)]

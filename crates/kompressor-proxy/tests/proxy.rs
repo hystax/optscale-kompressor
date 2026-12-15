@@ -1099,6 +1099,7 @@ async fn a_broken_non_sse_reply_to_a_stream_request_is_not_an_empty_success() {
     let reply = harness.post("/v1/chat/completions", &body).await;
     server.await.unwrap();
     assert_eq!(reply.status, 502);
+    assert!(reply.text().contains("upstream response was incomplete"));
     assert!(harness.events.drain().iter().any(|event| matches!(event, kompressor_stats::events::Event::ProxyRequest(e) if e.error.is_some())));
 }
 

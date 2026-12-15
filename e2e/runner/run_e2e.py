@@ -1200,6 +1200,18 @@ def strict_lossless_round_trips() -> None:
                 expanded.append(row)
         check("\n".join(expanded).encode() == original.encode(),
               f"counts expand to the exact original bytes {label}")
+    # A bare count would forget the exact line numbers of these grep hits.
+    numbered = frame + "".join(f"{3*i:04}:{line}\n" for i in range(1, 61))
+    grouped = compress_raw(numbered, "lossless")
+    heading = frame + "[identical hits grouped by line number: 12,15:text]\n"
+    check(len(grouped) < len(numbered) and grouped.startswith(heading),
+          "repeated grep hits keep an explicit line-number list")
+    expanded = []
+    for row in grouped.removeprefix(heading).splitlines():
+        numbers, _, text = row.partition(":")
+        expanded.extend(f"{n}:{text}\n" for n in numbers.split(","))
+    check(frame + "".join(expanded) == numbered,
+          "grouped hits expand to the original numbered lines")
     for label, prefix in [("literal count", "literal [×3]\n"),
                           ("mixed terminators", "mixed\r\n"),
                           ("Unicode line separator", "mixed\u2028")]:

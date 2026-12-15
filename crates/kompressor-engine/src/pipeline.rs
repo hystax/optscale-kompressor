@@ -226,6 +226,20 @@ fn lift_gutter(
     // is held out here rather than confusing the column check below.
     let (preamble, body) = split_harness_preamble(content);
     let gutter = split_line_gutter(body)?;
+    // A count cannot restore the distinct prefixes on identical lines.
+    // Only use a layout that carries every number and proves the round trip.
+    if opts.declines_as_lossless() {
+        if !opts.enable_reversible_folds {
+            return None;
+        }
+        let grouped = crate::reversible::group_numbered(body, opts.keep_tail_lines)?;
+        let out = format!("{preamble}{grouped}");
+        if !shrank(content, &out, opts) || !crate::reversible::unfolds_to(content, &out) {
+            return None;
+        }
+        applied.push(Kind::Reformat);
+        return Some((out, Kind::Reformat));
+    }
 
     let mut inner_opts = opts.clone();
     inner_opts.enable_line_gutter = false;
@@ -1071,6 +1085,49 @@ mod tests {
         let (out, kind) =
             compress_content(content, "tool", opts, None, &mut refs, &ctx, &mut applied);
         (out, kind, refs, applied)
+    }
+
+    #[test]
+    fn strict_lossless_preserves_distinct_line_numbers_on_repeated_text() {
+        let opts = EngineOptions {
+            mode: Mode::Lossless,
+            keep_tail_lines: 0,
+            ..EngineOptions::default()
+        };
+        let content: String = (1..=60)
+            .map(|n| {
+                format!(
+                    "{}\tidentical text on each line of the numbered file\n",
+                    n * 3
+                )
+            })
+            .collect();
+        let (out, _, _, _) = run(&content, &opts);
+        assert_eq!(out, content);
+    }
+
+    #[test]
+    fn strict_lossless_groups_grep_hits_with_their_original_numbers() {
+        let mut opts = EngineOptions {
+            mode: Mode::Lossless,
+            keep_tail_lines: 2,
+            ..EngineOptions::default()
+        };
+        let frame = "Chunk ID: abc\nWall time: 1.2 seconds\nOutput:\n";
+        let hits: String = (1..=100)
+            .map(|i| format!("{:04}:same: 日本語 text with a comma, and a colon\n", i * 3))
+            .collect();
+        let original = format!("{frame}{hits}");
+        for content in [original.as_str(), original.trim_end()] {
+            let (out, kind, refs, _) = run(content, &opts);
+            assert_eq!(kind, Some(Kind::Reformat));
+            assert!(refs.is_empty());
+            assert!(out.contains("0003,0006,0009,"));
+            assert!(out.ends_with(&content[content.find("0297:").unwrap()..]));
+            assert_eq!(crate::reversible::unfold(&out).as_deref(), Some(content));
+        }
+        opts.enable_reversible_folds = false;
+        assert_eq!(run(&original, &opts).0, original);
     }
 
     #[test]

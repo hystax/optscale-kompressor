@@ -78,23 +78,35 @@ pub fn overlay_dir(path: &std::path::Path) -> PathBuf {
 /// writes `50-setup.toml` — without editing a file the user, or a package
 /// manager, owns. Removing the overlay is then an exact undo. Hidden files and
 /// editor leftovers (`.toml~`, `.toml.bak`) are not `*.toml` and are skipped.
-pub fn overlay_files(path: &std::path::Path) -> Vec<PathBuf> {
-    let Ok(entries) = std::fs::read_dir(overlay_dir(path)) else {
-        return Vec::new();
+/// A missing directory is optional. Other errors must surface so that a
+/// partial configuration cannot silently take effect.
+pub fn overlay_files(path: &std::path::Path) -> Result<Vec<PathBuf>, ConfigError> {
+    let dir = overlay_dir(path);
+    let read_error = |e| ConfigError::Read(dir.display().to_string(), e);
+    let entries = match std::fs::read_dir(&dir) {
+        Ok(entries) => entries,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound && !dir.is_symlink() => {
+            return Ok(Vec::new());
+        }
+        Err(e) => return Err(read_error(e)),
     };
-    let mut files: Vec<PathBuf> = entries
-        .filter_map(Result::ok)
-        .map(|entry| entry.path())
-        .filter(|path| {
-            path.extension().is_some_and(|ext| ext == "toml")
-                && !path
-                    .file_name()
-                    .is_some_and(|name| name.to_string_lossy().starts_with('.'))
-                && path.is_file()
-        })
-        .collect();
+    let mut files = Vec::new();
+    for entry in entries {
+        let path = entry.map_err(read_error)?.path();
+        if path.extension().is_some_and(|ext| ext == "toml")
+            && !path
+                .file_name()
+                .is_some_and(|name| name.to_string_lossy().starts_with('.'))
+            && path
+                .metadata()
+                .map_err(|e| ConfigError::Read(path.display().to_string(), e))?
+                .is_file()
+        {
+            files.push(path);
+        }
+    }
     files.sort();
-    files
+    Ok(files)
 }
 
 /// Merge `overlay` into `base`, the way a later configuration file overrides an
@@ -1791,7 +1803,7 @@ impl Config {
     /// text goes straight to the deserializer, so its error messages keep
     /// their line and column.
     pub fn read_layered(path: &std::path::Path) -> Result<(Config, Vec<PathBuf>), ConfigError> {
-        let overlays = overlay_files(path);
+        let overlays = overlay_files(path)?;
         if overlays.is_empty() {
             let text = std::fs::read_to_string(path)
                 .map_err(|e| ConfigError::Read(path.display().to_string(), e))?;
@@ -3891,6 +3903,30 @@ mod tests {
         );
         assert!(openai.forward_auth);
         assert_eq!(config.proxy.upstreams[1].name, "anthropic");
+    }
+
+    #[test]
+    fn only_an_absent_overlay_directory_is_optional() {
+        let dir = tempfile::tempdir().unwrap();
+        let base = dir.path().join("config.toml");
+        std::fs::write(&base, "").unwrap();
+        assert!(Config::read_layered(&base).unwrap().1.is_empty());
+        std::fs::write(overlay_dir(&base), "wrong file type").unwrap();
+        let err = Config::read_layered(&base).unwrap_err();
+        assert!(err.to_string().contains("config.d"), "{err}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_broken_overlay_link_cannot_silently_drop_overrides() {
+        let dir = tempfile::tempdir().unwrap();
+        let base = dir.path().join("config.toml");
+        std::fs::write(&base, "").unwrap();
+        std::fs::create_dir(overlay_dir(&base)).unwrap();
+        let link = overlay_dir(&base).join("20-routing.toml");
+        std::os::unix::fs::symlink("missing", &link).unwrap();
+        let err = Config::read_layered(&base).unwrap_err();
+        assert!(err.to_string().contains("20-routing.toml"), "{err}");
     }
 
     #[test]

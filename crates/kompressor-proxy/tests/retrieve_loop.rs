@@ -108,6 +108,26 @@ async fn mount_one_round(harness: &Harness, asks: fn(&str) -> Value, answer: fn(
 }
 
 #[tokio::test]
+async fn a_json_reply_to_a_stream_request_still_runs_retrieval_once() {
+    let harness = Harness::new().await;
+    mount_one_round(&harness, chat_asks, chat_answer).await;
+    let mut body = chat_body(&log_payload(400));
+    body["stream"] = json!(true);
+    body["stream_options"] = json!({"include_usage": true});
+    let reply = harness.post("/v1/chat/completions", &body).await;
+    assert_eq!(reply.status, 200);
+    let answer = reply.json();
+    assert_eq!(answer["choices"][0]["message"]["content"], ANSWER);
+    assert_eq!(answer["usage"]["prompt_tokens"], 2200);
+    assert_eq!(reply.header("x-kompressor-retrieve-rounds"), "1");
+    let rounds = harness.upstream_json().await;
+    assert_eq!(rounds.len(), 2);
+    assert_eq!(rounds[0]["stream"], true);
+    assert_ne!(rounds[1]["stream"], true);
+    assert!(rounds[1].get("stream_options").is_none());
+}
+
+#[tokio::test]
 async fn the_proxy_answers_an_openai_chat_retrieve_call_and_the_client_sees_only_the_answer() {
     let harness = Harness::new().await;
     mount_one_round(&harness, chat_asks, chat_answer).await;

@@ -248,7 +248,7 @@ fn layered_table(
     let mut table: toml::Table = text
         .parse()
         .map_err(|e| CliError::Usage(format!("{} does not parse: {e}", base.path.display())))?;
-    let mut overlays = overlay_files(&base.path);
+    let mut overlays = overlay_files(&base.path).map_err(|e| CliError::Usage(e.to_string()))?;
     overlays.retain(|path| path != ours);
     if proposed.is_some() {
         overlays.push(ours.to_path_buf());

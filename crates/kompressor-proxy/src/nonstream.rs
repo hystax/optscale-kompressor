@@ -45,6 +45,7 @@ pub(crate) struct Relayed {
 /// execution, a family with no walker, or a request that carries no handle.
 pub(crate) async fn run(
     mut outbound: Outbound,
+    mut response: reqwest::Response,
     family: Option<ApiFamily>,
     retriever: Option<&Retriever>,
     mut budget: Budget,
@@ -83,15 +84,6 @@ pub(crate) async fn run(
     let mut refusals = 0u32;
 
     loop {
-        let response = match outbound.send().await {
-            Ok(response) => response,
-            Err(error) => {
-                if rounds > 0 {
-                    failopen.record(Stage::RetrieveRound, &error);
-                }
-                return Err(error.into());
-            }
-        };
         let status = response.status();
         let headers = response.headers().clone();
         // Bounded like the request: a reply past `proxy.max_body_bytes` is an
@@ -215,6 +207,14 @@ pub(crate) async fn run(
         }
 
         let mut next = outbound.json().cloned().unwrap_or(Value::Null);
+        // A provider may have answered a streaming request with JSON.
+        // Keep subsequent rounds in the format this loop can consume.
+        if let Some(object) = next.as_object_mut()
+            && object.get("stream").and_then(Value::as_bool) == Some(true)
+        {
+            object.remove("stream");
+            object.remove("stream_options");
+        }
         if !turn::append_round(family, &mut next, &parsed, &results) || !outbound.set_json(next) {
             // Deliberately NOT failopen.record: that counter means "forwarded
             // the request as it arrived", and logs exactly those words. This
@@ -240,6 +240,10 @@ pub(crate) async fn run(
         budget.spend(round_tokens);
         injected = injected.saturating_add(round_tokens);
         rounds += 1;
+        response = outbound.send().await.map_err(|error| {
+            failopen.record(Stage::RetrieveRound, &error);
+            BodyError::from(error)
+        })?;
     }
 }
 
