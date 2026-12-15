@@ -60,10 +60,23 @@ const HANDLE_PATTERN: &str = "^k_[A-Za-z0-9_-]{12}$";
 /// a handle whenever the count alone reconstructs it (see
 /// `kompressor_engine::markers::fold_suffix`) — leaving the handles that remain
 /// on the folds worth asking about.
+///
+/// The clip shape (`kompressor_engine::markers`, and the head-and-tail variant
+/// in `kompressor_engine::longline`) was the next one missing. A run on
+/// 2026-12-15 clipped an API result mid-record, taking the one catalogue entry
+/// the task needed with it; the model never retrieved, and recovered only by
+/// re-running the request itself. It had been told of three shapes and met a
+/// fourth. The MCP surface had described the clip all along, which is the gap
+/// `the_handle_grammar_matches_what_the_mcp_surface_promises` was written to
+/// close and did not, because it compared only the handle grammar.
+///
+/// A clip is the one shape whose remainder can look whole — a truncated record
+/// still reads as a record — so it is the one shape where saying nothing is
+/// worse than saying nothing about a fold.
 const DESCRIPTION: &str = "OptScale Kompressor: fetch back content that optscale_kompressor elided from this \
      conversation. Long tool \
      results are compressed before they reach you, and every elision leaves a marker carrying a \
-     handle. Markers take three shapes. An omission: \"[... 412 matches omitted \
+     handle. Markers take four shapes. An omission: \"[... 412 matches omitted \
      [ref:k_AbC123dEf456]]\". An elided function or class body, which is the one most often worth \
      fetching, since the stub that replaces it still parses and so does not look incomplete: \
      \"# [... 77 body lines omitted from join_revisions; retrieve: ref:k_AbC123dEf456]\" — never \
@@ -71,6 +84,8 @@ const DESCRIPTION: &str = "OptScale Kompressor: fetch back content that optscale
      that repeated is kept once and followed by its count, \"connection refused \
      [×47 ref:k_AbC123dEf456]\" — there the handle holds the other 46 occurrences, and a fold \
      printed without a handle, \"[×47]\", repeated that exact line and has nothing more to give. \
+     And a clip, where a long value is cut: \"…[+2488 chars ref:k_AbC123dEf456]\" — the part \
+     left can still read as a whole value, so never take a clipped one for complete. \
      Any handle can be passed to this tool to get the original bytes back verbatim. Use it \
      whenever the elided detail matters for the answer, and never reconstruct, guess at or \
      summarise elided content from memory: if you need it, retrieve it. Retrieve narrowly where \
@@ -507,18 +522,24 @@ mod tests {
 mod description_tests {
     use super::DESCRIPTION;
 
-    /// Both shapes, because a handle the model is never shown cannot be asked
+    /// Every shape, because a handle the model is never shown cannot be asked
     /// for. On four measured runs of a log-and-listing workload the fold form
     /// was 96% of the markers and retrieval was zero; the description named
-    /// only the other one.
+    /// only the other one. The clip form cost a later run the record a task
+    /// turned on, for the same reason.
     #[test]
-    fn both_marker_shapes_are_named() {
+    fn every_marker_shape_is_named() {
         assert!(
             DESCRIPTION.contains("optscale_kompressor"),
             "the product is not named"
         );
         assert!(DESCRIPTION.contains("omitted [ref:"), "the omission form");
         assert!(DESCRIPTION.contains("[×47 ref:"), "the fold form");
+        assert!(
+            DESCRIPTION.contains("body lines omitted from"),
+            "the code form"
+        );
+        assert!(DESCRIPTION.contains("chars ref:"), "the clip form");
     }
 
     /// The MCP surface spells out every marker shape to the same audience. A
