@@ -920,8 +920,12 @@ def cross_turn_fold_needs_no_handle() -> None:
     run verbatim is the assertion that matters here, not the saving.
     """
     print("\ncross-message fold")
+    # The fold must save more bytes than the injected retrieve tool costs.
+    # Use longer lines here. Adding more lines can trigger listing compression
+    # on the first copy, leaving no verbatim run for the second to reference.
     run = "\n".join(
-        f"def handler_{i}(request, context):  # repeated verbatim across turns {i}"
+        f"def handler_{i}(request, context, configuration, permissions, session, metadata):"
+        f"  # repeated verbatim across turns {i}"
         for i in range(40)
     )
 
@@ -942,27 +946,29 @@ def cross_turn_fold_needs_no_handle() -> None:
     if not check(seen, "[cross-turn] the upstream was reached"):
         return
     upstream = seen[0]["body"]
-    sent = json.dumps(body)
+    sent = len(json.dumps(body).encode())
+    got = seen[0]["bytes"]
 
     check(
-        len(upstream) < len(sent),
+        got < sent,
         "[cross-turn] the upstream received a smaller body",
-        f"{len(sent)} sent, {len(upstream)} received",
+        f"{sent} sent, {got} received",
     )
+    messages = json.loads(upstream)["messages"]
+    folded = messages[-1]["content"]
     check(
-        "shown in full earlier in this conversation" in upstream,
+        "shown in full earlier in this conversation" in folded,
         "[cross-turn] the fold announces itself and says where the text went",
     )
 
     # The point of the whole exercise: no handle, and none needed.
-    folded = json.loads(upstream)["messages"][-1]["content"]
     check(
         not HANDLE.findall(folded),
         "[cross-turn] the later message keeps no handle",
         "a fold whose text is still in the conversation should mint nothing",
     )
     check(
-        run in json.loads(upstream)["messages"][0]["content"],
+        run in messages[0]["content"],
         "[cross-turn] and the earlier message still carries the run verbatim",
         "the fold elided a repeat whose original did not survive, which is lossy",
     )
