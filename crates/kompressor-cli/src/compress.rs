@@ -15,7 +15,8 @@ use crate::input::read_input;
 pub struct CompressArgs {
     pub file: Option<String>,
     pub config: Option<std::path::PathBuf>,
-    pub mode: Mode,
+    /// An explicit mode; `None` keeps the configured one.
+    pub mode: Option<Mode>,
     pub role: String,
     pub forced: Option<ForcedType>,
     pub json: bool,
@@ -63,8 +64,10 @@ pub fn compress(args: CompressArgs) -> CliResult {
     let config = kompressor_core::Config::load(args.config.as_deref())
         .map_err(|e| CliError::Usage(e.to_string()))?;
     let content = read_input(args.file.as_deref(), config.server.max_body_bytes)?;
+    // Precedence: an explicit `--mode`, then the configuration (file or
+    // environment), then the built-in default already in that configuration.
     let options = EngineOptions {
-        mode: args.mode,
+        mode: args.mode.unwrap_or(config.engine.mode),
         ..config.engine.clone()
     };
     options
