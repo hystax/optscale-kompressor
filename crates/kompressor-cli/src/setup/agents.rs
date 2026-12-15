@@ -117,6 +117,7 @@ pub enum Post {
     None,
     OpenCodeReload,
     ClaudeMcp,
+    RemoveClaudeMcp,
 }
 
 impl Plan {
@@ -156,6 +157,12 @@ pub fn version(agent: &str) -> Option<String> {
         .map(str::trim)
         .filter(|line| !line.is_empty())
         .map(str::to_owned)
+}
+
+// Removal may run from a different working directory.
+fn agent_path(path: PathBuf) -> Result<PathBuf, CliError> {
+    std::path::absolute(path)
+        .map_err(|e| CliError::runtime("could not resolve the agent configuration path", e))
 }
 
 fn read_text(path: &Path) -> Result<Option<String>, CliError> {
@@ -225,8 +232,37 @@ fn render_json(map: &Map<String, Value>) -> Result<String, CliError> {
         .map_err(|e| CliError::runtime("could not render JSON", e))
 }
 
-/// Set `wanted` keys in `map`, recording what each held before. A key a
-/// previous run already set keeps that run's `before`: the true original.
+/// A key belongs to setup only while it still holds the value we wrote.
+/// A forced replacement of a user edit must restore that edit on removal.
+fn owned_key<'a>(
+    map: &Map<String, Value>,
+    path: &[String],
+    previous: Option<&'a Record>,
+) -> Option<&'a JsonKey> {
+    let current = get(map, path)?;
+    previous?
+        .keys
+        .iter()
+        .find(|key| key.path == path && key.after == *current)
+}
+
+/// A leaf-only undo record cannot reconstruct a scalar replaced by an object.
+fn check_parents(map: &Map<String, Value>, path: &[String]) -> Result<(), CliError> {
+    let mut current = map;
+    for (index, part) in path.iter().enumerate().take(path.len().saturating_sub(1)) {
+        let Some(value) = current.get(part) else {
+            break;
+        };
+        current = value.as_object().ok_or_else(|| {
+            CliError::Usage(format!(
+                "{} is not a JSON object; left alone",
+                path[..=index].join(".")
+            ))
+        })?;
+    }
+    Ok(())
+}
+
 fn set_keys(
     map: &mut Map<String, Value>,
     wanted: Vec<(Vec<String>, Value)>,
@@ -235,8 +271,7 @@ fn set_keys(
     wanted
         .into_iter()
         .map(|(path, after)| {
-            let before = previous
-                .and_then(|record| record.keys.iter().find(|key| key.path == path))
+            let before = owned_key(map, &path, previous)
                 .map(|key| key.before.clone())
                 .unwrap_or_else(|| get(map, &path).cloned());
             set(map, &path, Some(after.clone()));
@@ -324,7 +359,7 @@ pub fn plan_claude(
     endpoints: &Endpoints,
     previous: Option<&Record>,
 ) -> Result<Plan, CliError> {
-    let file = claude_settings();
+    let file = agent_path(claude_settings())?;
     let before = read_text(&file)?;
     let mut map = crate::wrap::settings::read_json(&file)?;
     let env = claude_env(mode, endpoints).map_err(CliError::Usage)?;
@@ -338,7 +373,8 @@ pub fn plan_claude(
 
     for (name, value) in &env {
         let path = vec!["env".to_string(), name.to_string()];
-        let ours = previous.is_some_and(|record| record.keys.iter().any(|key| key.path == path));
+        check_parents(&map, &path)?;
+        let ours = owned_key(&map, &path, previous).is_some();
         if let Some(current) = get(&map, &path).and_then(Value::as_str)
             && current != value
             && !ours
@@ -377,6 +413,13 @@ pub fn plan_claude(
         })
         .collect();
     let keys = set_keys(&mut map, wanted, previous);
+    let remove_mcp = !with_mcp && previous.is_some_and(|record| record.mcp);
+    if remove_mcp {
+        notes.push(format!(
+            "unregister MCP server `{}`",
+            crate::wrap::mcp::SERVER_NAME
+        ));
+    }
     if with_mcp {
         notes.push(format!(
             "register MCP server `{}` (user scope) for ref:k_… retrieval outside the proxy",
@@ -400,6 +443,8 @@ pub fn plan_claude(
         notes,
         post: if with_mcp {
             Post::ClaudeMcp
+        } else if remove_mcp {
+            Post::RemoveClaudeMcp
         } else {
             Post::None
         },
@@ -489,7 +534,7 @@ pub fn codex_target(port: u16, home: &Path, auth: CodexAuth) -> Target {
 }
 
 pub fn plan_codex(endpoints: &Endpoints, previous: Option<&Record>) -> Result<Plan, CliError> {
-    let home = configfile::codex_home();
+    let home = agent_path(configfile::codex_home())?;
     let auth = configfile::codex_auth(&home);
     let target = codex_target(endpoints.port, &home, auth);
     let before = read_text(&target.path)?;
@@ -588,28 +633,28 @@ pub fn opencode_file() -> PathBuf {
 }
 
 pub fn plan_opencode(endpoints: &Endpoints, previous: Option<&Record>) -> Result<Plan, CliError> {
-    let file = opencode_file();
+    let file = agent_path(opencode_file())?;
     let (before, mut map) = opencode::read_for_edit(&file)?;
     let mut notes = Vec::new();
     let mut wanted = Vec::new();
     for (id, path) in opencode::PROVIDERS {
         let dotted = opencode::setting(id, "baseURL");
         let key = path_of(&dotted);
-        let ours = previous.is_some_and(|record| record.keys.iter().any(|k| k.path == key));
-        if let Some(url) = get(&map, &key).and_then(Value::as_str)
+        check_parents(&map, &key)?;
+        let ours = owned_key(&map, &key, previous).is_some();
+        let url = opencode::base_url(endpoints.port, path);
+        if let Some(current) = get(&map, &key).and_then(Value::as_str)
             && !ours
-            && !opencode::is_ours(id, url)
+            && current != url
         {
-            notes.push(format!("{id}: left alone, already routed to {url}"));
+            notes.push(format!("{id}: left alone, already routed to {current}"));
             continue;
         }
-        let url = opencode::base_url(endpoints.port, path);
         notes.push(format!("{id}: baseURL = {url}"));
         wanted.push((key, Value::String(url)));
         if *id == "openai" {
             let transport = path_of(&opencode::setting(id, "transport"));
-            let mine =
-                previous.is_some_and(|record| record.keys.iter().any(|k| k.path == transport));
+            let mine = owned_key(&map, &transport, previous).is_some();
             if mine || get(&map, &transport).is_none() {
                 wanted.push((transport, Value::String(opencode::OPENAI_TRANSPORT.into())));
             }

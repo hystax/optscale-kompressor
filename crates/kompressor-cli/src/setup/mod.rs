@@ -862,12 +862,9 @@ pub fn run(args: SetupArgs) -> CliResult {
                     say!("  claude: MCP registration failed: {why}");
                 }
             },
-        }
-        // A run without --with-mcp after one with it takes the server back out.
-        if had_mcp && !plan.record.mcp {
-            match agents::unregister_claude_mcp() {
-                Ok(()) => record.mcp = false,
-                Err(why) => say!("  claude: could not unregister the MCP server: {why}"),
+            Post::RemoveClaudeMcp => {
+                agents::unregister_claude_mcp().map_err(CliError::Runtime)?;
+                record.mcp = false;
             }
         }
         manifest.agents.insert(plan.agent.to_string(), record);
@@ -1167,10 +1164,9 @@ pub fn remove(args: RemoveArgs) -> CliResult {
             }
             Undo::Nothing => {}
         }
-        if record.mcp
-            && let Err(why) = agents::unregister_claude_mcp()
-        {
-            say!("  claude: {why}");
+        if record.mcp {
+            // Keep the manifest entry on failure so removal can be retried.
+            agents::unregister_claude_mcp().map_err(CliError::Runtime)?;
         }
         if agent == "opencode"
             && let Err(why) = crate::wrap::opencode::reload()
