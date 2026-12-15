@@ -492,6 +492,19 @@ stats.db` or `--only refs.db` restores one and leaves the other. It refuses to
 run while the service has the databases open. An older database is migrated
 when the service starts; one written by a newer build is refused.
 
+You will find an empty `<name>.restore-lock` beside each database once the
+service has started. Leave it there, even while nothing is running. The
+service holds a shared lock on it and a restore an exclusive one. The lock is
+released when the process exits, even if it is killed, so an empty file left
+behind does not mean anything is still running. It is never deleted on
+purpose: a process that deleted it could let the next start lock a new file
+while a restore still holds the old one, and both would then use the database.
+Deleting it while the service or a restore is running allows exactly that.
+A `<name>.restore-pending` file means a restore was interrupted. The next
+start, or the next `restore --yes`, puts the original database back and
+removes it; run the restore again afterwards. A rehearsal refuses to run
+until that has happened.
+
 ---
 
 ## 4. MCP
