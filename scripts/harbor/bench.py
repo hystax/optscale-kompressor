@@ -1396,21 +1396,33 @@ def no_compression_flag(eff):
         return ", ".join(f"{r} {tokens.get(r, 0):,} tok" for r in
                          sorted(reasons, key=lambda r: (-tokens.get(r, 0), r)))
 
+    # Both causes can be present at once, so they are ranked by the tokens
+    # behind them, not checked in a fixed order: the 08:11 mailman run had one
+    # 163-token message held by the gate and 90k tokens of declined source,
+    # and a fixed order named the 163 and hid the 90k.
+    causes = []
     held = [r for r in counts if r == "below_min_saving"]
     if held or eff.get("requests_discarded"):
         parts = [listed(held)] if held else []
         if eff.get("requests_discarded"):
             parts.append(f"{eff['requests_discarded']} rewrite(s) discarded, "
                          f"{eff.get('discarded_tokens', 0):,} tok")
-        return (f"NO COMPRESSION: {head} -- compressors found savings and a gate "
-                f"held them back ({'; '.join(parts)}); check "
-                "min_elision_saving_chars and the discard rules")
+        weight = (sum(tokens.get(r, 0) for r in held)
+                  + (eff.get("discarded_tokens") or 0))
+        causes.append((weight, 1, "compressors found savings and a gate held "
+                       f"them back ({'; '.join(parts)}); check "
+                       "min_elision_saving_chars and the discard rules"))
     declined = [r for r in counts if r.startswith("declined:")
                 and r not in _NOT_A_CANDIDATE]
     if declined:
-        return (f"NO COMPRESSION: {head} -- the engine declined structured "
-                f"content ({listed(declined)}); check the engine options, "
-                "including per-provider overrides such as enable_code_aware")
+        weight = sum(tokens.get(r, 0) for r in declined)
+        causes.append((weight, 0, "the engine declined structured content "
+                       f"({listed(declined)}); check the engine options, "
+                       "including per-provider overrides such as enable_code_aware"))
+    if causes:
+        # Ties go to the gate: it is the cause that found something.
+        causes.sort(key=lambda c: (-c[0], -c[1]))
+        return f"NO COMPRESSION: {head} -- " + "; also, ".join(c[2] for c in causes)
     why = listed(counts) or "no skip reasons recorded"
     return (f"NO COMPRESSION (nothing eligible): {head} -- every message was "
             f"protected, too small, opaque or plain text ({why}); a transport "
@@ -2316,7 +2328,19 @@ def self_test():
             f.startswith("NO COMPRESSION:")) for f in declined], [(True, True)])
     check("a gate that held savings back says so",
           ["a gate held them back (below_min_saving 900 tok)" in f
-           for f in zero(dict(with_code, below_min_saving=900))], [True])
+           for f in zero(dict(benign, below_min_saving=900))], [True])
+    # The 08:11 mailman run: a 163-token message held by the gate on 8 turns
+    # beside 90k tokens of declined source. The bigger cause leads, and the
+    # smaller one is still named rather than dropped.
+    ranked = zero(dict(benign, below_min_saving=1304,
+                       **{"declined:source_code": 90264, "declined:listing": 750}))
+    check("causes are ranked by the tokens behind them",
+          [(f.index("declined structured content") < f.index("a gate held them back"),
+            "declined:source_code 90,264 tok, declined:listing 750 tok" in f)
+           for f in ranked], [(True, True)])
+    check("and a gate holding more than was declined leads instead",
+          [f.index("a gate held them back") < f.index("declined structured content")
+           for f in zero(dict(with_code, below_min_saving=20000))], [True])
     check("as does a discarded rewrite",
           ["1 rewrite(s) discarded, 600 tok" in f
            for f in zero(benign, requests_discarded=1, discarded_tokens=600)], [True])
