@@ -693,6 +693,9 @@ struct Prepared {
     tools_compactable_bytes: usize,
     /// Bytes of earlier-turn reasoning taken out of the conversation.
     reasoning_elided_bytes: usize,
+    /// Where this request's retrieve exchange is filed, under
+    /// `proxy.retrieve_replay`.
+    replay_anchor: Option<crate::replay::Anchor>,
 }
 
 impl Prepared {
@@ -712,6 +715,7 @@ impl Prepared {
             tools_compacted_bytes: 0,
             tools_compactable_bytes: 0,
             reasoning_elided_bytes: 0,
+            replay_anchor: None,
             body,
             json: None,
             saved_tokens: 0,
@@ -827,6 +831,7 @@ fn passthrough_with_stable_tools(
         tools_compacted_bytes: 0,
         tools_compactable_bytes: 0,
         reasoning_elided_bytes: 0,
+        replay_anchor: None,
     }
 }
 
@@ -915,6 +920,18 @@ struct Identified {
     /// What a recompaction would decide about this conversation's file reads
     /// right now, in bytes. Measured for the statistics; acted on nowhere.
     reads: kompressor_engine::messages::ReadOpportunity,
+    /// Retrieve exchanges to splice back in, under `proxy.retrieve_replay`.
+    replay: crate::replay::Plan,
+    /// Where this request's own exchange would be filed, if its loop runs.
+    replay_anchor: Option<crate::replay::Anchor>,
+}
+
+/// Whether `proxy.retrieve_replay` applies: on, for Anthropic Messages, with
+/// the loop run here. Client-side execution has no hidden round to replay.
+fn replays(proxy: &kompressor_core::config::ProxyConfig, family: ApiFamily) -> bool {
+    proxy.retrieve_replay
+        && family == ApiFamily::AnthropicMessages
+        && proxy.retrieve_execution == RetrieveExecution::Server
 }
 
 fn prefix_identity(
@@ -1019,7 +1036,24 @@ fn prefix_identity(
         lineage,
         walk.model.as_deref().unwrap_or(""),
     );
+    // Asked of the client's own messages: the anchors are in its numbering,
+    // and its bytes are what the next turn will carry again.
+    let replaying = replays(proxy, family);
+    let client_messages = value
+        .get("messages")
+        .and_then(Value::as_array)
+        .map_or(&[][..], Vec::as_slice);
+    let replay = if replaying {
+        state.replay.plan(fingerprint, client_messages)
+    } else {
+        crate::replay::Plan::default()
+    };
+    let replay_anchor = replaying
+        .then(|| crate::replay::anchor_for(fingerprint, client_messages))
+        .flatten();
     Some(Identified {
+        replay,
+        replay_anchor,
         fingerprint,
         messages,
         incoming,
@@ -1223,7 +1257,12 @@ fn observe_prefix(
     prepared: &mut Prepared,
 ) {
     let Some(family) = family else { return };
-    let mark = state.drift.previous_messages(identified.fingerprint);
+    // The outgoing chain is marked where the previous request's *outgoing*
+    // body ended, which differs from the client's count once replayed retrieve
+    // rounds have been spliced in.
+    let mark = state
+        .drift
+        .previous_outgoing_messages(identified.fingerprint);
     let parsed;
     let outgoing = if prepared.body == *original {
         None
@@ -1461,6 +1500,9 @@ async fn prepare(
         }
     }
     if let Some(identified) = identified.as_ref() {
+        splice_replay(identified, &mut prepared);
+    }
+    if let Some(identified) = identified.as_ref() {
         prepared.opening = Some(identified.opening);
         // Asked of every conversation, on or off: the answer is fixed by the
         // first request, and has to be on record before the setting changes.
@@ -1507,6 +1549,50 @@ fn extend_cache_ttl(prepared: &mut Prepared) {
     {
         prepared.body = Bytes::from(out);
     }
+}
+
+/// Put this conversation's answered retrieve exchanges back where they
+/// happened, under `proxy.retrieve_replay`. See [`crate::replay`].
+///
+/// After every rewrite of the messages, so the exchanges are never offered to
+/// the engine — a fragment compressed back behind its own handle would be
+/// fetched again — and before the observation, so the drift comparison sees
+/// what goes upstream.
+fn splice_replay(identified: &Identified, prepared: &mut Prepared) {
+    prepared.replay_anchor = identified.replay_anchor;
+    if identified.replay.is_empty() {
+        return;
+    }
+    let mut parsed = None;
+    let value = match prepared.json.as_mut() {
+        Some(value) => value,
+        None => match serde_json::from_slice::<Value>(&prepared.body) {
+            Ok(value) => parsed.insert(value),
+            Err(_) => return,
+        },
+    };
+    let inserted = crate::replay::splice(
+        value,
+        identified.family,
+        identified.messages,
+        &identified.replay,
+    );
+    if inserted == 0 {
+        return;
+    }
+    let Ok(out) = serde_json::to_vec(value) else {
+        return;
+    };
+    prepared.body = Bytes::from(out);
+    if let Some(value) = parsed {
+        prepared.json = Some(value);
+    }
+    tracing::debug!(
+        conversation = format!("{:016x}", identified.fingerprint),
+        exchanges = identified.replay.len(),
+        messages = inserted,
+        "replayed answered retrieve exchanges into the conversation"
+    );
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1932,6 +2018,7 @@ async fn prepare_inner(
                 tools_compacted_bytes: 0,
                 tools_compactable_bytes: 0,
                 reasoning_elided_bytes: 0,
+                replay_anchor: None,
             }
         }
         Err(error) => {
@@ -2846,6 +2933,8 @@ async fn buffered_response(
         relayed.rounds,
     );
     let mut recorder = recorder;
+    let mut relayed = relayed;
+    recorder.exchange = relayed.exchange.take();
     if family == Some(ApiFamily::AnthropicMessages) {
         recorder.stop_reason = serde_json::from_slice::<Value>(&relayed.body)
             .ok()
@@ -2929,8 +3018,9 @@ async fn stream_response(
     let (tx, rx) = tokio::sync::mpsc::channel::<ClientChunk>(32);
     let mut recorder = recorder;
     tokio::spawn(async move {
-        let outcome = relay.run(upstream, tx).await;
+        let mut outcome = relay.run(upstream, tx).await;
         recorder.stop_reason = outcome.stop_reason.clone();
+        recorder.exchange = outcome.exchange.take();
         // A stream the client walked out on still gets a row, and the row says
         // so. Without the note it is a healthy 200 carrying usage for tokens
         // that reached nobody, which is worse than no row at all: it is a row
@@ -3049,6 +3139,11 @@ pub(crate) struct Recorder {
     /// This request was recompacted on a *predicted* lapse, so the provider's
     /// answer can be held against the prediction.
     predicted_cold: bool,
+    /// What this request's retrieve loop appended, set by the path that ran
+    /// it, and where to file it: `proxy.retrieve_replay`.
+    pub(crate) exchange: Option<Vec<Value>>,
+    replay_anchor: Option<crate::replay::Anchor>,
+    replay: Arc<crate::replay::ReplayLedger>,
     /// Counts this request among those under way for as long as it is.
     _under_way: kompressor_core::runtime::Entered,
 }
@@ -3123,6 +3218,9 @@ impl Recorder {
             predicted_cold: prepared
                 .recompacted
                 .is_some_and(|(kind, _)| kind == crate::recompact::Cold::Predicted),
+            exchange: None,
+            replay_anchor: prepared.replay_anchor,
+            replay: state.replay.clone(),
         }
     }
 
@@ -3181,6 +3279,14 @@ impl Recorder {
         // the same bucket as one that answered instantly.
         let waited = self.waited.load(Ordering::Relaxed);
         self.event.upstream_ms = (waited > 0).then(|| waited as f64 / 1000.0);
+        // Filed only for an answer the client was given: an exchange whose
+        // final answer it never saw has nowhere in its history to go.
+        if self.event.error.is_none()
+            && error.is_none()
+            && let (Some(anchor), Some(exchange)) = (self.replay_anchor, self.exchange.take())
+        {
+            self.replay.record(anchor, exchange);
+        }
         self.event.error = error;
         if let Some(usage) = usage {
             self.event.prompt_tokens = billed(usage, &["prompt_tokens", "input_tokens"]);

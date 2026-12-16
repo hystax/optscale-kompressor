@@ -37,6 +37,9 @@ pub(crate) struct Relayed {
     pub(crate) injected_tokens: u32,
     /// The usage the client was shown, which is the summed usage.
     pub(crate) usage: Option<Value>,
+    /// What the loop appended to the request, when it ran a round and the
+    /// client was given an answer: for `proxy.retrieve_replay`.
+    pub(crate) exchange: Option<Vec<Value>>,
 }
 
 /// Forward the request and, where the model asks for it, fetch fragments back.
@@ -45,6 +48,32 @@ pub(crate) struct Relayed {
 /// execution, a family with no walker, or a request that carries no handle.
 pub(crate) async fn run(
     mut outbound: Outbound,
+    response: reqwest::Response,
+    family: Option<ApiFamily>,
+    retriever: Option<&Retriever>,
+    budget: Budget,
+    failopen: &FailOpen,
+    max_body: usize,
+) -> Result<Relayed, BodyError> {
+    let base = crate::replay::message_count(outbound.json());
+    let mut relayed = rounds(
+        &mut outbound,
+        response,
+        family,
+        retriever,
+        budget,
+        failopen,
+        max_body,
+    )
+    .await?;
+    if relayed.rounds > 0 && relayed.status.is_success() {
+        relayed.exchange = crate::replay::appended(outbound.json(), base);
+    }
+    Ok(relayed)
+}
+
+async fn rounds(
+    outbound: &mut Outbound,
     mut response: reqwest::Response,
     family: Option<ApiFamily>,
     retriever: Option<&Retriever>,
@@ -283,6 +312,7 @@ fn loop_error(rounds: u32, injected: u32, code: &str, message: &str) -> Relayed 
         rounds,
         injected_tokens: injected,
         usage: None,
+        exchange: None,
     }
 }
 
@@ -331,5 +361,6 @@ fn finish(
         rounds,
         injected_tokens: injected,
         usage,
+        exchange: None,
     }
 }

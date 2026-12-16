@@ -1057,6 +1057,33 @@ pub struct ProxyConfig {
     /// never sent in this conversation is never added. Anthropic Messages
     /// only.
     pub sticky_beta: bool,
+    /// Put the server-side retrieve loop's hidden rounds back into the
+    /// conversation on every later turn. **Off by default.** Anthropic
+    /// Messages only, and only with `retrieve_execution = "server"`.
+    ///
+    /// The loop answers `optscale_kompressor_retrieve` itself and hands the
+    /// client only the model's final answer, so the fetched text never reaches
+    /// the client's history. On the next turn the model sees the same marker
+    /// and asks again, and every round re-reads the whole prompt. Measured on
+    /// 30 days of Claude Code traffic (2026-11-16 to 2026-12-16): 62% of the
+    /// fetches re-fetched a handle an earlier request had already fetched;
+    /// 994 of 1,783 requests that fetched fetched nothing new, spending 1,249
+    /// rounds. Promotion (`keep_inline`) does not stop it deep in a
+    /// conversation: it puts the content back where it was elided, which
+    /// rewrites everything after it, and at Opus 5.5 prices that takes about
+    /// thirty fetches to repay.
+    ///
+    /// With this on, each answered exchange (the assistant turn that called the
+    /// tool and the tool results) is remembered per conversation, byte for
+    /// byte as it went upstream, anchored on the message it followed. Every
+    /// later request whose history still holds that message and the answer
+    /// after it has the exchange spliced back at the same place. The prompt is
+    /// then what the provider was shown during the round, the fragment stays
+    /// in context, and the splice is the same on every later turn, so it is
+    /// cached like any other history. A conversation whose history no longer
+    /// matches — rewound, compacted, or seen by another process — simply goes
+    /// without, which is how every conversation behaved before this existed.
+    pub retrieve_replay: bool,
     /// What to do on the turn that finds the provider's cache gone. See
     /// [`ColdRecompact`].
     pub cold_recompact: ColdRecompact,
@@ -1441,6 +1468,8 @@ pub struct ProviderOverrides {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub sticky_beta: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub retrieve_replay: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub tools_compact: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub cold_recompact: Option<ColdRecompact>,
@@ -1482,6 +1511,7 @@ impl ProviderOverrides {
             prompt_cache_key,
             tools_order,
             sticky_beta,
+            retrieve_replay,
             tools_compact,
             cold_recompact,
             superseded_reads,
@@ -1554,6 +1584,7 @@ impl Default for ProxyConfig {
             prompt_cache_key: PromptCacheKey::Client,
             tools_order: ToolsOrder::Client,
             sticky_beta: false,
+            retrieve_replay: false,
             reasoning_elide_models: Vec::new(),
             tools_compact: false,
             cold_recompact: ColdRecompact::Off,
@@ -2327,6 +2358,10 @@ impl Config {
                 self.proxy.sticky_beta =
                     parse_bool_setting("proxy.sticky_beta", value, self.proxy.sticky_beta);
             }
+            "retrieve_replay" => {
+                self.proxy.retrieve_replay =
+                    parse_bool_setting("proxy.retrieve_replay", value, self.proxy.retrieve_replay);
+            }
             "cache_keep_warm" => {
                 self.proxy.cache_keep_warm =
                     parse_bool_setting("proxy.cache_keep_warm", value, self.proxy.cache_keep_warm);
@@ -2970,6 +3005,27 @@ mod tests {
         assert_eq!(config.proxy.frozen_prefix, FrozenPrefix::FirstSeen);
         config.apply_env(&[("KOMPRESSOR__PROXY__FROZEN_PREFIX".into(), "marker".into())]);
         assert_eq!(config.proxy.frozen_prefix, FrozenPrefix::Marker);
+    }
+
+    #[test]
+    fn retrieve_replay_is_off_by_default_and_set_per_provider_or_from_the_environment() {
+        let mut config = Config::default();
+        assert!(!config.proxy.retrieve_replay);
+        config.apply_env(&[("KOMPRESSOR__PROXY__RETRIEVE_REPLAY".into(), "true".into())]);
+        assert!(config.proxy.retrieve_replay);
+
+        let parsed: Config =
+            toml::from_str("[proxy.providers.anthropic]\nretrieve_replay = true\n")
+                .expect("parses");
+        assert!(!parsed.proxy.retrieve_replay);
+        assert!(
+            parsed
+                .for_provider("anthropic")
+                .expect("anthropic has overrides")
+                .proxy
+                .retrieve_replay
+        );
+        assert!(parsed.for_provider("openai").is_none());
     }
 
     #[test]

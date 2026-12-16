@@ -77,6 +77,7 @@ mod piggyback;
 pub mod prefixcache;
 mod reasoning;
 pub mod recompact;
+pub mod replay;
 mod retention;
 pub mod retrieve;
 pub mod route;
@@ -129,6 +130,9 @@ pub struct ProxyState {
     /// Whether each conversation's tool schemas are compacted, decided when
     /// it is first seen, for `proxy.tools_compact`.
     pub(crate) tool_policies: Arc<toolcompact::ToolPolicies>,
+    /// The retrieve exchanges each conversation's loop answered, for
+    /// `proxy.retrieve_replay`.
+    pub(crate) replay: Arc<replay::ReplayLedger>,
     /// Set by [`ProxyState::fail_next_encode_for_test`]. Never set otherwise.
     pub(crate) encode_fault: Arc<std::sync::atomic::AtomicBool>,
 }
@@ -175,8 +179,15 @@ impl ProxyState {
             stabilizer: Arc::new(stabilize::Stabilizer::default()),
             recompact,
             tool_policies: Arc::new(toolcompact::ToolPolicies::default()),
+            replay: Arc::new(replay::ReplayLedger::default()),
             encode_fault: Arc::default(),
         }
+    }
+
+    /// The retrieve exchanges remembered for `proxy.retrieve_replay`. Exposed
+    /// on the same terms as `prefixes`: for `/metrics` and for tests.
+    pub fn replay(&self) -> Arc<replay::ReplayLedger> {
+        self.replay.clone()
     }
 
     /// Per-stage fail-open counts, for `/metrics` and for tests.
