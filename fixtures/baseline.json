@@ -1,23 +1,23 @@
 {
   "format": 4,
-  "coverage_pct": 43.9578,
+  "coverage_pct": 43.8785,
   "claimed_pct": 63.2222,
   "payloads": 894,
   "chars_in": 3821424,
-  "chars_out": 2141610,
+  "chars_out": 2144639,
   "billed": {
-    "coverage_pct": 44.9714,
+    "coverage_pct": 44.9339,
     "chars_in": 15886252.0,
-    "chars_out": 8741980.7,
+    "chars_out": 8747942.2,
     "cache_read_rate": 0.1
   },
   "buckets": {
     "config": {
       "payloads": 21,
       "chars_in": 187716,
-      "chars_out": 18715,
-      "saved_pct": 90.0302,
-      "billed_out": 182408.1
+      "chars_out": 21238,
+      "saved_pct": 88.6861,
+      "billed_out": 187560.0
     },
     "diff": {
       "payloads": 1,
@@ -34,11 +34,11 @@
       "billed_out": 49468.7
     },
     "listing": {
-      "payloads": 47,
-      "chars_in": 406820,
-      "chars_out": 19605,
-      "saved_pct": 95.1809,
-      "billed_out": 89606.0
+      "payloads": 46,
+      "chars_in": 394926,
+      "chars_out": 19176,
+      "saved_pct": 95.1444,
+      "billed_out": 88919.6
     },
     "log": {
       "payloads": 49,
@@ -48,11 +48,11 @@
       "billed_out": 1148521.2
     },
     "mixed": {
-      "payloads": 37,
-      "chars_in": 270242,
-      "chars_out": 60634,
-      "saved_pct": 77.5631,
-      "billed_out": 275005.6
+      "payloads": 38,
+      "chars_in": 282136,
+      "chars_out": 61569,
+      "saved_pct": 78.1775,
+      "billed_out": 276501.6
     },
     "search": {
       "payloads": 26,
@@ -1223,9 +1223,9 @@
       1665
     ],
     "432ed852b830df2a": [
-      "listing",
+      "mixed",
       11894,
-      429
+      935
     ],
     "43932ce1767aa3dd": [
       "untouched:text",
@@ -1395,7 +1395,7 @@
     "4e22349ce9e0e3b6": [
       "config",
       29390,
-      391
+      881
     ],
     "4eada5fc8690db17": [
       "untouched:text",
@@ -3580,7 +3580,7 @@
     "c9e83881f8a1fdd7": [
       "config",
       8637,
-      602
+      2080
     ],
     "ca0536e8b53a396f": [
       "untouched:text",
@@ -3755,7 +3755,7 @@
     "d49f57013c4bd446": [
       "config",
       29390,
-      391
+      881
     ],
     "d4c2604578322fd6": [
       "untouched:text",
@@ -3970,7 +3970,7 @@
     "df09eee06381668f": [
       "config",
       29087,
-      482
+      547
     ],
     "df6a80718dc09f5e": [
       "log",
@@ -4624,11 +4624,11 @@
     "ids": []
   },
   "timing": {
-    "ms_per_kb": 0.3147,
-    "p50_ms": 0.2324,
-    "p95_ms": 6.2045,
-    "max_ms": 38.8757,
-    "mean_ms": 1.3135
+    "ms_per_kb": 0.4089,
+    "p50_ms": 0.2832,
+    "p95_ms": 7.5161,
+    "max_ms": 82.1506,
+    "mean_ms": 1.707
   },
   "violations": {}
 }

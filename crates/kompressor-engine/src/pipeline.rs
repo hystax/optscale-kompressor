@@ -170,13 +170,25 @@ fn compress_framed<'a>(
     let (folded, folded_kind) = route(&collapsed, role, opts, forced, refs, ctx, &mut folded_types);
     let mut folded = folded.into_owned();
     let handle = refs.stash(&frames.join("\n"));
+    // When the frames are most of the payload, the plain reading is a reading
+    // of the frames: a meter's hundreds of `Progress: n%` "lines" decide what
+    // the payload is detected as and which lines a scorer keeps, and the lines
+    // around the meter go behind its omission. On the 2026-12-16 path-tracing
+    // runs that reading came out a few hundred characters shorter than the fold
+    // and shipped without the listing, the error and the header the agent ran
+    // the command for, in all three trials. Size decides only while the frames
+    // are the minority, which is where the marker's cost is what's in question.
+    // Not without a handle: a fold whose frames could not be stored is an
+    // elision with nothing behind it.
+    let frames_dominate = handle.is_some()
+        && chars_len(content).saturating_sub(chars_len(&collapsed)) * 2 >= chars_len(content);
     if !folded.ends_with('\n') {
         folded.push('\n');
     }
     folded.push_str(&redraw_marker(frames.len(), handle));
     folded.push('\n');
 
-    if chars_len(&folded) < chars_len(&plain) {
+    if frames_dominate || chars_len(&folded) < chars_len(&plain) {
         applied.extend(folded_types);
         // The payload is whatever it was; the fold is an extra saving on it, not
         // a new kind of content, so the reported type stays as it was.
@@ -763,12 +775,25 @@ fn route_whole(
                     // wide reading runs the log scorer on fifty lines or more,
                     // and with code elision off a C file reached it and came
                     // back as `233 log lines omitted`, 79% of the file gone.
-                    let normalised = if detection.content_type == ContentType::SourceCode {
-                        Identity::AdjacentValues
+                    // Config takes the template fold, for the reason the config
+                    // arbitration below does: the scorer keeps error lines and
+                    // the last `keep_tail_lines`, which is a log's reading, and a
+                    // `key: value` payload's head is not its oldest part. A
+                    // progress meter written one frame per line read as YAML,
+                    // its compressor declined, and the scorer kept 20 lines of
+                    // `Progress:` and put the listing and header above it behind
+                    // `1809 log lines omitted`. The template fold still folds by
+                    // value, so the INI above folds as well as it did.
+                    let folded = if detection.content_type == ContentType::Config {
+                        guarded(|| fold_log(content, opts, ctx, refs, Identity::Values))
                     } else {
-                        Identity::Values
+                        let normalised = if detection.content_type == ContentType::SourceCode {
+                            Identity::AdjacentValues
+                        } else {
+                            Identity::Values
+                        };
+                        arbitrate_text(content, opts, ctx, refs, normalised)
                     };
-                    let folded = arbitrate_text(content, opts, ctx, refs, normalised);
                     folded_instead = folded.is_some();
                     folded
                 }

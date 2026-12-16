@@ -3430,13 +3430,15 @@ mod skip_reason_tests {
     /// no stash at all and was elided again as if nobody had asked twice.
     ///
     /// No grammar needed: a terminal that redraws a progress line is routed
-    /// plain and folded, and the shorter reading is the one reinstated.
+    /// plain and folded, and the shorter reading is the one reinstated. The
+    /// frames are kept under half the payload, since above that the fold wins
+    /// without a size contest and there is nothing to reinstate.
     #[test]
     fn a_reading_brought_back_from_an_arbitration_is_still_a_second_read() {
         let redrawn: String = (0..100)
             .map(|n| format!("progress {n}%\r"))
             .chain(std::iter::once("done\n".to_string()))
-            .chain((0..60).map(|n| format!("step {n} ok in {}ms\n", n * 3)))
+            .chain((0..120).map(|n| format!("step {n} ok in {}ms\n", n * 3)))
             .collect();
         let mut messages = vec![
             msg("tool", &redrawn),
