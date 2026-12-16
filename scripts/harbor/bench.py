@@ -1369,6 +1369,54 @@ def _counts(values):
     return dict(sorted(out.items()))
 
 
+# Skip reasons that say a message was never a candidate: the workload, not the
+# engine, decided them. `retrieved_before` / `read_again` are deliberate
+# keep-inline choices, and plain text has no compressor to decline it with.
+_NOT_A_CANDIDATE = ("opaque", "below_min_chars", "declined:text",
+                    "retrieved_before", "read_again")
+
+
+def no_compression_flag(eff):
+    """Name why a run whose requests all went through the engine saved nothing.
+
+    One sentence used to cover three different runs (the 2026-12-16 mailman
+    smoke was the third): compressors that found savings a gate then held back,
+    an engine that declined structured content it has compressors for, and a
+    workload with nothing eligible in it. Only the last is benign, and a reader
+    who can't tell them apart will chase the wrong one. All three keep the
+    `NO COMPRESSION` prefix and "none came out smaller", which ab.py and the
+    checks below match on.
+    """
+    head = (f"{eff['requests_processed']} request(s) went through the engine "
+            "and none came out smaller")
+    tokens = eff.get("skipped_tokens_by_reason") or {}
+    counts = eff.get("skipped_by_reason") or {}
+
+    def listed(reasons):
+        return ", ".join(f"{r} {tokens.get(r, 0):,} tok" for r in
+                         sorted(reasons, key=lambda r: (-tokens.get(r, 0), r)))
+
+    held = [r for r in counts if r == "below_min_saving"]
+    if held or eff.get("requests_discarded"):
+        parts = [listed(held)] if held else []
+        if eff.get("requests_discarded"):
+            parts.append(f"{eff['requests_discarded']} rewrite(s) discarded, "
+                         f"{eff.get('discarded_tokens', 0):,} tok")
+        return (f"NO COMPRESSION: {head} -- compressors found savings and a gate "
+                f"held them back ({'; '.join(parts)}); check "
+                "min_elision_saving_chars and the discard rules")
+    declined = [r for r in counts if r.startswith("declined:")
+                and r not in _NOT_A_CANDIDATE]
+    if declined:
+        return (f"NO COMPRESSION: {head} -- the engine declined structured "
+                f"content ({listed(declined)}); check the engine options, "
+                "including per-provider overrides such as enable_code_aware")
+    why = listed(counts) or "no skip reasons recorded"
+    return (f"NO COMPRESSION (nothing eligible): {head} -- every message was "
+            f"protected, too small, opaque or plain text ({why}); a transport "
+            "pass, and this workload cannot measure compression")
+
+
 def validity_flags(eff, acc, selftest, mode="recoverable"):
     """The quiet-invalid modes, named. Each one is a run that completes and
     reports a number that means nothing.
@@ -1406,10 +1454,7 @@ def validity_flags(eff, acc, selftest, mode="recoverable"):
     elif eff.get("requests_token_reduced") == 0:
         # The coverage assertion, separate from transport: a run can pass its
         # task with every request through the engine and none smaller.
-        flags.append(
-            f"NO COMPRESSION: {eff['requests_processed']} request(s) went through "
-            "the engine and none came out smaller -- a transport pass, not a "
-            "compression one")
+        flags.append(no_compression_flag(eff))
     elif (eff["reduction_pct"] or 0) < 0.01:
         flags.append(f"NEAR-ZERO COMPRESSION: {fmt_pct(eff['reduction_pct'])} of "
                      "compressible tokens removed")
@@ -2251,6 +2296,34 @@ def self_test():
     check("and is a transport pass", [f for f in idle_flags if "TRAFFIC" in f], [])
     check("but fails the coverage flag, by name",
           [f for f in idle_flags if "none came out smaller" in f] != [], True)
+    # The three causes of a zero are named apart. Shaped like the 2026-12-16
+    # mailman smoke: nothing but protected, small, opaque and text messages is
+    # the workload's doing; one declined source_code message is the engine's.
+    def zero(skips, **extra):
+        made = dict(idle, skipped_by_reason={r: 1 for r in skips},
+                    skipped_tokens_by_reason=dict(skips), **extra)
+        return [f for f in validity_flags(made, {"counts": (1, 1)}, {}, "recoverable")
+                if "NO COMPRESSION" in f]
+    benign = {"protected:frozen": 25330, "declined:text": 13000,
+              "below_min_chars": 300, "opaque": 0}
+    check("a workload with nothing eligible says so",
+          [f.startswith("NO COMPRESSION (nothing eligible):") for f in zero(benign)],
+          [True])
+    with_code = dict(benign, **{"declined:source_code": 18010})
+    declined = zero(with_code)
+    check("a declined structured type is the engine's, and names it",
+          [("declined structured content (declined:source_code 18,010 tok)" in f,
+            f.startswith("NO COMPRESSION:")) for f in declined], [(True, True)])
+    check("a gate that held savings back says so",
+          ["a gate held them back (below_min_saving 900 tok)" in f
+           for f in zero(dict(with_code, below_min_saving=900))], [True])
+    check("as does a discarded rewrite",
+          ["1 rewrite(s) discarded, 600 tok" in f
+           for f in zero(benign, requests_discarded=1, discarded_tokens=600)], [True])
+    check("every variant keeps the phrase the analysis matches on",
+          all("none came out smaller" in f for f in
+              zero(benign) + declined + zero(benign, requests_discarded=1)), True)
+
     # A discarded rewrite changed nothing that left the machine.
     mixed = efficiency([engine_row(900, 900), engine_row(900, 400),
                         engine_row(900, 300, outcome="discarded")], [])
