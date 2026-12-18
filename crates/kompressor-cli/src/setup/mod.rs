@@ -498,17 +498,25 @@ fn write_overlay(path: &Path, text: &str) -> Result<(), CliError> {
             e,
         ));
     }
+    // `mkdir -p` then `install -m`, not `install -D`: `-D` is GNU coreutils
+    // only (BSD and macOS `install` reject it, and FreeBSD's means a destdir),
+    // while this pair is the same on every platform setup may run on.
     let result = service::run_visible(&service::elevated(
         true,
-        &[
-            "install",
-            "-D",
-            "-m",
-            "0644",
-            &staged.display().to_string(),
-            &path.display().to_string(),
-        ],
-    ));
+        &["mkdir", "-p", &dir.display().to_string()],
+    ))
+    .and_then(|()| {
+        service::run_visible(&service::elevated(
+            true,
+            &[
+                "install",
+                "-m",
+                "0644",
+                &staged.display().to_string(),
+                &path.display().to_string(),
+            ],
+        ))
+    });
     let _ = std::fs::remove_dir_all(&staging);
     result
 }
