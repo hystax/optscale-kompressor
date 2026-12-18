@@ -179,6 +179,12 @@ struct SetupApply {
     /// server, so `ref:k_…` handles resolve outside the proxy too.
     #[arg(long)]
     with_mcp: bool,
+    /// Do not serve the statistics dashboard: the profile sets
+    /// `server.stats_listen = ""`, even over an address your config names.
+    /// Statistics are still recorded. Like every option, it holds until the
+    /// next `setup`, which turns the dashboard back on unless given again.
+    #[arg(long)]
+    no_dashboard: bool,
     /// Print the plan and the diff of every file, and change nothing.
     #[arg(long)]
     dry_run: bool,
@@ -680,6 +686,7 @@ fn run(cli: Cli) -> CliResult {
                     ClaudeModeArg::BaseUrl => setup::agents::ClaudeMode::BaseUrl,
                 },
                 with_mcp: apply.with_mcp,
+                no_dashboard: apply.no_dashboard,
                 dry_run: apply.dry_run,
                 yes: apply.yes,
                 no_restart: apply.no_restart,

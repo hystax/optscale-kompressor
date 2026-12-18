@@ -2636,3 +2636,55 @@ fn setup_leaves_an_existing_local_opencode_gateway_and_its_transport_alone() {
         "http://127.0.0.1:1/v1"
     );
 }
+
+#[test]
+fn setup_no_dashboard_empties_the_stats_listener_and_a_plain_rerun_restores_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let config = dir.path().join("config.toml");
+    std::fs::write(
+        &config,
+        "[server]\nlisten = \"127.0.0.1:1\"\nstats_listen = \"127.0.0.1:18818\"\n",
+    )
+    .unwrap();
+    let overlay = dir.path().join("config.d/50-setup.toml");
+    let run = |no_dashboard: bool| {
+        let mut cmd = isolated_setup(dir.path());
+        cmd.env("CODEX_HOME", dir.path().join("codex"))
+            .env_remove("OPENAI_API_KEY")
+            .args([
+                "--agents",
+                "codex",
+                "--yes",
+                "--no-restart",
+                "--force",
+                "--config",
+            ])
+            .arg(&config);
+        if no_dashboard {
+            cmd.arg("--no-dashboard");
+        }
+        cmd.assert().success()
+    };
+
+    let out = run(true);
+    let stderr = String::from_utf8_lossy(&out.get_output().stderr).into_owned();
+    assert!(
+        stderr.contains("dashboard off (--no-dashboard)"),
+        "{stderr}"
+    );
+    assert!(!stderr.contains("Dashboard:"), "{stderr}");
+    let text = std::fs::read_to_string(&overlay).unwrap();
+    assert!(text.contains("stats_listen = \"\""), "{text}");
+
+    let out = run(false);
+    let stderr = String::from_utf8_lossy(&out.get_output().stderr).into_owned();
+    assert!(
+        stderr.contains("dashboard http://127.0.0.1:18818/"),
+        "{stderr}"
+    );
+    let text = std::fs::read_to_string(&overlay).unwrap();
+    assert!(
+        !text.contains("stats_listen"),
+        "the base's own address is kept: {text}"
+    );
+}
