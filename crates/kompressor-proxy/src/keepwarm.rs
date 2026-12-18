@@ -98,6 +98,10 @@ pub const MIN_PREFIX_TOKENS: u32 = 1024;
 /// token, and well inside the interval, so a slow ping cannot overlap the next.
 const PING_TIMEOUT: Duration = Duration::from_secs(60);
 
+/// The most of a ping's reply that is read. A ping asks for one token, so its
+/// reply is a few hundred bytes; anything near this is not an answer to it.
+const PING_BODY_LIMIT: usize = 1024 * 1024;
+
 /// The pending timers, one per conversation.
 #[derive(Default)]
 pub struct KeepWarm {
@@ -788,7 +792,23 @@ async fn send(state: &ProxyState, ping: &Ping, sent: u32) -> Outcome {
         Ok(response) => {
             let status = response.status();
             event.status = Some(status.as_u16());
-            let body = response.bytes().await.unwrap_or_default();
+            // A body that fails to arrive is recorded as the failure it is.
+            // Read as empty, it looked like a ping that read no cache: the
+            // conversation stopped being kept warm with nothing saying why.
+            let body = match crate::upstream::read_bounded(response, PING_BODY_LIMIT).await {
+                Ok(body) => body,
+                Err(error) => {
+                    event.error = Some(match error {
+                        crate::upstream::BodyError::TooLarge { limit } => format!(
+                            "keep-warm reply body: exceeds the fixed 1 MiB ping limit ({limit} bytes)"
+                        ),
+                        crate::upstream::BodyError::Transport(error) => {
+                            format!("keep-warm reply body: {error}")
+                        }
+                    });
+                    Bytes::new()
+                }
+            };
             let usage = serde_json::from_slice::<Value>(&body)
                 .ok()
                 .and_then(|value| value.get("usage").cloned());
@@ -803,7 +823,14 @@ async fn send(state: &ProxyState, ping: &Ping, sent: u32) -> Outcome {
                     .and_then(Value::as_u64)
                     .map(|n| n as u32);
             }
-            if !status.is_success() {
+            if event.error.is_some() {
+                tracing::warn!(
+                    conversation = format!("{:016x}", ping.conversation),
+                    error = event.error.as_deref().unwrap_or_default(),
+                    "a keep-warm reply could not be read; this conversation is no longer kept warm"
+                );
+                Outcome::Stop
+            } else if !status.is_success() {
                 // Said once per conversation, at the ping that ends it: a
                 // provider that refuses `max_tokens: 1` for some request shape
                 // would otherwise turn this off without a word.

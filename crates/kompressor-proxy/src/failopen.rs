@@ -33,7 +33,7 @@ pub enum Stage {
     Discarded,
     /// The retrieve tool could not be added to the outgoing request.
     Inject,
-    /// A retrieve round failed upstream, so the previous response stands.
+    /// A retrieve round failed after the original request was sent.
     RetrieveRound,
 }
 
@@ -77,7 +77,11 @@ impl FailOpen {
     /// memory would answer neither well.
     pub fn record(&self, stage: Stage, reason: &dyn std::fmt::Display) {
         self.counter(stage).fetch_add(1, Ordering::Relaxed);
-        tracing::warn!(stage = stage.as_str(), %reason, "forwarding the request as it arrived");
+        if stage == Stage::RetrieveRound {
+            tracing::warn!(stage = stage.as_str(), %reason, "upstream retrieve round failed");
+        } else {
+            tracing::warn!(stage = stage.as_str(), %reason, "forwarding the request as it arrived");
+        }
     }
 
     /// How often each stage has given up.

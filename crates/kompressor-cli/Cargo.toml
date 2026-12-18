@@ -259,6 +259,8 @@ code-aware = [
     "kompressor-core/code-aware",
     "kompressor-bench/code-aware",
     "kompressor-proxy/code-aware",
+    "kompressor-server/code-aware",
+    "kompressor-mcp/code-aware",
 ]
 
 [dependencies]
@@ -267,8 +269,8 @@ kompressor-core = { path = "../kompressor-core", default-features = false }
 kompressor-engine = { path = "../kompressor-engine", default-features = false }
 kompressor-stats = { path = "../kompressor-stats" }
 kompressor-store = { path = "../kompressor-store" }
-kompressor-server = { path = "../kompressor-server" }
-kompressor-mcp = { path = "../kompressor-mcp" }
+kompressor-server = { path = "../kompressor-server", default-features = false }
+kompressor-mcp = { path = "../kompressor-mcp", default-features = false }
 kompressor-proxy = { path = "../kompressor-proxy", default-features = false }
 
 anstream = { workspace = true }

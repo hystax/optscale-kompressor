@@ -11,14 +11,6 @@ use crate::error::{CliError, CliResult};
 use crate::explain::{DetectionView, Explanation, Outcome, explain, strategy_name};
 use crate::input::read_input;
 
-/// The engine options a configuration selects, so the CLI and the server make
-/// the same decisions about the same payload.
-fn load_engine(path: Option<&std::path::Path>) -> Result<EngineOptions, CliError> {
-    Ok(kompressor_core::Config::load(path)
-        .map_err(|e| CliError::Usage(e.to_string()))?
-        .engine)
-}
-
 /// Arguments of `kompressor compress`.
 pub struct CompressArgs {
     pub file: Option<String>,
@@ -64,7 +56,6 @@ struct RefJson {
 /// to standard error for the same reason. With `--json` everything, explanation
 /// included, is one object on standard output.
 pub fn compress(args: CompressArgs) -> CliResult {
-    let content = read_input(args.file.as_deref())?;
     // From the configuration layer, not the compiled-in defaults: a command that
     // ignores the file and environment `check-config` prints back does not
     // compress what the server would, which makes it useless for reproducing
@@ -72,6 +63,7 @@ pub fn compress(args: CompressArgs) -> CliResult {
     // into two identical runs.
     let config = kompressor_core::Config::load(args.config.as_deref())
         .map_err(|e| CliError::Usage(e.to_string()))?;
+    let content = read_input(args.file.as_deref(), config.server.max_body_bytes)?;
     // Precedence: an explicit `--mode`, then the configuration (file or
     // environment), then the built-in default already in that configuration.
     let options = EngineOptions {
@@ -216,8 +208,10 @@ pub struct DetectArgs {
 
 /// Classify one payload without compressing it.
 pub fn detect(args: DetectArgs) -> CliResult {
-    let content = read_input(args.file.as_deref())?;
-    let options = load_engine(args.config.as_deref())?;
+    let config = kompressor_core::Config::load(args.config.as_deref())
+        .map_err(|e| CliError::Usage(e.to_string()))?;
+    let content = read_input(args.file.as_deref(), config.server.max_body_bytes)?;
+    let options = config.engine;
     let detection = detect_result(&content, &args.role, &options);
     let strategy = strategy_name(strategy_for(&detection, &options));
     let view = DetectionView::new(&detection);

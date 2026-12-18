@@ -16,6 +16,8 @@
 //! Three stages run in order — fences, then embedded JSON, then plain sections
 //! — and the first that produces any replacement is the answer. A body whose
 //! fences compressed is not then re-scanned for loose JSON inside them.
+//! Afterwards, opaque lines can be clipped within original log/search spans;
+//! this pass never flattens or reclassifies the combined output.
 
 use std::collections::{BTreeSet, HashSet};
 use std::ops::Range;
@@ -215,6 +217,8 @@ pub fn crush_mixed(
         }
     }
 
+    clip_typed_spans(content, opts, refs, &mut rewrite);
+
     if rewrite.is_empty() {
         refs.rollback(entry);
         return None;
@@ -296,6 +300,161 @@ impl Rewrite {
         kinds.sort_by_key(|kind| kind.as_str());
         kinds
     }
+
+    /// Clip only a known log/search span, using its already-compressed output
+    /// when present. Original offsets remain authoritative: overlapping JSON
+    /// or other structured rewrites must never be reinterpreted as text.
+    fn clip(
+        &mut self,
+        span: Range<usize>,
+        content: &str,
+        kind: Kind,
+        opts: &EngineOptions,
+        refs: &mut RefCollector,
+    ) {
+        let existing = self
+            .replacements
+            .iter()
+            .position(|(start, end, _)| *start == span.start && *end == span.end);
+        if existing.is_none()
+            && self
+                .replacements
+                .iter()
+                .any(|(start, end, _)| *start < span.end && span.start < *end)
+        {
+            return;
+        }
+        let body = existing
+            .map(|i| self.replacements[i].2.as_str())
+            .unwrap_or(&content[span.clone()]);
+        refs.set_kind(kind);
+        let clipped = crate::pipeline::clip_after_win(body.to_string(), kind, opts, refs);
+        if clipped == body {
+            return;
+        }
+        match existing {
+            Some(i) => self.replacements[i].2 = clipped,
+            None => self.replacements.push((span.start, span.end, clipped)),
+        }
+        self.applied.insert(kind);
+    }
+}
+
+/// A second, span-scoped pass can clip logs/search even when an unrelated
+/// fence or JSON value won the normal segmentation stage. Never scan inside
+/// fences or complete JSON values as plain sections, including structures
+/// whose own compressor declined them.
+fn clip_typed_spans(
+    content: &str,
+    opts: &EngineOptions,
+    refs: &mut RefCollector,
+    rewrite: &mut Rewrite,
+) {
+    if opts.mode == crate::types::Mode::Lossless || opts.max_line_chars == 0 {
+        return;
+    }
+    let mut protected = Vec::new();
+    for fence in clipping_fences(content) {
+        protected.push(fence.span);
+        let Some(body) = fence.body else { continue };
+        let language = fence.language.to_ascii_lowercase();
+        // A declared programming/data language is not terminal output even
+        // when a string literal contains lines resembling grep or a log.
+        if !matches!(
+            language.as_str(),
+            "" | "text"
+                | "plaintext"
+                | "log"
+                | "logs"
+                | "console"
+                | "output"
+                | "search"
+                | "grep"
+                | "rg"
+        ) {
+            continue;
+        }
+        let kind = match detect_content(&content[body.clone()]).content_type {
+            ContentType::BuildOutput => Kind::Log,
+            ContentType::SearchResults => Kind::Search,
+            _ => continue,
+        };
+        rewrite.clip(body, content, kind, opts, refs);
+    }
+    protected.extend(
+        json_spans(content, 0)
+            .into_iter()
+            .map(|(start, end)| start..end),
+    );
+    for (start, end, kind) in plain_sections(content, opts) {
+        let kind = match kind {
+            LineKind::Build => Kind::Log,
+            LineKind::Search => Kind::Search,
+            _ => continue,
+        };
+        if protected
+            .iter()
+            .any(|span| span.start < end && start < span.end)
+        {
+            continue;
+        }
+        rewrite.clip(start..end, content, kind, opts, refs);
+    }
+    rewrite.replacements.sort_by_key(|(start, _, _)| *start);
+}
+
+struct ClippingFence<'a> {
+    span: Range<usize>,
+    body: Option<Range<usize>>,
+    language: &'a str,
+}
+
+/// Protect tilde, longer, indented, and unfinished fences as well as the
+/// triple-backtick form the normal segmenter understands. A shorter fence
+/// inside a longer one is content, not a new output block.
+fn clipping_fences(content: &str) -> Vec<ClippingFence<'_>> {
+    let mut fences = Vec::new();
+    let mut open: Option<(usize, usize, u8, usize, &str)> = None;
+    let mut offset = 0;
+    for line in split_lines_keepends(content) {
+        let trimmed = line.trim_start();
+        let marker = trimmed.as_bytes().first().copied().unwrap_or(0);
+        let width = trimmed.bytes().take_while(|b| *b == marker).count();
+        if matches!(marker, b'`' | b'~') && width >= 3 {
+            let rest = trimmed[width..].trim();
+            match open {
+                Some((start, body_start, opening, length, language))
+                    if marker == opening && width >= length && rest.is_empty() =>
+                {
+                    fences.push(ClippingFence {
+                        span: start..offset + line.len(),
+                        body: Some(body_start..offset),
+                        language,
+                    });
+                    open = None;
+                }
+                None => {
+                    open = Some((
+                        offset,
+                        offset + line.len(),
+                        marker,
+                        width,
+                        rest.split_whitespace().next().unwrap_or(""),
+                    ));
+                }
+                _ => {}
+            }
+        }
+        offset += line.len();
+    }
+    if let Some((start, _, _, _, language)) = open {
+        fences.push(ClippingFence {
+            span: start..content.len(),
+            body: None,
+            language,
+        });
+    }
+    fences
 }
 
 // ---------------------------------------------------------------------------

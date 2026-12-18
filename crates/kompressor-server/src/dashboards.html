@@ -1099,7 +1099,9 @@ RENDER.keepwarm = d => {
       ["Not bridged", n(d.not_bridged), "pinged, but the prefix was lost anyway", d.not_bridged ? "bad" : ""],
       ["Unneeded", n(d.unneeded), "pinged pauses shorter than the cache lifetime"],
       ["After the last turn", n(d.trailing_pings), tok(d.trailing_cost) + " spent", d.trailing_cost > d.avoided_cost ? "warn" : ""],
-      ["Unpinged losses", n(d.unpinged_expired), tok(d.missed_cost) + " lost to the TTL", d.unpinged_expired ? "warn" : ""],
+      ["Unpinged losses", n(d.unpinged_expired), tok(d.missed_cost) + " lost to the TTL" +
+        (d.unarmable_expired ? "; " + n(d.unarmable_expired) + " more after a turn with no output, which keep-warm never covers" : ""),
+        d.unpinged_expired ? "warn" : ""],
     ]),
     section("Ping cost against rewrites avoided",
       chart(points, [

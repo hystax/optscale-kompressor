@@ -10,6 +10,13 @@
 //!   reading it: `loss_cost` of the tokens read.
 //! - **missed cost**: for a pause nobody pinged that ended in a TTL loss, what
 //!   that loss cost. This is the ceiling on what more pinging could recover.
+//!   Only pauses keep-warm could have armed for count: it arms on a response
+//!   that stopped on `tool_use` or `end_turn`, so a pause after a client turn
+//!   that produced no output at all is not one it would ever cover. Claude
+//!   Code opens every session with two such requests, and sessions that open
+//!   the same way share a conversation id, so on the 2026-11-28 Harbor run the
+//!   gap between one trial's opening and the next's was read as two missed
+//!   losses. Those are counted in `unarmable_expired` instead.
 //!
 //! Pings sent after a conversation's last client turn in the window bridge
 //! nothing anyone came back for; they are counted as `trailing`. Pings in a
@@ -107,6 +114,9 @@ pub struct KeepWarmReport {
     pub trailing_cost: f64,
     pub unpinged_expired: u64,
     pub missed_cost: f64,
+    /// Unpinged pauses that ended in a TTL loss after a client turn with no
+    /// output, which keep-warm never arms for. Not in `missed_cost`.
+    pub unarmable_expired: u64,
     pub gaps: Vec<KeepWarmGap>,
     pub timeline: Vec<KeepWarmPoint>,
     /// Conversations that sent pings or lost a prefix to an unpinged pause,
@@ -121,6 +131,9 @@ struct Track {
     walk: Walk,
     summary: KeepWarmConversation,
     cost_since_client: f64,
+    /// Output tokens of the last client turn: `Some(0)` means keep-warm had
+    /// nothing to arm on after it.
+    last_client_output: Option<i64>,
 }
 
 impl StatsReader {
@@ -194,6 +207,10 @@ impl StatsReader {
                     },
                     ..Default::default()
                 });
+            // Read before `step`: the turn that ends a pause can itself write
+            // one-hour entries (`cache_ttl = "adaptive"` switches on the lapse
+            // it finds), and the pause it ends was not covered by those.
+            let long_ttl_before = track.walk.summary.long_ttl;
             let turn = step(&mut track.walk, row, usage);
             if track.summary.model.is_none() {
                 track.summary.model = row.model.clone();
@@ -214,7 +231,11 @@ impl StatsReader {
                 && let Some(end) = walk.last_client_end
             {
                 let gap = (turn.time_ms - end).max(0);
-                let ttl = if walk.summary.long_ttl {
+                // The proxy pings only conversations whose last request asked
+                // for the five-minute lifetime, so a pinged pause is judged
+                // against that whatever the conversation wrote before. An
+                // unpinged one takes the lifetime in force before this turn.
+                let ttl = if walk.pings_since_client == 0 && long_ttl_before {
                     LONG_TTL_MS
                 } else {
                     SHORT_TTL_MS
@@ -245,6 +266,11 @@ impl StatsReader {
                         track.summary.bridged += 1;
                         track.summary.avoided_cost += avoided;
                     }
+                } else if gap > ttl
+                    && turn.cause == Some(Cause::TtlExpiry)
+                    && track.last_client_output == Some(0)
+                {
+                    report.unarmable_expired += 1;
                 } else if gap > ttl && turn.cause == Some(Cause::TtlExpiry) {
                     let missed = loss_cost(row, turn.lost_tokens);
                     bucket.unpinged_expired += 1;
@@ -265,6 +291,7 @@ impl StatsReader {
                 walk.pings_since_client = 0;
                 walk.lost_since_client = false;
                 track.cost_since_client = 0.0;
+                track.last_client_output = row.completion;
             }
         }
 

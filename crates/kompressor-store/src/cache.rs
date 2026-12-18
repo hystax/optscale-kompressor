@@ -232,10 +232,10 @@ impl<S: RefStore> RefStore for CachedRefStore<S> {
         refs: &[(RefId, String)],
         meta: &PutMeta,
     ) -> Result<Option<Vec<u64>>, StoreError> {
-        let now = self.clock.now();
         let mut seqs = Vec::with_capacity(refs.len());
         {
             let mut state = self.state.lock();
+            let now = self.clock.now();
             for (id, fragment) in refs {
                 let key = (tenant.0.clone(), *id);
                 // `created_at` decides the absolute lifetime cap. The cached
@@ -250,6 +250,10 @@ impl<S: RefStore> RefStore for CachedRefStore<S> {
                     .get(&key)
                     .map(|existing| existing.record.created_at)
                     .unwrap_or(now);
+                let accessed = state
+                    .entries
+                    .get(&key)
+                    .map_or(now, |e| e.record.last_accessed.max(now));
                 let seq = state.next_seq;
                 state.next_seq += 1;
                 seqs.push(seq);
@@ -260,7 +264,7 @@ impl<S: RefStore> RefStore for CachedRefStore<S> {
                         kind: meta.kind.as_str().to_owned(),
                         request_id: meta.request_id.clone(),
                         created_at,
-                        last_accessed: now,
+                        last_accessed: accessed,
                         ttl_seconds: meta.ttl_seconds,
                     },
                     max_lifetime_seconds: meta.max_lifetime_seconds,
@@ -303,14 +307,14 @@ impl<S: RefStore> RefStore for CachedRefStore<S> {
     }
 
     fn get(&self, tenant: &Tenant, id: &RefId, touch: bool) -> Result<Lookup, StoreError> {
-        let now = self.clock.now();
         let key = (tenant.0.clone(), *id);
         let cached = {
             let mut state = self.state.lock();
+            let now = self.clock.now();
             match state.entries.get_mut(&key) {
                 Some(entry) if self.is_servable(entry, now) => {
                     if touch {
-                        entry.record.last_accessed = now;
+                        entry.record.last_accessed = entry.record.last_accessed.max(now);
                     }
                     Some(entry.record.clone())
                 }
@@ -343,16 +347,16 @@ impl<S: RefStore> RefStore for CachedRefStore<S> {
     }
 
     fn touch_many(&self, tenant: &Tenant, ids: &[RefId]) -> Result<usize, StoreError> {
-        let now = self.clock.now();
         let mut cached_hits = 0;
         {
             let mut state = self.state.lock();
+            let now = self.clock.now();
             for id in ids {
                 let key = (tenant.0.clone(), *id);
                 if let Some(entry) = state.entries.get_mut(&key)
                     && self.is_servable(entry, now)
                 {
-                    entry.record.last_accessed = now;
+                    entry.record.last_accessed = entry.record.last_accessed.max(now);
                     cached_hits += 1;
                 }
             }
@@ -827,22 +831,9 @@ mod tests {
         );
     }
 
-    /// A re-stored entry restarts its absolute lifetime, and that is a defect.
-    ///
-    /// **A pending regression test, not a characterisation** — it asserts the
-    /// behaviour the fix will produce and fails today, which is why it is
-    /// ignored. Calling it a characterisation was wrong twice over: a
-    /// characterisation asserts what the code *does* and would run in the
-    /// default suite, and this does neither.
-    ///
-    /// It stays ignored rather than inverted because there is no fix that does
-    /// not contradict what this type is for: the only authoritative
-    /// `created_at` is the inner store's, and three tests here assert the cache
-    /// does not ask it. The exposure is bounded by the cache window. Run it
-    /// with `--ignored` to see the defect; delete the attribute when the
-    /// deadline is carried on the write path.
+    /// Even with a long cache window, put_many_created supplies the
+    /// original deadline after eviction without an extra backing read.
     #[test]
-    #[ignore = "pending fix: a re-stored entry restarts its absolute lifetime; see the comment"]
     fn a_re_stored_entry_does_not_restart_its_absolute_lifetime() {
         let clock = ManualClock::at(100);
         let inner = MemoryRefStore::new().with_clock(clock.clock());

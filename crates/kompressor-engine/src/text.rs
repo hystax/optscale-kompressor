@@ -26,7 +26,7 @@ pub fn chars_len(s: &str) -> usize {
 /// separators, NEL and the Unicode line/paragraph separators all split there
 /// and none of them split under `str::lines()`.
 #[inline]
-fn is_line_boundary(c: char) -> bool {
+pub(crate) fn is_line_boundary(c: char) -> bool {
     matches!(
         c,
         '\n' | '\r'

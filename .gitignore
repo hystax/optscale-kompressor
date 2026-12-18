@@ -13,6 +13,8 @@
 *.db
 *.db-wal
 *.db-shm
+*.db.restore-lock
+*.sqlite.restore-lock
 
 # Local configuration, which usually carries an upstream key
 /kompressor.toml

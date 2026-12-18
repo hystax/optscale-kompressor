@@ -915,6 +915,22 @@ mod tests {
         assert!(solo[0].hosts.is_empty());
     }
 
+    #[test]
+    fn provider_hosts_observe_the_window_and_preserve_commas() {
+        let harness = Harness::new();
+        let Event::ProxyRequest(mut inside) = proxy(T0, "acme", "same") else {
+            unreachable!()
+        };
+        inside.upstream = "https://upstream.invalid/a,b".into();
+        harness.write(vec![
+            optimization(T0, "acme", "same", 100, 40),
+            Event::ProxyRequest(inside),
+            proxy(T0 + 1, "acme", "same"),
+        ]);
+        let rows = harness.reader().by_provider("acme", T0, T0 + 1).unwrap();
+        assert_eq!(rows[0].hosts, ["https://upstream.invalid/a,b"]);
+    }
+
     /// Design §9.4: a discarded row "still claimed the shrink" until
     /// `Event::Discarded` amends it, and the savings views leave it out. The
     /// reader behind `/v1/stats/summary`, the histogram, the MCP stats tool
@@ -1428,7 +1444,7 @@ mod tests {
 
     #[test]
     fn recomputing_a_day_whose_rows_are_gone_keeps_the_archive() {
-        // `rollup` deletes the day's archive and rebuilds it from raw rows.
+        // `rollup` used to delete the day's archive and rebuild it from raw rows.
         // Once retention has pruned those rows there is nothing to rebuild
         // from, so the rebuild produced nothing and the only copy was lost.
         let mut harness = Harness::new();
@@ -1447,6 +1463,186 @@ mod tests {
             1,
             "the archive survived the attempted recompute"
         );
+    }
+
+    #[test]
+    fn late_discard_and_withheld_reads_match_across_midnight_and_retries() {
+        let mut harness = Harness::new();
+        let midnight = (T0.div_euclid(DAY) + 1) * DAY;
+        let Event::Optimization(mut later) = optimization(midnight - 1, "acme", "same", 200, 30)
+        else {
+            unreachable!()
+        };
+        later.mode = Mode::Aggressive;
+        harness.write(vec![
+            Event::Optimization(later),
+            optimization(midnight - 2, "acme", "same", 100, 40),
+            optimization(midnight, "acme", "same", 150, 50),
+            optimization(midnight - 3, "acme", "other", 100, 10),
+            optimization(midnight - 4, "other", "same", 100, 20),
+            retrieval(midnight - 1, "acme", Some("same"), "x", true, 7),
+            withheld(midnight - 1, "acme", Some("same"), "y"),
+        ]);
+        harness.shutdown();
+        let mut writer = StatsWriter::open(&StatsConfig::at(harness.path())).unwrap();
+        let next = "2023-11-15";
+        writer.rollup(DAY0).unwrap();
+        writer.rollup(next).unwrap();
+        for _ in 0..3 {
+            writer
+                .write_batch(&[Event::Discarded {
+                    tenant: "acme".into(),
+                    request_id: "same".into(),
+                }])
+                .unwrap();
+            writer.rollup(DAY0).unwrap();
+            writer.rollup(next).unwrap();
+        }
+        let reader = harness.reader();
+        let summary = reader.summary("acme", 0, midnight + 1).unwrap();
+        assert_eq!(
+            (
+                summary.saved_gross,
+                summary.retrievals,
+                summary.retrieval_hits
+            ),
+            (90, 1, 1)
+        );
+        assert_eq!(
+            summary
+                .by_mode
+                .iter()
+                .find(|m| m.mode == "recoverable")
+                .unwrap()
+                .retrieved_tokens,
+            7
+        );
+        writer.maintain(midnight + DAY).unwrap();
+        let rows = reader.rollups("acme", DAY0, next).unwrap();
+        assert_eq!(
+            rows.iter().map(|r| r.tokens_in - r.tokens_out).sum::<i64>(),
+            summary.saved_gross
+        );
+        assert_eq!(rows.iter().map(|r| r.retrievals).sum::<i64>(), 1);
+        assert_eq!(
+            rows.iter().find(|r| r.retrieved_tokens == 7).unwrap().mode,
+            "recoverable"
+        );
+        assert_eq!(
+            reader.rollups("other", DAY0, next).unwrap()[0].tokens_out,
+            20
+        );
+    }
+
+    #[test]
+    fn late_rows_do_not_replace_a_pruned_day() {
+        let mut harness = Harness::new();
+        harness.write(vec![
+            optimization(T0, "acme", "old", 100, 20),
+            optimization(T0, "other", "first", 50, 10),
+        ]);
+        harness.shutdown();
+        let mut writer = StatsWriter::open(&StatsConfig::at(harness.path())).unwrap();
+        writer.maintain(T0 + DAY).unwrap();
+        writer
+            .write_batch(&[optimization(T0 + 1, "acme", "late", 50, 10)])
+            .unwrap();
+        assert_eq!(writer.rollup(DAY0).unwrap(), 1);
+        assert_eq!(writer.rollup(DAY0).unwrap(), 0);
+        writer.maintain(T0 + DAY).unwrap();
+        for (tenant, count) in [("acme", 2), ("other", 1)] {
+            assert_eq!(
+                harness.reader().rollups(tenant, DAY0, DAY0).unwrap()[0].requests,
+                count
+            );
+        }
+    }
+
+    #[test]
+    fn a_capped_pass_finds_the_earliest_days_across_sparse_tenants() {
+        // Day discovery seeks each tenant's next day on its own index rather
+        // than sorting every row. The earliest days overall must still be the
+        // ones archived, whichever tenant and table holds them, and the prune
+        // must stop at the last of them. Tenant "b" has day 2 only in
+        // `retrieval_events`; tenant "c" has rows only in
+        // `protected_ref_events`, which is pruned but never archived.
+        let midnight = T0.div_euclid(DAY) * DAY;
+        let at = |d: i64| midnight + d * DAY + 3_600_000;
+        let mut harness = Harness::new();
+        harness.write(vec![
+            optimization(at(0), "a", "a0", 1_000, 100),
+            optimization(at(5), "a", "a5", 1_000, 100),
+            optimization(at(1), "b", "b1", 1_000, 100),
+            retrieval(at(2), "b", Some("b1"), "k_AbC123dEf456", true, 10),
+            optimization(at(3), "b", "b3", 1_000, 100),
+            Event::ProtectedRefs(ProtectedRefEvent {
+                time_ms: at(0),
+                tenant: "c".to_string(),
+                request_id: None,
+                refs: vec![],
+                reasons: vec![],
+                messages: 0,
+                touched: 0,
+            }),
+        ]);
+        harness.shutdown();
+        let mut writer = StatsWriter::open(&StatsConfig::at(harness.path())).unwrap();
+        let conn = rusqlite::Connection::open(harness.path()).unwrap();
+        let days = |conn: &rusqlite::Connection| -> Vec<String> {
+            let mut stmt = conn
+                .prepare("SELECT DISTINCT day FROM daily_rollups ORDER BY day")
+                .unwrap();
+            stmt.query_map([], |r| r.get(0))
+                .unwrap()
+                .map(Result::unwrap)
+                .collect()
+        };
+        let left = |conn: &rusqlite::Connection| -> (i64, i64, i64) {
+            conn.query_row(
+                "SELECT (SELECT count(*) FROM optimization_events),
+                        (SELECT count(*) FROM retrieval_events),
+                        (SELECT count(*) FROM protected_ref_events)",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .unwrap()
+        };
+
+        let counts = writer.maintain_bounded(midnight + 6 * DAY, 2).unwrap();
+        assert_eq!(days(&conn), ["2023-11-14", "2023-11-15"]);
+        assert_eq!(counts.optimization_events, 2);
+        assert_eq!(counts.protected_ref_events, 1, "a tenant in no event table");
+        assert_eq!(left(&conn), (2, 1, 0), "days 2, 3 and 5 wait");
+
+        writer.maintain_bounded(midnight + 6 * DAY, 2).unwrap();
+        assert_eq!(left(&conn), (1, 0, 0));
+        writer.maintain_bounded(midnight + 6 * DAY, 2).unwrap();
+        assert_eq!(
+            days(&conn),
+            [
+                "2023-11-14",
+                "2023-11-15",
+                "2023-11-16",
+                "2023-11-17",
+                "2023-11-19"
+            ]
+        );
+        assert_eq!(left(&conn), (0, 0, 0));
+        let total: i64 = conn
+            .query_row("SELECT sum(requests) FROM daily_rollups", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(total, 4, "every compression archived exactly once");
+    }
+
+    #[test]
+    fn writer_connections_enforce_foreign_keys() {
+        let harness = Harness::new();
+        let writer = StatsWriter::open(&StatsConfig::at(harness.path())).unwrap();
+        let on: i64 = writer
+            .connection()
+            .query_row("PRAGMA foreign_keys", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(on, 1);
     }
 
     #[test]
@@ -2020,3 +2216,5 @@ mod advisor_tests;
 mod analysis_tests;
 #[cfg(test)]
 mod prefix_tests;
+#[cfg(test)]
+mod query_bench;

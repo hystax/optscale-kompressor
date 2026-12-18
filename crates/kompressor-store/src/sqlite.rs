@@ -85,7 +85,7 @@ ON CONFLICT(tenant, ref) DO UPDATE SET
                        THEN excluded.created_at ELSE refs.created_at END,
   fragment      = excluded.fragment,
   bytes         = excluded.bytes,
-  last_accessed = excluded.last_accessed,
+  last_accessed = max(refs.last_accessed, excluded.last_accessed),
   ttl_seconds   = excluded.ttl_seconds,
   max_lifetime  = excluded.max_lifetime,
   kind          = excluded.kind,
@@ -100,6 +100,13 @@ FROM refs WHERE tenant = ?1 AND ref = ?2
 
 const SQL_DELETE_ONE: &str = "DELETE FROM refs WHERE tenant = ?1 AND ref = ?2 RETURNING bytes";
 
+// Another connection may have reissued this key since SQL_GET.
+const SQL_DELETE_EXPIRED: &str = "
+DELETE FROM refs WHERE tenant = ?1 AND ref = ?2
+  AND (last_accessed + ttl_seconds < ?3 OR created_at + max_lifetime < ?3)
+RETURNING bytes
+";
+
 /// The stored size of one row, read before an upsert so the byte counter can
 /// charge the difference rather than the whole fragment again.
 const SQL_BYTES_OF: &str = "SELECT bytes FROM refs WHERE tenant = ?1 AND ref = ?2";
@@ -111,7 +118,7 @@ const SQL_TOTAL_BYTES: &str = "SELECT coalesce(sum(bytes), 0) FROM refs";
 /// The liveness predicate is repeated in SQL rather than filtered in Rust so a
 /// touch cannot resurrect an entry the absolute cap already killed.
 const SQL_TOUCH: &str = "
-UPDATE refs SET last_accessed = ?3
+UPDATE refs SET last_accessed = max(last_accessed, ?3)
 WHERE tenant = ?1 AND ref = ?2
   AND last_accessed + ttl_seconds >= ?3
   AND created_at + max_lifetime >= ?3
@@ -119,12 +126,35 @@ WHERE tenant = ?1 AND ref = ?2
 
 /// A `WITHOUT ROWID` table has no `rowid`, so the bounded sub-select carries the
 /// primary key instead — the shape the design's batch-delete sketch assumed.
+///
+/// Paged on that key: each batch walks the primary key from where the last
+/// one stopped (`?3`, `?4`), and the first batch from the start
+/// ([`SQL_PURGE_FIRST`]). Without the cursor every batch scanned from the
+/// first row again, re-reading every live row in front of the dead ones once
+/// per batch: 200,000 rows with the expired quarter at the end of key order
+/// cost 14.6 million VM steps. Expiry is decided in the same statement as the
+/// delete, so a row refreshed meanwhile is never removed; one that expires
+/// behind the cursor during a sweep is the next sweep's.
 const SQL_PURGE: &str = "
 DELETE FROM refs WHERE (tenant, ref) IN (
   SELECT tenant, ref FROM refs
-  WHERE last_accessed + ttl_seconds < ?1 OR created_at + max_lifetime < ?1
+  WHERE (tenant, ref) > (?3, ?4)
+    AND (last_accessed + ttl_seconds < ?1 OR created_at + max_lifetime < ?1)
+  ORDER BY tenant, ref
   LIMIT ?2
 )
+RETURNING tenant, ref
+";
+
+/// [`SQL_PURGE`] for the first batch of a sweep, before there is a cursor.
+const SQL_PURGE_FIRST: &str = "
+DELETE FROM refs WHERE (tenant, ref) IN (
+  SELECT tenant, ref FROM refs
+  WHERE last_accessed + ttl_seconds < ?1 OR created_at + max_lifetime < ?1
+  ORDER BY tenant, ref
+  LIMIT ?2
+)
+RETURNING tenant, ref
 ";
 
 /// Total and live bytes in one pass: the cap is enforced against the live
@@ -431,6 +461,79 @@ impl SqliteRefStore {
         );
         Ok(())
     }
+
+    // The test hook runs after the SELECT releases its SQLite snapshot.
+    fn lookup(
+        &self,
+        tenant: &Tenant,
+        id: &RefId,
+        touch: bool,
+        after_read: impl FnOnce(),
+    ) -> Result<Lookup, StoreError> {
+        let conn = self.conn.lock();
+        let now = self.clock.now();
+        let row = {
+            let mut stmt = conn.prepare_cached(SQL_GET)?;
+            stmt.query_row(params![tenant.as_str(), id.body()], |row| {
+                Ok((
+                    row.get::<_, Vec<u8>>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, Option<String>>(2)?,
+                    row.get::<_, i64>(3)?,
+                    row.get::<_, i64>(4)?,
+                    row.get::<_, i64>(5)?,
+                    row.get::<_, i64>(6)?,
+                ))
+            })
+            .optional()?
+        };
+        let Some((fragment, kind, request_id, created_at, last_accessed, ttl, max_lifetime)) = row
+        else {
+            return Ok(Lookup::Miss);
+        };
+
+        after_read();
+        let fragment = String::from_utf8(fragment).map_err(|_| StoreError::CorruptRow {
+            id: id.to_string(),
+            // The bytes are not quoted: a row is most likely unreadable because
+            // its content is unexpected, which is exactly when putting it in a
+            // log is worst.
+            detail: "fragment is not valid UTF-8",
+        })?;
+        let mut record = RefRecord {
+            id: *id,
+            fragment,
+            kind,
+            request_id,
+            created_at: created_at.max(0) as u64,
+            last_accessed: last_accessed.max(0) as u64,
+            ttl_seconds: ttl.max(0) as u64,
+        };
+        let max_lifetime = max_lifetime.max(0) as u64;
+
+        // Liveness is decided in Rust, not in the WHERE clause, because a dead
+        // row and an absent one are different answers and the SQL that filters
+        // them out cannot tell the caller which it saw.
+        if is_expired(&record, max_lifetime, now) {
+            let expired_at = expires_at(&record, max_lifetime);
+            let mut stmt = conn.prepare_cached(SQL_DELETE_EXPIRED)?;
+            if let Some(bytes) = stmt
+                .query_row(params![tenant.as_str(), id.body(), clamp_i64(now)], |row| {
+                    row.get::<_, i64>(0)
+                })
+                .optional()?
+            {
+                self.release(bytes);
+            }
+            return Ok(Lookup::Expired { expired_at });
+        }
+        if touch {
+            let mut stmt = conn.prepare_cached(SQL_TOUCH)?;
+            stmt.execute(params![tenant.as_str(), id.body(), clamp_i64(now)])?;
+            record.last_accessed = record.last_accessed.max(now);
+        }
+        Ok(Lookup::Hit(record))
+    }
 }
 
 impl RefStore for SqliteRefStore {
@@ -452,8 +555,8 @@ impl RefStore for SqliteRefStore {
         if refs.is_empty() {
             return Ok(Some(Vec::new()));
         }
-        let now = self.clock.now();
         let mut conn = self.conn.lock();
+        let now = self.clock.now();
         let mut created = Vec::with_capacity(refs.len());
         let mut added: i64 = 0;
         {
@@ -506,76 +609,15 @@ impl RefStore for SqliteRefStore {
     }
 
     fn get(&self, tenant: &Tenant, id: &RefId, touch: bool) -> Result<Lookup, StoreError> {
-        let now = self.clock.now();
-        let conn = self.conn.lock();
-        let row = {
-            let mut stmt = conn.prepare_cached(SQL_GET)?;
-            stmt.query_row(params![tenant.as_str(), id.body()], |row| {
-                Ok((
-                    row.get::<_, Vec<u8>>(0)?,
-                    row.get::<_, String>(1)?,
-                    row.get::<_, Option<String>>(2)?,
-                    row.get::<_, i64>(3)?,
-                    row.get::<_, i64>(4)?,
-                    row.get::<_, i64>(5)?,
-                    row.get::<_, i64>(6)?,
-                ))
-            })
-            .optional()?
-        };
-        let Some((fragment, kind, request_id, created_at, last_accessed, ttl, max_lifetime)) = row
-        else {
-            return Ok(Lookup::Miss);
-        };
-
-        let fragment = String::from_utf8(fragment).map_err(|_| StoreError::CorruptRow {
-            id: id.to_string(),
-            // The bytes are not quoted: a row is most likely unreadable because
-            // its content is unexpected, which is exactly when putting it in a
-            // log is worst.
-            detail: "fragment is not valid UTF-8",
-        })?;
-        let mut record = RefRecord {
-            id: *id,
-            fragment,
-            kind,
-            request_id,
-            created_at: created_at.max(0) as u64,
-            last_accessed: last_accessed.max(0) as u64,
-            ttl_seconds: ttl.max(0) as u64,
-        };
-        let max_lifetime = max_lifetime.max(0) as u64;
-
-        // Liveness is decided in Rust, not in the WHERE clause, because a dead
-        // row and an absent one are different answers and the SQL that filters
-        // them out cannot tell the caller which it saw.
-        if is_expired(&record, max_lifetime, now) {
-            let expired_at = expires_at(&record, max_lifetime);
-            let mut stmt = conn.prepare_cached(SQL_DELETE_ONE)?;
-            if let Some(bytes) = stmt
-                .query_row(params![tenant.as_str(), id.body()], |row| {
-                    row.get::<_, i64>(0)
-                })
-                .optional()?
-            {
-                self.release(bytes);
-            }
-            return Ok(Lookup::Expired { expired_at });
-        }
-        if touch {
-            let mut stmt = conn.prepare_cached(SQL_TOUCH)?;
-            stmt.execute(params![tenant.as_str(), id.body(), clamp_i64(now)])?;
-            record.last_accessed = now;
-        }
-        Ok(Lookup::Hit(record))
+        self.lookup(tenant, id, touch, || {})
     }
 
     fn touch_many(&self, tenant: &Tenant, ids: &[RefId]) -> Result<usize, StoreError> {
         if ids.is_empty() {
             return Ok(0);
         }
-        let now = clamp_i64(self.clock.now());
         let mut conn = self.conn.lock();
+        let now = clamp_i64(self.clock.now());
         let tx = conn.transaction()?;
         let mut touched = 0;
         {
@@ -589,23 +631,43 @@ impl RefStore for SqliteRefStore {
     }
 
     fn purge_expired(&self, now: u64) -> Result<u64, StoreError> {
-        let mut conn = self.conn.lock();
         let mut removed = 0u64;
+        let mut cursor: Option<(String, String)> = None;
         loop {
-            let deleted = {
-                let mut stmt = conn.prepare_cached(SQL_PURGE)?;
-                stmt.execute(params![clamp_i64(now), BATCH_ROWS as i64])?
+            // The lock is taken per batch, so a put or a retrieval waits for
+            // one batch rather than the whole sweep; the cursor is what makes
+            // letting go safe.
+            let conn = self.conn.lock();
+            let keys = {
+                let key = |row: &rusqlite::Row<'_>| -> rusqlite::Result<(String, String)> {
+                    Ok((row.get(0)?, row.get(1)?))
+                };
+                let (now, batch) = (clamp_i64(now), BATCH_ROWS as i64);
+                match &cursor {
+                    None => conn
+                        .prepare_cached(SQL_PURGE_FIRST)?
+                        .query_map(params![now, batch], key)?
+                        .collect::<Result<Vec<_>, _>>()?,
+                    Some((tenant, id)) => conn
+                        .prepare_cached(SQL_PURGE)?
+                        .query_map(params![now, batch, tenant, id], key)?
+                        .collect::<Result<Vec<_>, _>>()?,
+                }
             };
-            removed += deleted as u64;
-            // A short pass means the sweep caught up; anything else and there
-            // may be another batch of dead rows behind it.
-            if deleted < BATCH_ROWS {
+            drop(conn);
+            removed += keys.len() as u64;
+            // A short pass means the sweep reached the end of the key; anything
+            // else and there may be another batch of dead rows past it.
+            if keys.len() < BATCH_ROWS {
                 break;
             }
+            // `RETURNING` promises no order; the cursor is the largest key.
+            cursor = keys.into_iter().max();
         }
         // The periodic sweep is where the bound is made exact again: it is off
         // the request path, and it also picks up rows another process wrote or
         // deleted.
+        let mut conn = self.conn.lock();
         let stored: i64 = conn.query_row(SQL_TOTAL_BYTES, [], |row| row.get(0))?;
         self.stored_bytes
             .store(stored.max(0) as u64, Ordering::Relaxed);
@@ -645,8 +707,8 @@ impl RefStore for SqliteRefStore {
     }
 
     fn stats(&self) -> Result<StoreStats, StoreError> {
-        let now = clamp_i64(self.clock.now());
         let conn = self.conn.lock();
+        let now = clamp_i64(self.clock.now());
         let mut stmt = conn.prepare_cached(SQL_STATS)?;
         let row: (i64, i64, Option<i64>) = stmt.query_row(params![now], |row| {
             Ok((row.get(0)?, row.get(1)?, row.get(2)?))
@@ -655,8 +717,8 @@ impl RefStore for SqliteRefStore {
     }
 
     fn stats_for(&self, tenant: &Tenant) -> Result<StoreStats, StoreError> {
-        let now = clamp_i64(self.clock.now());
         let conn = self.conn.lock();
+        let now = clamp_i64(self.clock.now());
         let mut stmt = conn.prepare_cached(SQL_STATS_FOR_TENANT)?;
         let row: (i64, i64, Option<i64>) = stmt.query_row(params![now, tenant.0], |row| {
             Ok((row.get(0)?, row.get(1)?, row.get(2)?))
@@ -704,8 +766,8 @@ impl Filter {
 
 impl RefBrowse for SqliteRefStore {
     fn census(&self, tenant: &Tenant) -> Result<RefCensus, StoreError> {
-        let now = self.clock.now();
         let conn = self.reader();
+        let now = self.clock.now();
         let mut stmt = conn.prepare_cached(SQL_CENSUS)?;
         let mut entries = stmt
             .query_map(
@@ -736,6 +798,13 @@ impl RefBrowse for SqliteRefStore {
     }
 
     fn browse(&self, tenant: &Tenant, query: &BrowseQuery) -> Result<BrowsePage, StoreError> {
+        let conn = self.reader();
+        // One read snapshot for the facets, the count and the page. Read as
+        // three autocommit statements, an eviction or a sweep committed
+        // between them could leave a total that disagrees with the facets or
+        // a page past the end of the count. Dropped, it rolls back: nothing
+        // here writes.
+        let _snapshot = conn.unchecked_transaction()?;
         let now = clamp_i64(self.clock.now());
         let mut scope = Filter::new(tenant);
         if !query.include_expired {
@@ -792,7 +861,6 @@ impl RefBrowse for SqliteRefStore {
 
         let chars = query.preview_limit();
         let narrowed = filter.clause != scope.clause;
-        let conn = self.reader();
 
         let kinds = {
             let mut stmt = conn.prepare(&format!(
@@ -852,8 +920,17 @@ impl RefBrowse for SqliteRefStore {
         };
         let limit = bind(Value::Integer(query.page_limit() as i64));
         let offset = bind(Value::Integer(query.offset.min(i64::MAX as usize) as i64));
+        // The page's keys first, then its previews. Selected and previewed in
+        // one statement, every matching row's preview was computed and carried
+        // through the sort — the offset rows and everything past the page
+        // included — though only the page's are shown. The outer query sorts
+        // again because a join does not keep the inner order; it is the page
+        // only.
         let sql = format!(
-            "SELECT {} FROM refs WHERE {} ORDER BY {order} LIMIT ?{limit} OFFSET ?{offset}",
+            "SELECT {} FROM (SELECT tenant AS page_tenant, ref AS page_ref FROM refs WHERE {} \
+             ORDER BY {order} LIMIT ?{limit} OFFSET ?{offset}) AS page \
+             JOIN refs ON refs.tenant = page.page_tenant AND refs.ref = page.page_ref \
+             ORDER BY {order}",
             SQL_BROWSE_COLUMNS
                 .replace("{head}", &head)
                 .replace("{start}", &start),
@@ -927,8 +1004,8 @@ impl RefBrowse for SqliteRefStore {
     }
 
     fn inspect(&self, tenant: &Tenant, id: &RefId) -> Result<Option<RefDetail>, StoreError> {
-        let now = self.clock.now();
         let conn = self.reader();
+        let now = self.clock.now();
         let mut stmt = conn.prepare_cached(SQL_INSPECT)?;
         let row = stmt
             .query_row(params![tenant.as_str(), id.body()], |row| {
@@ -1082,6 +1159,19 @@ fn read_only(path: &Path) -> Result<Connection, StoreError> {
     )?;
     conn.execute_batch("PRAGMA busy_timeout=5000;")?;
     Ok(conn)
+}
+
+/// Validate the minimum identity of a backup without opening a writer or migrating.
+pub fn snapshot_has_tables(path: &Path, names: &[&str]) -> Result<bool, StoreError> {
+    let conn = read_only(path)?;
+    let mut stmt =
+        conn.prepare("SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE type='table' AND name=?1)")?;
+    for name in names {
+        if !stmt.query_row([name], |r| r.get::<_, bool>(0))? {
+            return Ok(false);
+        }
+    }
+    Ok(true)
 }
 
 /// Read [`DatabaseFacts`] from the file at `path`, as one more reader: four
@@ -1412,6 +1502,10 @@ fn clamp_i64(value: u64) -> i64 {
 }
 
 #[cfg(test)]
+#[path = "query_bench.rs"]
+mod query_bench;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::clock::ManualClock;
@@ -1422,6 +1516,106 @@ mod tests {
 
     fn meta() -> PutMeta {
         PutMeta::new(Kind::Log)
+    }
+
+    #[test]
+    fn stale_reader_cannot_erase_or_backdate_a_concurrent_reissue() {
+        use std::sync::Barrier;
+        let dir = TempDir::new().unwrap();
+        let clock = ManualClock::at(100);
+        let open = || {
+            SqliteRefStore::open_with(
+                dir.path().join("refs.db"),
+                SqliteOptions {
+                    clock: clock.clock(),
+                    max_bytes: Some(10),
+                },
+            )
+            .unwrap()
+        };
+        let reader = open();
+        let tenant = Tenant::new("t");
+        let id = ref_for("payload");
+        let put = |store: &SqliteRefStore| {
+            store
+                .put_many(&tenant, &[(id, "payload".into())], &meta().with_ttl(2))
+                .unwrap()
+        };
+        put(&reader);
+        let writer = open();
+        let gate = Barrier::new(2);
+        for (at, expired) in [(103, true), (105, false)] {
+            clock.set(at);
+            std::thread::scope(|scope| {
+                let task = scope.spawn(|| {
+                    reader
+                        .lookup(&tenant, &id, true, || {
+                            gate.wait();
+                            gate.wait();
+                        })
+                        .unwrap()
+                });
+                gate.wait();
+                clock.set(at + 1);
+                if expired {
+                    put(&writer);
+                }
+                clock.set(at + 2);
+                let touched = writer.touch_many(&tenant, &[id]);
+                gate.wait();
+                assert_eq!(touched.unwrap(), 1);
+                assert_eq!(
+                    matches!(task.join().unwrap(), Lookup::Expired { .. }),
+                    expired
+                );
+            });
+            let Lookup::Hit(row) = reader.get(&tenant, &id, false).unwrap() else {
+                panic!("lost reissue")
+            };
+            assert_eq!(row.last_accessed, at + 2);
+            assert_eq!(stored(&reader), 7);
+            assert_eq!(stored(&writer), 7);
+        }
+        clock.set(109);
+        assert!(reader.get(&tenant, &id, false).unwrap().is_hit());
+        clock.set(110);
+        assert!(matches!(
+            reader.get(&tenant, &id, false).unwrap(),
+            Lookup::Expired { .. }
+        ));
+        assert_eq!(stored(&reader), 0);
+        writer.purge_expired(111).unwrap();
+        assert_eq!(stored(&writer), 0);
+    }
+
+    #[test]
+    fn stale_expiry_cleanup_preserves_a_reissued_ref() {
+        let clock = ManualClock::at(100);
+        let store = SqliteRefStore::open_in_memory(SqliteOptions {
+            clock: clock.clock(),
+            max_bytes: None,
+        })
+        .unwrap();
+        let tenant = Tenant::new("t");
+        let id = ref_for("payload");
+        for now in [100, 103] {
+            clock.set(now);
+            store
+                .put_many(&tenant, &[(id, "payload".to_string())], &meta().with_ttl(1))
+                .unwrap();
+        }
+        // A reader saw the first issuance expire at 101, then lost the race.
+        let conn = store.conn.lock();
+        let mut delete = conn.prepare_cached(SQL_DELETE_EXPIRED).unwrap();
+        for (now, bytes) in [(103, None), (104, None), (105, Some(7))] {
+            assert_eq!(
+                delete
+                    .query_row(params!["t", id.body(), now], |r| r.get::<_, i64>(0))
+                    .optional()
+                    .unwrap(),
+                bytes
+            );
+        }
     }
 
     /// The byte cap counts live bytes, so eviction must spend live bytes.
@@ -1469,6 +1663,169 @@ mod tests {
             live_bytes <= 100,
             "cap is 100 and eviction left {live_bytes} live bytes"
         );
+    }
+
+    /// Tier 2.3: a sweep longer than one batch pages through the key with a
+    /// cursor and lets go of the lock between batches. Expired rows go, live
+    /// ones stay whichever side of the cursor a concurrent writer touches,
+    /// the byte bound is exact afterwards and the cap then evicts only live
+    /// rows, least recently used first.
+    #[test]
+    fn a_paged_purge_removes_exactly_the_dead_rows_while_writers_run() {
+        let dir = TempDir::new().unwrap();
+        let clock = ManualClock::at(10_000);
+        let store = SqliteRefStore::open_with(
+            dir.path().join("refs.db"),
+            SqliteOptions {
+                clock: clock.clock(),
+                max_bytes: None,
+            },
+        )
+        .unwrap();
+        let tenant = Tenant::new("t");
+        let mut ids: Vec<RefId> = (0..3 * BATCH_ROWS)
+            .map(|i| ref_for(&format!("row {i}")))
+            .collect();
+        ids.sort_by(|a, b| a.body().cmp(b.body()));
+        {
+            let mut conn = store.conn.lock();
+            let tx = conn.transaction().unwrap();
+            for (i, id) in ids.iter().enumerate() {
+                // Every other row, in key order, ran out at 2,000.
+                let at: i64 = if i % 2 == 0 {
+                    1_000
+                } else {
+                    9_900 - i as i64 % 100
+                };
+                tx.execute(
+                    "INSERT INTO refs VALUES ('t', ?1, x'00', 10, 'log', NULL, ?2, ?2, 1000, 1000000)",
+                    params![id.body(), at],
+                )
+                .unwrap();
+            }
+            tx.commit().unwrap();
+        }
+        let live: Vec<RefId> = ids.iter().skip(1).step_by(2).copied().collect();
+        let removed = std::thread::scope(|scope| {
+            let writer = scope.spawn(|| {
+                // Touch live rows at both ends of the key while the sweep runs,
+                // and add new ones.
+                for round in 0..50 {
+                    store
+                        .touch_many(&tenant, &[live[0], live[live.len() - 1]])
+                        .unwrap();
+                    store
+                        .put_many(
+                            &tenant,
+                            &[(ref_for(&format!("new {round}")), "fresh".into())],
+                            &meta(),
+                        )
+                        .unwrap();
+                }
+            });
+            let removed = store.purge_expired(10_000).unwrap();
+            writer.join().unwrap();
+            removed
+        });
+        assert_eq!(removed, (3 * BATCH_ROWS / 2) as u64);
+        for id in &live {
+            assert!(store.get(&tenant, id, false).unwrap().is_hit(), "{id:?}");
+        }
+        let (rows, bytes): (i64, i64) = store
+            .conn
+            .lock()
+            .query_row("SELECT count(*), sum(bytes) FROM refs", [], |r| {
+                Ok((r.get(0)?, r.get(1)?))
+            })
+            .unwrap();
+        assert_eq!(rows as usize, live.len() + 50);
+        assert_eq!(
+            store.purge_expired(10_000).unwrap(),
+            0,
+            "nothing left behind"
+        );
+        assert_eq!(stored(&store), bytes as u64, "the sweep re-seeds the bound");
+
+        // Mixed live and dead rows under a cap: the dead are purged first and
+        // never counted, then the least recently used live rows are evicted.
+        let capped = SqliteRefStore::open_with(
+            dir.path().join("refs.db"),
+            SqliteOptions {
+                clock: clock.clock(),
+                max_bytes: Some(10 * 1_000),
+            },
+        )
+        .unwrap();
+        clock.set(10_050);
+        capped
+            .conn
+            .lock()
+            .execute(
+                "UPDATE refs SET last_accessed = 1000 WHERE ref = ?1",
+                [live[1].body()],
+            )
+            .unwrap();
+        capped.purge_expired(10_050).unwrap();
+        let (rows, bytes): (i64, i64) = capped
+            .conn
+            .lock()
+            .query_row("SELECT count(*), sum(bytes) FROM refs", [], |r| {
+                Ok((r.get(0)?, r.get(1)?))
+            })
+            .unwrap();
+        assert!(bytes <= 9_000, "under 90% of the cap: {bytes}");
+        assert!(rows > 0);
+        assert!(
+            !capped.get(&tenant, &live[1], false).unwrap().is_hit(),
+            "expired by then"
+        );
+        assert!(
+            capped.get(&tenant, &live[0], false).unwrap().is_hit(),
+            "most recently used"
+        );
+    }
+
+    /// Tier 2.5: the facets, the count and the page come from one snapshot,
+    /// so a narrowed page is always exactly as long as its count says while
+    /// another connection evicts rows underneath.
+    #[test]
+    fn a_browse_page_agrees_with_its_count_while_rows_are_removed() {
+        use crate::browse::{BrowseQuery, RefBrowse};
+        let dir = TempDir::new().unwrap();
+        let store = SqliteRefStore::open(dir.path().join("refs.db")).unwrap();
+        let tenant = Tenant::new("t");
+        let rows: Vec<(RefId, String)> = (0..3_000)
+            .map(|i| {
+                let text = format!("fragment {i} é");
+                (ref_for(&text), text)
+            })
+            .collect();
+        store.put_many(&tenant, &rows, &meta()).unwrap();
+        let ids: Vec<RefId> = rows.iter().map(|(id, _)| *id).collect();
+        std::thread::scope(|scope| {
+            let evictor = scope.spawn(|| {
+                for chunk in ids.chunks(25) {
+                    store.remove(&tenant, chunk).unwrap();
+                }
+            });
+            while !evictor.is_finished() {
+                let query = BrowseQuery {
+                    kind: Some("log".into()),
+                    offset: 2_900,
+                    limit: 50,
+                    ..BrowseQuery::default()
+                };
+                let page = store.browse(&tenant, &query).unwrap();
+                let facets: u64 = page.kinds.iter().map(|(_, n)| n).sum();
+                assert_eq!(page.total, facets, "one kind, one snapshot");
+                assert_eq!(
+                    page.entries.len() as u64,
+                    page.total.saturating_sub(2_900).min(50),
+                    "the page holds what the count promised"
+                );
+            }
+            evictor.join().unwrap();
+        });
     }
 
     fn stored(store: &SqliteRefStore) -> u64 {

@@ -23,7 +23,7 @@
 
 use std::borrow::Cow;
 use std::collections::hash_map::Entry;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use once_cell::sync::Lazy;
 use regex::Regex;
@@ -34,7 +34,7 @@ use crate::markers::{fold_suffix, has_marker, omission_marker};
 use crate::options::EngineOptions;
 use crate::preamble::split_harness_preamble;
 use crate::refs::RefCollector;
-use crate::text::{chars_len, is_blank, join_lines, split_lines};
+use crate::text::{chars_len, is_blank, is_line_boundary, join_lines, split_lines};
 use crate::types::Context;
 
 /// A separator line that names what follows: `==== file ====`, `--- section ---`,
@@ -258,6 +258,64 @@ pub fn crush_log(
     }
 }
 
+// A count cannot encode positions. Only the legacy non-strict mode
+// permits a global fold, and never when the caller requested adjacency.
+fn fold_identity(opts: &EngineOptions, identity: Identity) -> Identity {
+    match identity {
+        _ if !opts.is_lossless() => identity,
+        Identity::AdjacentValues | Identity::AdjacentExact => Identity::AdjacentExact,
+        _ if opts.declines_as_lossless() => Identity::AdjacentExact,
+        _ => Identity::Exact,
+    }
+}
+
+// The template renderer joins with LF. Decline other separators in strict
+// mode and restore the final terminator that split_lines strips.
+fn finish_fold(body: &str, opts: &EngineOptions, mut out: String) -> Option<String> {
+    if opts.declines_as_lossless() {
+        // A literal count and a count we generated have the same spelling.
+        if body.contains("[×") || body.chars().any(|c| c != '\n' && is_line_boundary(c)) {
+            return None;
+        }
+        if body.ends_with('\n') {
+            out.push('\n');
+        }
+    }
+    Some(out)
+}
+
+/// Fold `content` by template only, never by score.
+///
+/// For callers that offer a payload to the fold as a *second reading* of
+/// something that is not a log — config arbitration. The scored path keeps
+/// lines by error vocabulary plus the last `keep_tail_lines`, which is right
+/// for a log, where the end is the newest output. On a `key: value` payload it
+/// is wrong: an MCP git server's commit history reads as YAML, a few commit
+/// messages say `failed`, and scoring kept a week-old commit and the oldest
+/// ones while the newest went behind the handle. Template folding keeps the
+/// first of each shape, so the head of the payload survives.
+pub fn fold_log(
+    content: &str,
+    opts: &EngineOptions,
+    _ctx: &Context<'_>,
+    refs: &mut RefCollector,
+    identity: Identity,
+) -> Option<String> {
+    let mark = refs.mark();
+    let identity = fold_identity(opts, identity);
+    let (preamble, body) = split_harness_preamble(content);
+    let lines = split_lines(body);
+    match fold_templates(&lines, opts, identity, refs, 0)
+        .and_then(|out| finish_fold(body, opts, out))
+    {
+        Some(out) if chars_len(&out) < chars_len(body) => Some(format!("{preamble}{out}")),
+        _ => {
+            refs.rollback(mark);
+            None
+        }
+    }
+}
+
 /// Hold the harness frame out of the fold and put it back verbatim.
 ///
 /// The frame carries the outcome (`Process exited with code 1`) and the handle
@@ -270,10 +328,10 @@ fn crush_framed(
     identity: Identity,
 ) -> Option<String> {
     let (preamble, body) = split_harness_preamble(content);
+    let crushed = finish_fold(body, opts, crush_body(body, opts, refs, identity)?)?;
     if preamble.is_empty() {
-        return crush_body(content, opts, refs, identity);
+        return Some(crushed);
     }
-    let crushed = crush_body(body, opts, refs, identity)?;
     // measured against the body, because the frame it will be re-attached to is
     // the same either way
     if chars_len(&crushed) >= chars_len(body) {
@@ -299,8 +357,12 @@ fn crush_body(
 ) -> Option<String> {
     let lossless = opts.is_lossless();
     // only byte-identical lines may fold, which is what makes the lossless
-    // reading recoverable from the `[×N]` count alone
-    let identity = if lossless { Identity::Exact } else { identity };
+    // reading recoverable from the `[×N]` count alone. The count says nothing
+    // about *where* the folded lines stood, though, so a caller that asked for
+    // an adjacent reading keeps it: widening `AdjacentValues` to a global
+    // `Exact` here made lossless the one mode that pulled a GenBank CDS's
+    // `/codon_start=1` up onto a different gene fifteen lines earlier.
+    let identity = fold_identity(opts, identity);
     let lines = split_lines(content);
     if lossless || echoed_line_count(&quoted_source_runs(&lines)) < ECHO_MIN {
         return fold(&lines, opts, identity, refs, 0);
@@ -481,6 +543,7 @@ fn fold_templates(
         }
         if is_blank(line) {
             if lossless {
+                previous = None;
                 // preserved in place and never folded, so the blank structure
                 // of the original is reproducible
                 slot_of.push(Some(out.len()));
@@ -688,7 +751,18 @@ fn crush_scored(lines: &[&str], opts: &EngineOptions, refs: &mut RefCollector) -
     let mut scores: Vec<f32> = Vec::with_capacity(lines.len());
     let mut warning_seen: HashSet<String> = HashSet::new();
     for &line in lines {
-        let mut score = 0.1f32;
+        // A line with no signal of its own is ranked by its level: debug and
+        // trace chatter fills a budget ahead of INFO lines when all three score
+        // alike, and ties go to the earliest line. Headroom's
+        // `score_log_line` weighs them the same way (INFO 0.1, DEBUG 0.05,
+        // TRACE 0.02).
+        let mut score = if LEVEL_TRACE.is_match(line) {
+            0.02
+        } else if LEVEL_DEBUG.is_match(line) {
+            0.05
+        } else {
+            0.1f32
+        };
         if ERROR.is_match(line) {
             score = 1.0;
         } else if WARN.is_match(line) {
@@ -732,8 +806,18 @@ fn crush_scored(lines: &[&str], opts: &EngineOptions, refs: &mut RefCollector) -
         .map(|(index, _)| index)
         .collect();
     // bounded at ten so a payload that is nothing but errors does not keep
-    // itself whole through the context rule alone
-    for &index in error_indices.iter().take(10) {
+    // itself whole through the context rule alone — plus the final error. In a
+    // cascade the first error is the cause and the last is where the run gave
+    // up, and a window on the first ten alone left the final failure with no
+    // surroundings unless it happened to fall in the tail. Headroom keeps both
+    // ends (`select_with_first_last`). Measured on the committed corpus, a
+    // window on the last *ten* cost the log bucket 0.23 points; on the last
+    // one it costs nothing.
+    let first = error_indices.iter().take(10);
+    let last = error_indices
+        .iter()
+        .skip(10.max(error_indices.len().saturating_sub(1)));
+    for &index in first.chain(last) {
         for around in index.saturating_sub(3)..(index + 4).min(lines.len()) {
             keep.insert(around);
         }
@@ -753,24 +837,26 @@ fn crush_scored(lines: &[&str], opts: &EngineOptions, refs: &mut RefCollector) -
         keep.insert(index);
     }
 
-    let omitted: Vec<&str> = lines
-        .iter()
-        .enumerate()
-        .filter(|(index, _)| !keep.contains(index))
-        .map(|(_, line)| *line)
-        .collect();
-    if omitted.is_empty() {
+    // A gap this short costs more as a marker than as the lines themselves, so
+    // it stays verbatim rather than scattering markers through the output.
+    let mut index = 0;
+    while opts.log_markers_in_place && index < lines.len() {
+        if keep.contains(&index) {
+            index += 1;
+            continue;
+        }
+        let start = index;
+        while index < lines.len() && !keep.contains(&index) {
+            index += 1;
+        }
+        if index - start < MIN_SCORED_GAP {
+            keep.extend(start..index);
+        }
+    }
+    if keep.len() >= lines.len() {
         return None;
     }
-    let kept: Vec<&str> = lines
-        .iter()
-        .enumerate()
-        .filter(|(index, _)| keep.contains(index))
-        .map(|(_, line)| *line)
-        .collect();
 
-    let errors = omitted.iter().filter(|line| ERROR.is_match(line)).count();
-    let warnings = omitted.iter().filter(|line| WARN.is_match(line)).count();
     // `0 ERROR, 0 WARN` is two different statements and only one of them is
     // supported. When the payload carried error or warning vocabulary, the
     // scorer looked, found it, and kept it, so zero in the omitted span means
@@ -783,18 +869,124 @@ fn crush_scored(lines: &[&str], opts: &EngineOptions, refs: &mut RefCollector) -
     let vocabulary_exercised = lines
         .iter()
         .any(|line| ERROR.is_match(line) || WARN.is_match(line));
-    let note = if vocabulary_exercised {
-        format!("; {errors} ERROR, {warnings} WARN")
-    } else {
-        String::new()
-    };
-    let marker = omission_marker("log", omitted.len(), &join_lines(&omitted), refs, &note);
-    let mut out = join_lines(&kept);
-    if !kept.is_empty() {
-        out.push('\n');
+    // Exception names the reader can already see need no mention in a marker.
+    let visible_names: BTreeSet<&str> = (0..lines.len())
+        .filter(|index| keep.contains(index))
+        .flat_map(|index| exception_names(lines[index]))
+        .collect();
+    if !opts.log_markers_in_place {
+        let omitted: Vec<&str> = (0..lines.len())
+            .filter(|index| !keep.contains(index))
+            .map(|index| lines[index])
+            .collect();
+        let kept: Vec<&str> = (0..lines.len())
+            .filter(|index| keep.contains(index))
+            .map(|index| lines[index])
+            .collect();
+        let mut note = if vocabulary_exercised {
+            let errors = omitted.iter().filter(|line| ERROR.is_match(line)).count();
+            let warnings = omitted.iter().filter(|line| WARN.is_match(line)).count();
+            format!("; {errors} ERROR, {warnings} WARN")
+        } else {
+            String::new()
+        };
+        note.push_str(&hidden_names_note(&omitted, &visible_names));
+        let marker = omission_marker("log", omitted.len(), &join_lines(&omitted), refs, &note);
+        let mut out = join_lines(&kept);
+        if !kept.is_empty() {
+            out.push('\n');
+        }
+        out.push_str(&marker);
+        return Some(out);
     }
-    out.push_str(&marker);
-    Some(out)
+
+    // Each run of dropped lines is announced where it was. One marker at the
+    // end read as "everything above is what came before": on a commit history
+    // the newest entries went behind it and the oldest visible one passed for
+    // the latest. In place, the reader sees there is a gap and exactly where.
+    let mut out: Vec<String> = Vec::new();
+    let mut index = 0;
+    while index < lines.len() {
+        if keep.contains(&index) {
+            out.push(lines[index].to_string());
+            index += 1;
+            continue;
+        }
+        let start = index;
+        while index < lines.len() && !keep.contains(&index) {
+            index += 1;
+        }
+        let run = &lines[start..index];
+        let mut note = if vocabulary_exercised {
+            let errors = run.iter().filter(|line| ERROR.is_match(line)).count();
+            let warnings = run.iter().filter(|line| WARN.is_match(line)).count();
+            format!("; {errors} ERROR, {warnings} WARN")
+        } else {
+            String::new()
+        };
+        note.push_str(&hidden_names_note(run, &visible_names));
+        out.push(omission_marker(
+            "log",
+            run.len(),
+            &join_lines(run),
+            refs,
+            &note,
+        ));
+    }
+    Some(out.join("\n"))
+}
+
+/// Dropped runs shorter than this stay in place: two lines are cheaper than the
+/// marker that would announce them.
+const MIN_SCORED_GAP: usize = 3;
+
+/// A log line's level, when it states one, in the spellings loggers print.
+static LEVEL_DEBUG: Lazy<Regex> =
+    Lazy::new(|| Regex::new(r"\bDEBUG\b|\[debug\]|\blevel=debug\b|\bDBG\b").unwrap());
+static LEVEL_TRACE: Lazy<Regex> =
+    Lazy::new(|| Regex::new(r"\bTRACE\b|\[trace\]|\blevel=trace\b|\bTRC\b").unwrap());
+
+/// The name of an exception class or a compiler error code: `KeyError`,
+/// `java.lang.IllegalStateException` (as `IllegalStateException`), `E0425`.
+static EXCEPTION_NAME: Lazy<Regex> = Lazy::new(|| {
+    Regex::new(r"\b([A-Z][A-Za-z0-9_]*(?:Error|Exception|Panic|Fault))\b|\berror\[(E\d{4})\]")
+        .unwrap()
+});
+
+/// Most names a marker spells out; past this it says how many more.
+const MAX_HIDDEN_NAMES: usize = 5;
+
+fn exception_names(line: &str) -> impl Iterator<Item = &str> {
+    EXCEPTION_NAME
+        .captures_iter(line)
+        .filter_map(|caps| caps.get(1).or_else(|| caps.get(2)).map(|m| m.as_str()))
+}
+
+/// `; hides KeyError, TypeError` — the exception names an omitted run holds
+/// that nothing left visible mentions.
+///
+/// A count of `ERROR` lines tells the reader something failed behind the
+/// handle; the names tell it *what*, which is what decides whether fetching is
+/// worth a round trip. The idea is Headroom's (`summarize_omitted` in its log
+/// compressor). Names are listed in sorted order, so the marker is the same on
+/// every turn, and only names that appear nowhere in the kept lines, so the
+/// note never repeats what is on screen.
+fn hidden_names_note(run: &[&str], visible: &BTreeSet<&str>) -> String {
+    let hidden: BTreeSet<&str> = run
+        .iter()
+        .flat_map(|line| exception_names(line))
+        .filter(|name| !visible.contains(name))
+        .collect();
+    if hidden.is_empty() {
+        return String::new();
+    }
+    let shown: Vec<&str> = hidden.iter().take(MAX_HIDDEN_NAMES).copied().collect();
+    let more = hidden.len() - shown.len();
+    if more > 0 {
+        format!("; hides {} and {more} more", shown.join(", "))
+    } else {
+        format!("; hides {}", shown.join(", "))
+    }
 }
 
 /// The identity of a warning, for deciding whether it is the same one again.
@@ -1134,6 +1326,70 @@ mod tests {
             )
             .is_none()
         );
+    }
+
+    /// Lossless narrows an adjacent reading to byte-identical lines; it must
+    /// not also widen it to the whole payload. A `[×N]` count can say how many
+    /// times a line occurred, never where, so a line repeated far apart has to
+    /// keep every occurrence where it stood — as it does in the other modes.
+    #[test]
+    fn lossless_keeps_an_adjacent_reading_adjacent() {
+        let content = "     gene            88..567\n\
+                       /gene=\"folA\"\n\
+                       CDS             88..567\n\
+                       /gene=\"folA\"\n\
+                       /codon_start=1\n\
+                       pad\n\
+                       pad\n\
+                       pad\n\
+                       CDS             complement(1744..2604)\n\
+                       /codon_start=1\n";
+        for identity in [Identity::AdjacentExact, Identity::AdjacentValues] {
+            let mut refs = RefCollector::disabled();
+            let out = crush_log(
+                content,
+                &options(Mode::Lossless, 0),
+                &ctx(),
+                &mut refs,
+                identity,
+            )
+            .expect("the adjacent run of identical lines still folds");
+            assert_eq!(
+                out.matches("/gene=\"folA\"").count(),
+                2,
+                "{identity:?}: each feature keeps its own qualifier, got {out:?}"
+            );
+            assert_eq!(
+                out.matches("/codon_start=1").count(),
+                2,
+                "{identity:?}: a repeat five rows away is not pulled up, got {out:?}"
+            );
+            assert!(out.contains("pad [×3]"), "{identity:?}: got {out:?}");
+        }
+    }
+
+    #[test]
+    fn strict_folds_preserve_order_blanks_and_line_endings() {
+        let input =
+            "repeating line\n\nrepeating line\nnext\nrepeating line\nsteady\nsteady\nsteady\n";
+        let opts = options(Mode::Lossless, 0);
+        for fold in [crush_log, fold_log] {
+            for identity in [Identity::Values, Identity::AdjacentValues, Identity::Exact] {
+                let mut refs = RefCollector::disabled();
+                let out = fold(input, &opts, &ctx(), &mut refs, identity).unwrap();
+                assert_eq!(out.replace("steady [×3]", "steady\nsteady\nsteady"), input);
+                assert!(
+                    fold(
+                        &input.replace('\n', "\r\n"),
+                        &opts,
+                        &ctx(),
+                        &mut refs,
+                        identity
+                    )
+                    .is_none()
+                );
+            }
+        }
     }
 
     #[test]
@@ -1899,5 +2155,129 @@ mod tests {
         )
         .expect("a run of identical lines still folds");
         assert_eq!(out, "build ok\nretry [×3]\nbuild ok");
+    }
+
+    // -- Headroom borrows: level weights, both ends of an error cascade, and
+    //    markers that name what they hide.
+
+    fn scored(content: &str) -> String {
+        let lines = split_lines(content);
+        let mut refs = recoverable();
+        let out = crush_scored(&lines, &options(Mode::Recoverable, 5), &mut refs)
+            .expect("there is signal to score by");
+        assert_no_orphan_refs(&out, &refs);
+        out
+    }
+
+    /// A distinct word per index, so lines do not collapse into one template
+    /// and the adaptive budget has room to choose.
+    fn word(i: usize) -> String {
+        let letters = b"bcdfghjklmnpqrstvwxz";
+        let mut n = i + 7;
+        let mut out = String::new();
+        for _ in 0..4 {
+            out.push(letters[n % letters.len()] as char);
+            n = n / letters.len() + 3 * i + 1;
+        }
+        out
+    }
+
+    #[test]
+    fn debug_chatter_does_not_displace_info_lines() {
+        // DEBUG lines come first, so while every line without signal scored
+        // alike, the earliest-line tie break handed the spare budget to them.
+        let mut content = String::new();
+        for i in 0..150 {
+            content.push_str(&format!("DEBUG probe {} {} hit\n", word(i), word(i + 500)));
+        }
+        for i in 0..20 {
+            content.push_str(&format!(
+                "INFO stage {} finished {}\n",
+                word(i + 1000),
+                word(i + 2000)
+            ));
+        }
+        for i in 0..10 {
+            content.push_str(&format!("TRACE poll {}\n", word(i + 3000)));
+        }
+        content.push_str("ERROR stage checksum mismatch");
+        let lines = split_lines(&content);
+        let mut refs = recoverable();
+        let out = crush_scored(&lines, &options(Mode::Recoverable, 0), &mut refs).expect("scored");
+        assert_no_orphan_refs(&out, &refs);
+        let debug = out.lines().filter(|l| l.starts_with("DEBUG")).count();
+        let info = out.lines().filter(|l| l.starts_with("INFO")).count();
+        assert_eq!(
+            debug, 0,
+            "no DEBUG line takes a slot an INFO line wanted:\n{out}"
+        );
+        assert!(info > 0, "the spare budget goes to INFO lines:\n{out}");
+    }
+
+    #[test]
+    fn the_last_error_of_a_long_cascade_keeps_its_context() {
+        let mut content = String::new();
+        for i in 0..30 {
+            content.push_str(&format!("worker {i}: ERROR retry budget exhausted\n"));
+            for j in 0..12 {
+                content.push_str(&format!("worker {i}: progress tick {j}\n"));
+            }
+        }
+        content.push_str("context line before the end\n");
+        content.push_str("FATAL: giving up after 30 workers failed\n");
+        for j in 0..40 {
+            content.push_str(&format!("cleanup {j}\n"));
+        }
+        let out = scored(&content);
+        assert!(
+            out.contains("context line before the end\nFATAL: giving up"),
+            "the final failure keeps the lines before it:\n{out}"
+        );
+    }
+
+    #[test]
+    fn a_marker_names_the_exceptions_it_hides_and_only_those() {
+        let mut content = String::from("ERROR start: KeyError: 'id'\n");
+        for i in 0..60 {
+            content.push_str(&format!("step {i} ok\n"));
+            if i == 30 {
+                content.push_str("  raised ZeroDivisionError in helper\n");
+                content.push_str("  then TimeoutError while retrying\n");
+                content.push_str("  and KeyError: 'id' again\n");
+            }
+        }
+        content.push_str("SUMMARY: 1 failed\n");
+        let out = scored(&content);
+        let marker = out
+            .lines()
+            .find(|line| line.contains("hides "))
+            .unwrap_or_else(|| panic!("a marker names what it hides:\n{out}"));
+        assert!(
+            marker.contains("; hides TimeoutError, ZeroDivisionError]"),
+            "sorted, and KeyError is already on screen: {marker}"
+        );
+    }
+
+    #[test]
+    fn a_marker_lists_at_most_five_names() {
+        let names = [
+            "AError", "BError", "CError", "DError", "EError", "FError", "GError",
+        ];
+        let mut lines: Vec<String> = vec!["ERROR boot failed".into()];
+        for i in 0..80 {
+            lines.push(format!("tick {i}"));
+        }
+        for name in names {
+            lines.push(format!("  noted {name} in a dependency"));
+        }
+        for i in 0..80 {
+            lines.push(format!("tock {i}"));
+        }
+        lines.push("SUMMARY done".into());
+        let out = scored(&lines.join("\n"));
+        assert!(
+            out.contains("; hides AError, BError, CError, DError, EError and 2 more]"),
+            "got:\n{out}"
+        );
     }
 }

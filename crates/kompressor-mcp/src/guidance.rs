@@ -51,6 +51,10 @@ kinds; only the noun and the trailing summary change.
       An elided function body. The handle holds the body. The comment character \
 follows the language, so it may be `//` or `/* ... */` instead of `#`.
 
+  [... 20 lines omitted; shown earlier in this conversation, numbered +2 here]
+      A re-read of text already above you, whose line numbers moved: each line \
+here is the earlier line numbered two higher. No handle; scroll up.
+
 A marker with no `ref:` handle has nothing behind it: it was produced in \
 aggressive mode, or the fragment was too large to retain. Do not call \
 optscale_kompressor_retrieve for one.

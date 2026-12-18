@@ -288,6 +288,31 @@ pub struct EngineOptions {
     /// [`crate::longline`]. `0` disables it.
     pub max_line_chars: usize,
 
+    /// Characters of a clipped line's end kept after the elision, so the
+    /// reader sees how an opaque blob closes (a checksum, a closing bracket,
+    /// a `sourceMappingURL`) as well as how it opens. The idea is Headroom's
+    /// dense-line elider, which keeps a head and an 80-character tail. `0`, the
+    /// default, keeps the head only: see `longline::DEFAULT_TAIL_CHARS` for the
+    /// replay that decided it.
+    pub long_line_tail_chars: usize,
+
+    /// Handle-free reversible folds (`crate::reversible`): `grep -n` output
+    /// grouped under one heading per file. The fold round-trips byte for byte,
+    /// so it mints no fragment and invites no retrieval.
+    pub enable_reversible_folds: bool,
+
+    /// Let cross-message de-duplication match a re-read whose line numbers
+    /// moved by a constant, as they do after an edit above the region read
+    /// twice. See `crate::crossturn`.
+    pub crossturn_renumbered: bool,
+
+    /// Keep the first line of a Python docstring visible above an elided
+    /// body's marker. See `crate::code`. Off by default: it costs the
+    /// `source_code` bucket 0.56 points of coverage on the committed corpus,
+    /// and what it buys — fewer agents acting on a body they never fetched —
+    /// is a retention gain the corpus bench cannot see.
+    pub code_keep_docstring_line: bool,
+
     /// Fall back to duplicate folding when the chosen compressor declines a
     /// payload that is mostly repeated lines.
     ///
@@ -297,6 +322,14 @@ pub struct EngineOptions {
     /// payloads — warning spew shaped like YAML, repeated compiler invocations
     /// shaped like source.
     pub enable_fold_fallback: bool,
+
+    /// Announce each run of log lines the scorer dropped where it was, rather
+    /// than with one marker after everything kept.
+    ///
+    /// A single trailing marker reads as "what follows came after": on an MCP
+    /// git server's commit history the newest commits went behind it and a
+    /// week-old one passed for the latest. Off reproduces the recorded vectors.
+    pub log_markers_in_place: bool,
 
     /// Hold lossless mode to its promise.
     ///
@@ -402,7 +435,12 @@ impl Default for EngineOptions {
             enable_line_gutter: true,
             enable_cross_turn_dedup: true,
             max_line_chars: crate::longline::DEFAULT_MAX_LINE_CHARS,
+            long_line_tail_chars: crate::longline::DEFAULT_TAIL_CHARS,
+            enable_reversible_folds: true,
+            crossturn_renumbered: true,
+            code_keep_docstring_line: false,
             enable_fold_fallback: true,
+            log_markers_in_place: true,
             strict_lossless: true,
             search_max_files: 8,
             diff_max_files: 8,
@@ -520,7 +558,12 @@ pub struct EngineOptionsPatch {
     pub enable_preamble_aware_detection: Option<bool>,
     pub enable_line_gutter: Option<bool>,
     pub max_line_chars: Option<usize>,
+    pub long_line_tail_chars: Option<usize>,
+    pub enable_reversible_folds: Option<bool>,
+    pub crossturn_renumbered: Option<bool>,
+    pub code_keep_docstring_line: Option<bool>,
     pub enable_fold_fallback: Option<bool>,
+    pub log_markers_in_place: Option<bool>,
     pub strict_lossless: Option<bool>,
     pub search_max_files: Option<usize>,
     pub diff_max_files: Option<usize>,
@@ -572,7 +615,12 @@ impl EngineOptionsPatch {
             enable_preamble_aware_detection,
             enable_line_gutter,
             max_line_chars,
+            long_line_tail_chars,
+            enable_reversible_folds,
+            crossturn_renumbered,
+            code_keep_docstring_line,
             enable_fold_fallback,
+            log_markers_in_place,
             strict_lossless,
             search_max_files,
             diff_max_files,

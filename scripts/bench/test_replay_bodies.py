@@ -125,6 +125,64 @@ def built_binary():
     return max(built, key=lambda path: path.stat().st_mtime) if built else None
 
 
+class PromptCacheTests(unittest.TestCase):
+    MARK = {"type": "ephemeral"}
+
+    def turn(self, *texts, mark=True):
+        messages = [{"role": "user" if i % 2 == 0 else "assistant",
+                     "content": [{"type": "text", "text": text}]}
+                    for i, text in enumerate(texts)]
+        if mark:
+            messages[-1]["content"][-1]["cache_control"] = self.MARK
+        return {"model": "claude-opus-5-5", "max_tokens": 64,
+                "system": "s" * 4000, "messages": messages}
+
+    def test_a_growing_conversation_reads_what_its_last_turn_wrote(self):
+        cache = replay.PromptCache()
+        uncached, read, write = cache.usage("/v1/messages", self.turn("a" * 400))
+        self.assertEqual(read, 0)
+        self.assertGreater(write, 1000)
+        _, read2, write2 = cache.usage("/v1/messages", self.turn("a" * 400, "b" * 40, "c" * 40))
+        self.assertEqual(read2, write)
+        self.assertGreater(write2, 0)
+
+    def test_a_changed_prefix_reads_nothing(self):
+        cache = replay.PromptCache()
+        cache.usage("/v1/messages", self.turn("a" * 400))
+        _, read, _ = cache.usage("/v1/messages", self.turn("A" * 400, "b", "c"))
+        self.assertEqual(read, 0)
+
+    def test_no_breakpoint_neither_reads_nor_writes(self):
+        cache = replay.PromptCache()
+        self.assertEqual(cache.usage("/v1/messages", self.turn("a", mark=False))[1:], (0, 0))
+        _, read, _ = cache.usage("/v1/messages", self.turn("a", "b", "c"))
+        self.assertEqual(read, 0)
+
+    def test_another_model_does_not_share_the_cache(self):
+        cache = replay.PromptCache()
+        cache.usage("/v1/messages", self.turn("a" * 400))
+        other = dict(self.turn("a" * 400, "b", "c"), model="claude-sonnet-5-5")
+        self.assertEqual(cache.usage("/v1/messages", other)[1], 0)
+
+    def test_openai_caches_automatically_above_its_minimum_in_steps(self):
+        cache = replay.PromptCache()
+        body = lambda *texts: {"model": "gpt", "input": [{"role": "user", "content": t} for t in texts]}
+        cache.usage("/v1/responses", body("x" * 8000))
+        _, read, write = cache.usage("/v1/responses", body("x" * 8000, "more"))
+        self.assertGreaterEqual(read, replay.OPENAI_MIN_CACHED)
+        self.assertEqual((read % replay.OPENAI_STEP, write), (0, 0))
+        small = replay.PromptCache()
+        small.usage("/v1/responses", body("x"))
+        self.assertEqual(small.usage("/v1/responses", body("x", "y"))[1], 0)
+
+    def test_the_reply_reports_the_simulated_usage(self):
+        usage = replay.reply_for("/v1/messages", "m", (5, 100, 20))["usage"]
+        self.assertEqual((usage["input_tokens"], usage["cache_read_input_tokens"],
+                          usage["cache_creation_input_tokens"]), (5, 100, 20))
+        chat = replay.reply_for("/v1/chat/completions", "m", (5, 100, 0))["usage"]
+        self.assertEqual((chat["prompt_tokens"], chat["prompt_tokens_details"]["cached_tokens"]), (105, 100))
+
+
 class ReplayEndToEndTests(unittest.TestCase):
     def test_a_capture_replays_through_the_binary_and_the_limit_keeps_its_last_pair(self):
         binary = built_binary()

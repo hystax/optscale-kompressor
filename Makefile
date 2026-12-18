@@ -130,6 +130,28 @@ test-matrix: ## Tests with and without the tree-sitter grammars
 	$(CARGO) test --workspace
 	$(CARGO) test --workspace --no-default-features
 
+# The query benchmarks (docs/FUNCTIONAL_REVIEW.md, Tier 2): generated
+# fixtures only, never a real database. Each line is VM steps, peak RSS,
+# p50/p95 and a digest of the answer. Run once without planner statistics
+# and once after ANALYZE; the digests must match, because statistics may
+# change a plan but never a result. Read the costs as trends, not gates.
+BENCH_DB_OUT ?= target/bench-db
+.PHONY: bench-db
+bench-db: ## SQLite query benchmarks, with and without ANALYZE; gates on equal answers
+	@mkdir -p "$(BENCH_DB_OUT)"
+	@set -eo pipefail; for analyze in 0 1; do \
+		out="$(BENCH_DB_OUT)/analyze-$$analyze"; \
+		KOMPRESSOR_BENCH_ANALYZE=$$analyze $(CARGO) test --locked --release \
+			-p kompressor-stats -p kompressor-store --lib query_bench::bench_ \
+			-- --ignored --nocapture --test-threads=1 2>&1 \
+			| tee "$$out.log" | grep -o 'BENCH .*' | tee "$$out.txt" \
+			|| { cat "$$out.log" >&2; exit 1; }; \
+		sed -nE 's/^BENCH (.*) vm_steps=.* digest=([[:xdigit:]]{16})$$/\1 \2/p' "$$out.txt" > "$$out.digests"; \
+		test -s "$$out.digests" || { echo "bench-db: no result digests"; exit 1; }; \
+	done
+	@diff "$(BENCH_DB_OUT)/analyze-0.digests" "$(BENCH_DB_OUT)/analyze-1.digests"
+	@echo "bench-db: answers equal with and without ANALYZE"
+
 .PHONY: test-cache
 test-cache: ## Claude cache-cost tests, the committed capture included, with their ledgers
 	$(CARGO) test -p kompressor-proxy --test cachesavings -- --nocapture

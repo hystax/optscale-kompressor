@@ -154,8 +154,11 @@ def one_run(arm: str, stage: str, timeout: int) -> dict:
         "resolved": counts[0],
         "attempted": counts[1],
         "cost_usd": round(stats.get("cost_usd") or 0.0, 6),
-        "requests": eff.get("requests") or 0,
-        "billed_prompt": eff.get("billed_prompt") or 0,
+        # The agent's own requests: keep-warm pings are the proxy's, and would
+        # make both per-request columns track idle time. Older summaries have
+        # no `agent_*` fields and had no pings to exclude.
+        "requests": eff.get("agent_requests", eff.get("requests")) or 0,
+        "billed_prompt": eff.get("agent_billed_prompt", eff.get("billed_prompt")) or 0,
         "cache_read_tokens": eff.get("cache_read_tokens") or 0,
         "completion_tokens": eff.get("completion_tokens") or 0,
         "prompt_tokens": eff.get("prompt_tokens") or 0,
