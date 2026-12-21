@@ -172,30 +172,10 @@ impl Outbound {
     pub(crate) async fn send(&self) -> reqwest::Result<reqwest::Response> {
         let lease = self.upstream.get();
         let response = self.send_on(&lease).await?;
-        if response.status() != StatusCode::FORBIDDEN {
-            return Ok(response);
+        match after_edge_refusal(&self.upstream, &lease, response, &self.path()).await? {
+            EdgeRefusal::Relay(response) => Ok(response),
+            EdgeRefusal::Retry(fresh) => self.send_on(&fresh).await,
         }
-        let (bytes, head) = match sniff(response).await? {
-            Sniffed::Passed(response) => return Ok(response),
-            Sniffed::Read { bytes, head } => (bytes, head),
-        };
-        if !client::is_edge_refusal(&bytes) {
-            return Ok(head.rebuild(bytes.into()));
-        }
-        let Some(fresh) = self.upstream.reconnect(&lease) else {
-            tracing::info!(
-                path = %self.path(),
-                generation = lease.generation,
-                "the upstream's edge refused the request on a new connection too; relaying it"
-            );
-            return Ok(head.rebuild(bytes.into()));
-        };
-        tracing::info!(
-            path = %self.path(),
-            generation = fresh.generation,
-            "sending the request the edge refused again on a new connection"
-        );
-        self.send_on(&fresh).await
     }
 
     async fn send_on(&self, lease: &Lease) -> reqwest::Result<reqwest::Response> {
@@ -320,6 +300,54 @@ impl From<reqwest::Error> for BodyError {
     fn from(error: reqwest::Error) -> Self {
         BodyError::Transport(error)
     }
+}
+
+/// What to do with an answer, as [`after_edge_refusal`] decides it.
+pub(crate) enum EdgeRefusal {
+    /// Hand it on: it is not the edge's refusal, or no new connection is to be
+    /// had. Rebuilt from what was read when the body had to be looked at.
+    Relay(reqwest::Response),
+    /// The edge refused the network: send the same request again on this.
+    Retry(Lease),
+}
+
+/// Whether `response`, sent on `lease`, is the provider's edge refusing the
+/// network the connection is on, and if so, the new client to send again on.
+///
+/// The one place both callers decide this: the request path
+/// ([`Outbound::send`]) and the keep-warm pings, which would otherwise stop
+/// keeping a conversation warm over a connection the VPN has left behind. See
+/// [`crate::client`].
+pub(crate) async fn after_edge_refusal(
+    upstream: &UpstreamClient,
+    lease: &Lease,
+    response: reqwest::Response,
+    path: &str,
+) -> reqwest::Result<EdgeRefusal> {
+    if response.status() != StatusCode::FORBIDDEN {
+        return Ok(EdgeRefusal::Relay(response));
+    }
+    let (bytes, head) = match sniff(response).await? {
+        Sniffed::Passed(response) => return Ok(EdgeRefusal::Relay(response)),
+        Sniffed::Read { bytes, head } => (bytes, head),
+    };
+    if !client::is_edge_refusal(&bytes) {
+        return Ok(EdgeRefusal::Relay(head.rebuild(bytes.into())));
+    }
+    let Some(fresh) = upstream.reconnect(lease) else {
+        tracing::info!(
+            %path,
+            generation = lease.generation,
+            "the upstream's edge refused the request on a new connection too; relaying it"
+        );
+        return Ok(EdgeRefusal::Relay(head.rebuild(bytes.into())));
+    };
+    tracing::info!(
+        %path,
+        generation = fresh.generation,
+        "sending the request the edge refused again on a new connection"
+    );
+    Ok(EdgeRefusal::Retry(fresh))
 }
 
 /// How much of a 400 or 403 reply is read to see whose refusal it is. Such a

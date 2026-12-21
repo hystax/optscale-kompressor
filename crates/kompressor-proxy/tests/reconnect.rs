@@ -43,7 +43,7 @@ fn rebuilding() -> UpstreamClient {
 
 #[tokio::test]
 async fn a_request_the_edge_refused_is_answered_on_a_new_connection() {
-    let harness = Harness::with_client(rebuilding()).await;
+    let harness = Harness::with_client(|_| {}, rebuilding()).await;
     Mock::given(any())
         .respond_with(edge_refusal())
         .up_to_n_times(1)
@@ -68,7 +68,7 @@ async fn a_request_the_edge_refused_is_answered_on_a_new_connection() {
 
 #[tokio::test]
 async fn a_refusal_on_the_new_connection_too_is_relayed_after_one_retry() {
-    let harness = Harness::with_client(rebuilding()).await;
+    let harness = Harness::with_client(|_| {}, rebuilding()).await;
     Mock::given(any())
         .respond_with(edge_refusal())
         .mount(&harness.server)
@@ -89,7 +89,7 @@ async fn a_refusal_on_the_new_connection_too_is_relayed_after_one_retry() {
 
 #[tokio::test]
 async fn the_apis_own_403_is_relayed_without_a_retry() {
-    let harness = Harness::with_client(rebuilding()).await;
+    let harness = Harness::with_client(|_| {}, rebuilding()).await;
     Mock::given(any())
         .respond_with(ResponseTemplate::new(403).set_body_json(json!({
             "type": "error",

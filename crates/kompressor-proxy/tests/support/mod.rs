@@ -56,9 +56,13 @@ impl Harness {
         Harness::with_store_and_client(configure, store, reqwest::Client::new().into()).await
     }
 
-    /// The default deployment, sending upstream through `client`.
-    pub async fn with_client(client: UpstreamClient) -> Harness {
-        Harness::with_store_and_client(|_| {}, Arc::new(MemoryRefStore::new()), client).await
+    /// The default deployment with the config adjusted, sending upstream
+    /// through `client`.
+    pub async fn with_client(
+        configure: impl FnOnce(&mut Config),
+        client: UpstreamClient,
+    ) -> Harness {
+        Harness::with_store_and_client(configure, Arc::new(MemoryRefStore::new()), client).await
     }
 
     async fn with_store_and_client(
