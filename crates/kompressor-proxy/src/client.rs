@@ -16,7 +16,7 @@
 //! A new `reqwest::Client` is the one way to get a new connection, so this
 //! holds the current client and builds a new one:
 //!
-//! - when the provider's edge refuses a request ([`UpstreamClient::reconnect`]),
+//! - when the provider's edge refuses a request (`UpstreamClient::reconnect`),
 //!   after which the request is sent once more on the new client; and
 //! - when the client is older than `proxy.upstream_reconnect_interval`, so a
 //!   connection on a stale route that is *not* refused — traffic quietly

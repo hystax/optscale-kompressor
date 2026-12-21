@@ -23,7 +23,7 @@
 //!
 //! When a request's loop ran at least one round and the client got its answer,
 //! the messages the loop appended are remembered for the conversation, exactly
-//! as they went upstream. Each such [`Exchange`] is anchored on the client's
+//! as they went upstream. Each such exchange is anchored on the client's
 //! message count at the time (`at`) and a hash of the message it followed (the
 //! last one the client sent then). A later request of the conversation whose
 //! message `at - 1` still hashes the same, and that holds the model's answer at
