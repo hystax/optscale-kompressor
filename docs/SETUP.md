@@ -82,6 +82,8 @@ because changing them would break something you already decided:
   `server.stats_listen` (`127.0.0.1:8818`) and the intercept listener
   (`127.0.0.1:8840`, its CA under the service's state directory). A service
   already on other ports keeps them, and the agents are pointed at those.
+  `server.stats_listen` serves the dashboard; `--no-dashboard` sets it to
+  `""` instead, even over an address you named.
 - **Upstream mounts.** `openai` (with its ChatGPT-plan route),
   `codex-desktop-chatgpt`, `chatgpt-rest`, `anthropic`, `anthropic-api` and
   `opencode-zen` are added only when no mount of that name or path exists, so a
@@ -214,6 +216,7 @@ service setup installed is left running, with the two commands that remove it.
 | `--config PATH` | The configuration to set up. Default: the one the unit runs. A file the running unit does not use is set up without restarting the unit |
 | `--claude-mode intercept\|base-url` | How Claude Code reaches the proxy (above) |
 | `--with-mcp` | Also register the retrieval tools with Claude Code. A later run without it takes them out again |
+| `--no-dashboard` | Serve no dashboard: the profile sets `server.stats_listen = ""`, over your own address too. Statistics are still recorded and `/v1/stats/live` still answers on the API port. A later run without it turns the dashboard back on |
 | `--dry-run` | Print the plan and a diff of every file; change nothing |
 | `-y`, `--yes` | Do not ask. Required when standard input is not a terminal |
 | `--no-restart` | Write the overlay but leave the service running as it is |

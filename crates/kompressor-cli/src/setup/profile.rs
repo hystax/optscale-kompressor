@@ -12,7 +12,9 @@
 //! * **Addresses** (`server.listen`, `server.stats_listen`,
 //!   `proxy.intercept`). Every agent setup wires points at the listener the
 //!   service actually runs; moving it under them would point them at nothing.
-//!   They are written only where the base names none.
+//!   They are written only where the base names none. The one exception is
+//!   `setup --no-dashboard`, which empties `server.stats_listen` whatever the
+//!   base says: nothing an agent uses listens there.
 //! * **Upstream mounts.** A mount the base already has, by name or by path,
 //!   may be routed to the user's own gateway. Only missing mounts are added.
 
@@ -94,7 +96,11 @@ pub struct Decisions {
 /// `state_dir` is where the intercept's certificate authority goes when the
 /// profile adds the intercept: it must be a directory the service may write,
 /// which for the systemd user unit is its state directory and nothing else.
-pub fn render(base: &toml::Table, state_dir: &Path) -> (String, Decisions) {
+///
+/// `dashboard` false turns the statistics listener off (`stats_listen = ""`)
+/// even where the base names one; statistics are still recorded and served at
+/// `/v1/stats/live` on the API listener.
+pub fn render(base: &toml::Table, state_dir: &Path, dashboard: bool) -> (String, Decisions) {
     let mut decisions = Decisions::default();
     let mut out = String::from(
         "# Managed by `kompressor setup`: rewritten on every run, deleted by\n\
@@ -111,6 +117,14 @@ pub fn render(base: &toml::Table, state_dir: &Path) -> (String, Decisions) {
         ("listen", DEFAULT_LISTEN),
         ("stats_listen", DEFAULT_STATS_LISTEN),
     ] {
+        if key == "stats_listen" && !dashboard {
+            server.push_str(
+                "# `setup --no-dashboard`: no statistics listener. Statistics are still\n\
+                 # recorded, and /v1/stats/live answers on the API listener.\n\
+                 stats_listen = \"\"\n",
+            );
+            continue;
+        }
         match lookup(base, &["server", key]).and_then(toml::Value::as_str) {
             Some(set) if !set.is_empty() => decisions.kept.push(format!("server.{key} = {set}")),
             _ => server.push_str(&format!("{key} = \"{default}\"\n")),
@@ -221,8 +235,12 @@ mod tests {
     use kompressor_core::Config;
 
     fn merged(base: &str) -> (Config, Decisions) {
+        merged_with(base, true)
+    }
+
+    fn merged_with(base: &str, dashboard: bool) -> (Config, Decisions) {
         let mut table: toml::Table = base.parse().unwrap();
-        let (overlay, decisions) = render(&table, Path::new("/state/kompressor"));
+        let (overlay, decisions) = render(&table, Path::new("/state/kompressor"), dashboard);
         let overlay: toml::Table = overlay.parse().expect("the overlay is valid TOML");
         kompressor_core::config::merge_toml(&mut table, overlay);
         let config = Config::from_table(table).expect("the merged config deserializes");
@@ -278,9 +296,26 @@ mod tests {
     }
 
     #[test]
+    fn no_dashboard_empties_the_stats_listener_even_one_the_base_names() {
+        for base in ["", "[server]\nstats_listen = \"127.0.0.1:18818\"\n"] {
+            let (config, decisions) = merged_with(base, false);
+            assert_eq!(config.server.stats_listen, "", "base {base:?}");
+            assert!(config.stats.enabled, "statistics are still recorded");
+            assert!(
+                !decisions
+                    .kept
+                    .iter()
+                    .any(|kept| kept.contains("stats_listen")),
+                "{:?}",
+                decisions.kept
+            );
+        }
+    }
+
+    #[test]
     fn rendering_is_deterministic() {
         let base: toml::Table = "[server]\nlisten = \"127.0.0.1:9\"\n".parse().unwrap();
         let state = Path::new("/s");
-        assert_eq!(render(&base, state).0, render(&base, state).0);
+        assert_eq!(render(&base, state, true).0, render(&base, state, true).0);
     }
 }

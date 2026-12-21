@@ -56,6 +56,8 @@ pub struct SetupArgs {
     pub config: Option<PathBuf>,
     pub claude_mode: ClaudeMode,
     pub with_mcp: bool,
+    /// Leave the statistics dashboard off (`server.stats_listen = ""`).
+    pub no_dashboard: bool,
     pub dry_run: bool,
     pub yes: bool,
     pub no_restart: bool,
@@ -496,17 +498,25 @@ fn write_overlay(path: &Path, text: &str) -> Result<(), CliError> {
             e,
         ));
     }
+    // `mkdir -p` then `install -m`, not `install -D`: `-D` is GNU coreutils
+    // only (BSD and macOS `install` reject it, and FreeBSD's means a destdir),
+    // while this pair is the same on every platform setup may run on.
     let result = service::run_visible(&service::elevated(
         true,
-        &[
-            "install",
-            "-D",
-            "-m",
-            "0644",
-            &staged.display().to_string(),
-            &path.display().to_string(),
-        ],
-    ));
+        &["mkdir", "-p", &dir.display().to_string()],
+    ))
+    .and_then(|()| {
+        service::run_visible(&service::elevated(
+            true,
+            &[
+                "install",
+                "-m",
+                "0644",
+                &staged.display().to_string(),
+                &path.display().to_string(),
+            ],
+        ))
+    });
     let _ = std::fs::remove_dir_all(&staging);
     result
 }
@@ -556,6 +566,16 @@ fn restart(service: &Service, overlay_dir: &Path, listen: &str) -> Result<(), Cl
 }
 
 /// `kompressor setup`.
+/// The statistics dashboard the configured service serves, if it serves one:
+/// statistics on and `server.stats_listen` naming an address. The profile
+/// names one wherever the base does not, so this is `None` only when the
+/// configuration turned statistics off, or an overlay that sorts after the
+/// profile's empties `server.stats_listen`.
+fn dashboard_url(config: &Config) -> Option<String> {
+    let listen = config.server.stats_listen.trim();
+    (config.stats.enabled && !listen.is_empty()).then(|| format!("http://{listen}/"))
+}
+
 pub fn run(args: SetupArgs) -> CliResult {
     let mut manifest = Manifest::load()?;
     let base = resolve_base(args.config.as_deref(), &manifest)?;
@@ -582,7 +602,8 @@ pub fn run(args: SetupArgs) -> CliResult {
         )));
     }
     let table = base_table(&base, &overlay_path)?;
-    let (overlay_text, decisions) = profile::render(&table, &state_dir(&base, &table));
+    let (overlay_text, decisions) =
+        profile::render(&table, &state_dir(&base, &table), !args.no_dashboard);
 
     let merged = layered_table(&base, &overlay_path, Some(&overlay_text))?;
     let effective = Config::from_table(merged).map_err(|e| {
@@ -670,6 +691,14 @@ pub fn run(args: SetupArgs) -> CliResult {
         "            proxy on :{}, Claude profile, keep-warm, websocket relay",
         endpoints.port
     );
+    match dashboard_url(&effective) {
+        Some(url) => say!("            dashboard {url}"),
+        None if !effective.stats.enabled => {
+            say!("            dashboard off: stats.enabled = false in your config")
+        }
+        None if args.no_dashboard => say!("            dashboard off (--no-dashboard)"),
+        None => say!("            dashboard off: server.stats_listen is empty in your config"),
+    }
     for kept in &decisions.kept {
         say!("            kept from your config: {kept}");
     }
@@ -739,6 +768,9 @@ pub fn run(args: SetupArgs) -> CliResult {
             )));
         }
         say!("everything is already set up; `kompressor setup status` checks it end to end");
+        if let Some(url) = dashboard_url(&effective) {
+            say!("dashboard: {url}");
+        }
         return Ok(());
     }
     if !confirm(args.yes, "Apply this plan?")? {
@@ -877,6 +909,9 @@ pub fn run(args: SetupArgs) -> CliResult {
          Check it end to end:  kompressor setup status\n\
          Undo all of it:       kompressor setup remove"
     );
+    if let Some(url) = dashboard_url(&effective) {
+        say!("Dashboard:            {url}");
+    }
     if !skipped.is_empty() {
         return Err(CliError::Runtime(format!(
             "{} agent(s) were skipped; see above",
@@ -955,8 +990,12 @@ pub fn status(config: Option<&Path>) -> CliResult {
         Err(_) => "not written (run `kompressor setup`)".to_string(),
         Ok(text) => {
             let table = base_table(&base, &ours)?;
-            let (expected, _) = profile::render(&table, &state_dir(&base, &table));
-            if text == expected {
+            let state = state_dir(&base, &table);
+            // Either answer to `--no-dashboard` is a current profile.
+            let current = [true, false]
+                .into_iter()
+                .any(|dashboard| text == profile::render(&table, &state, dashboard).0);
+            if current {
                 "current".into()
             } else {
                 "out of date (run `kompressor setup` again)".into()
@@ -1239,7 +1278,7 @@ mod tests {
             install: None,
         };
         let table = base_table(&base, &ours).unwrap();
-        let (profile, _) = profile::render(&table, Path::new("/state"));
+        let (profile, _) = profile::render(&table, Path::new("/state"), true);
         let planned = layered_table(&base, &ours, Some(&profile)).unwrap();
         assert_eq!(planned["engine"]["mode"].as_str(), Some("lossless"));
         assert_eq!(
