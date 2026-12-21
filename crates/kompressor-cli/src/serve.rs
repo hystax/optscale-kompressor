@@ -15,6 +15,7 @@ use std::time::Instant;
 
 use axum::Router;
 use kompressor_core::{AppCore, Config, build_ref_store};
+use kompressor_proxy::UpstreamClient;
 use kompressor_server::ServerState;
 
 use crate::error::{CliError, CliResult};
@@ -511,7 +512,7 @@ fn surfaces_for_intercept(core: &Arc<AppCore>) -> Surfaces {
     }
 }
 
-fn compose(core: &Arc<AppCore>, surfaces: Surfaces, client: reqwest::Client) -> Router {
+fn compose(core: &Arc<AppCore>, surfaces: Surfaces, client: UpstreamClient) -> Router {
     // The probes go on every listener, whatever it serves. With per-surface
     // addresses a proxy-only listener would otherwise have no `/healthz` at
     // all — and because the proxy is a catch-all, the probe would not 404, it
@@ -534,14 +535,23 @@ fn compose(core: &Arc<AppCore>, surfaces: Surfaces, client: reqwest::Client) -> 
     app
 }
 
-fn upstream_client(config: &Config) -> Result<reqwest::Client, CliError> {
-    reqwest::Client::builder()
-        .connect_timeout(config.proxy.upstream_connect_timeout)
-        .read_timeout(config.proxy.upstream_read_timeout)
-        // The proxy re-reads bodies it may need to resend for a retrieval round,
-        // so redirects are followed by us rather than silently by the client.
-        .redirect(reqwest::redirect::Policy::none())
-        .build()
+/// The client upstream requests go through, rebuilt — and so reconnected —
+/// when the provider's edge refuses a stale connection and every
+/// `proxy.upstream_reconnect_interval`. See [`kompressor_proxy::client`].
+fn upstream_client(config: &Config) -> Result<UpstreamClient, CliError> {
+    let connect_timeout = config.proxy.upstream_connect_timeout;
+    let read_timeout = config.proxy.upstream_read_timeout;
+    let build = move || {
+        reqwest::Client::builder()
+            .connect_timeout(connect_timeout)
+            .read_timeout(read_timeout)
+            // The proxy re-reads bodies it may need to resend for a retrieval
+            // round, so redirects are followed by us rather than silently by
+            // the client.
+            .redirect(reqwest::redirect::Policy::none())
+            .build()
+    };
+    UpstreamClient::rebuilding(build, Some(config.proxy.upstream_reconnect_interval))
         .map_err(|e| CliError::Runtime(format!("could not build the upstream client: {e}")))
 }
 
@@ -1593,7 +1603,7 @@ mod tests {
 
     fn app(surfaces: Surfaces) -> Router {
         let (core, _running) = build_core(test_config()).expect("core builds");
-        compose(&core, surfaces, reqwest::Client::new())
+        compose(&core, surfaces, reqwest::Client::new().into())
     }
 
     async fn status(app: Router, method: &str, path: &str, body: &str) -> StatusCode {

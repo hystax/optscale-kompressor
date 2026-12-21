@@ -2334,6 +2334,8 @@ compress_timeout = "2s"             # exceeded ⇒ forward the original
 max_body_bytes = 67108864
 upstream_connect_timeout = "10s"
 upstream_read_timeout = "10m"
+upstream_reconnect_interval = "5m"  # replace the upstream client (new connections) this often; "0s" = only
+                                    # when the provider's edge refuses a stale connection (403 forbidden)
 retrieve_tool = "auto"              # auto | always | never
 retrieve_execution = "server"       # server | client
 retrieve_max_rounds = 3

@@ -3258,7 +3258,7 @@ mod completion_tests {
     fn relay(family: ApiFamily) -> StreamRelay {
         StreamRelay {
             outbound: Outbound::new(
-                reqwest::Client::new(),
+                reqwest::Client::new().into(),
                 http::Method::POST,
                 "http://127.0.0.1:1/unused".into(),
                 http::HeaderMap::new(),

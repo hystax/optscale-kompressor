@@ -991,6 +991,16 @@ pub struct ProxyConfig {
     pub upstream_connect_timeout: Duration,
     #[serde(with = "humantime_serde")]
     pub upstream_read_timeout: Duration,
+    /// Replace the upstream HTTP client, and so its pooled connections, once
+    /// it is this old; `"0s"` keeps it until the provider's edge refuses one.
+    ///
+    /// A pooled connection otherwise lives as long as requests keep it busy,
+    /// and one opened before a VPN came up stays on the route it was opened
+    /// on: traffic that leaves outside the tunnel, or that the provider's edge
+    /// refuses for the network it comes from. Requests in flight keep their
+    /// connection; the next one opens a new connection.
+    #[serde(with = "humantime_serde")]
+    pub upstream_reconnect_interval: Duration,
     pub retrieve_tool: RetrieveTool,
     pub retrieve_execution: RetrieveExecution,
     /// Where the frozen prefix ends. See [`FrozenPrefix`].
@@ -1577,6 +1587,7 @@ impl Default for ProxyConfig {
             max_body_bytes: 64 * 1024 * 1024,
             upstream_connect_timeout: Duration::from_secs(10),
             upstream_read_timeout: Duration::from_secs(600),
+            upstream_reconnect_interval: Duration::from_secs(300),
             retrieve_tool: RetrieveTool::Auto,
             frozen_prefix: FrozenPrefix::Marker,
             cache_ttl: CacheTtl::Default,

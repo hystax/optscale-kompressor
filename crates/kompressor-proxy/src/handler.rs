@@ -366,7 +366,7 @@ async fn run(state: ProxyState, request: axum::extract::Request, request_id: Str
     }
     let outbound = {
         let mut outbound = Outbound::new(
-            state.client.clone(),
+            state.upstream.clone(),
             parts.method.clone(),
             route.url.clone(),
             upstream_headers,

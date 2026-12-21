@@ -23,7 +23,7 @@ use wiremock::MockServer;
 
 use kompressor_core::AppCore;
 use kompressor_core::config::{Config, Upstream};
-use kompressor_proxy::{FailOpen, ProxyState};
+use kompressor_proxy::{FailOpen, ProxyState, UpstreamClient};
 use kompressor_store::memory::MemoryRefStore;
 
 /// A proxy, its upstream, and the fail-open counters it keeps.
@@ -53,6 +53,19 @@ impl Harness {
         configure: impl FnOnce(&mut Config),
         store: Arc<dyn kompressor_store::types::RefStore>,
     ) -> Harness {
+        Harness::with_store_and_client(configure, store, reqwest::Client::new().into()).await
+    }
+
+    /// The default deployment, sending upstream through `client`.
+    pub async fn with_client(client: UpstreamClient) -> Harness {
+        Harness::with_store_and_client(|_| {}, Arc::new(MemoryRefStore::new()), client).await
+    }
+
+    async fn with_store_and_client(
+        configure: impl FnOnce(&mut Config),
+        store: Arc<dyn kompressor_store::types::RefStore>,
+        client: UpstreamClient,
+    ) -> Harness {
         let server = MockServer::start().await;
         let mut config = Config::default();
         config.stats.enabled = false;
@@ -68,7 +81,7 @@ impl Harness {
 
         let (sink, events) = kompressor_stats::writer::capturing_sink(256);
         let core = Arc::new(AppCore::new(config, store, sink));
-        let state = ProxyState::new(core, reqwest::Client::new());
+        let state = ProxyState::new(core, client);
         let failopen = state.failopen();
         Harness {
             server,

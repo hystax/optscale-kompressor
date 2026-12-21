@@ -8,7 +8,7 @@ explain the agent side. Commands are for PowerShell.
 | Port | Used by |
 |---|---|
 | `127.0.0.1:8817` | everything pointed at a base URL: Claude Code, Codex CLI, the Codex app |
-| `127.0.0.1:8840` | Claude Desktop only: an `HTTPS_PROXY` that decrypts `api.anthropic.com` with a local CA |
+| `127.0.0.1:8840` | Claude Desktop, and every other Claude Code client that reads `~/.claude/settings.json`: an `HTTPS_PROXY` that decrypts `api.anthropic.com` with a local CA |
 
 ## 1. Install it
 

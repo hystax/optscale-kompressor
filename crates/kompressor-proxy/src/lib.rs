@@ -65,6 +65,7 @@ pub mod authmode;
 mod bodycapture;
 pub mod bodycodec;
 mod cachettl;
+pub mod client;
 pub mod drift;
 pub mod failopen;
 mod handler;
@@ -96,6 +97,7 @@ use axum::Router;
 
 use kompressor_core::AppCore;
 
+pub use crate::client::UpstreamClient;
 pub use crate::failopen::{FailOpen, Stage};
 pub use crate::mode::ProxyMode;
 pub use crate::tool::RETRIEVE_TOOL_NAME;
@@ -104,7 +106,9 @@ pub use crate::tool::RETRIEVE_TOOL_NAME;
 #[derive(Clone)]
 pub struct ProxyState {
     pub(crate) core: Arc<AppCore>,
-    pub(crate) client: reqwest::Client,
+    /// Replaced when the provider's edge refuses a stale connection, and
+    /// on `proxy.upstream_reconnect_interval`. See [`client`].
+    pub(crate) upstream: UpstreamClient,
     pub(crate) failopen: Arc<FailOpen>,
     /// What the provider last reported about each frozen prefix, so the engine
     /// can be told when a freeze is protecting a cache that is already gone.
@@ -147,7 +151,12 @@ impl ProxyState {
     /// `proxy.upstream_connect_timeout` and `proxy.upstream_read_timeout`; a
     /// buffered request is additionally bounded here, while a streamed one
     /// deliberately is not.
-    pub fn new(core: Arc<AppCore>, client: reqwest::Client) -> ProxyState {
+    ///
+    /// A plain `reqwest::Client` is used as it is for the life of the process.
+    /// Pass an [`UpstreamClient::rebuilding`] one to have it replaced when the
+    /// provider's edge refuses a stale connection and on
+    /// `proxy.upstream_reconnect_interval`, which is what `serve` does.
+    pub fn new(core: Arc<AppCore>, client: impl Into<UpstreamClient>) -> ProxyState {
         let ttl = core.config().proxy.prefix_cache_ttl;
         let prefixes = Arc::new(prefixcache::PrefixTracker::new(ttl));
         let keepwarm = Arc::new(keepwarm::KeepWarm::default());
@@ -170,7 +179,7 @@ impl ProxyState {
         });
         ProxyState {
             core,
-            client,
+            upstream: client.into(),
             failopen: Arc::new(FailOpen::default()),
             prefixes,
             keepwarm,
@@ -248,6 +257,6 @@ impl ProxyState {
 /// which paths exist is the provider's business, and a path no upstream claims
 /// is answered with a 404 rather than left to another surface. Merge it last,
 /// or mount it under its own listener.
-pub fn proxy_router(core: Arc<AppCore>, client: reqwest::Client) -> Router {
+pub fn proxy_router(core: Arc<AppCore>, client: impl Into<UpstreamClient>) -> Router {
     ProxyState::new(core, client).into_router()
 }

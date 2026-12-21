@@ -746,6 +746,8 @@ async fn send(state: &ProxyState, ping: &Ping, sent: u32) -> Outcome {
         .unwrap_or(0);
     let began = Instant::now();
     let result = state
+        .upstream
+        .get()
         .client
         .post(&ping.url)
         .headers(headers)
