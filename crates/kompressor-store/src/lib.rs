@@ -148,6 +148,7 @@ mod tests {
         a_re_store_without_a_request_id_keeps_the_original_attribution,
         a_read_inside_the_idle_window_extends_it,
         a_read_that_declines_to_touch_leaves_the_idle_window_alone,
+        older_touches_cannot_shorten_a_live_window,
         an_entry_past_its_idle_window_reports_expired_rather_than_missing,
         an_expired_entry_is_dropped_by_the_read_that_reported_it,
         an_entry_that_keeps_being_read_still_dies_at_the_lifetime_cap,
@@ -309,6 +310,26 @@ mod tests {
             f.store().get(&a(), &id, true).unwrap().is_hit(),
             "a touching read must restart the idle window"
         );
+    }
+
+    fn older_touches_cannot_shorten_a_live_window(make: Make) {
+        let f = make(1000, None);
+        let id = put(f.store(), &a(), "clock", &meta_with(10, 100));
+        f.clock.set(1008);
+        f.store().touch_many(&a(), &[id]).unwrap();
+        f.clock.set(1002);
+        f.store().touch_many(&a(), &[id]).unwrap();
+        let Lookup::Hit(row) = f.store().get(&a(), &id, true).unwrap() else {
+            panic!("unexpected miss")
+        };
+        assert_eq!(row.last_accessed, 1008);
+        f.clock.set(1018);
+        assert!(f.store().get(&a(), &id, false).unwrap().is_hit());
+        f.clock.set(1019);
+        assert!(matches!(
+            f.store().get(&a(), &id, false).unwrap(),
+            Lookup::Expired { .. }
+        ));
     }
 
     fn a_read_that_declines_to_touch_leaves_the_idle_window_alone(make: Make) {

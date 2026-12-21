@@ -47,12 +47,34 @@ use rmcp::{ErrorData, RoleServer, ServerHandler};
 
 use crate::handler::KompressorTools;
 
+const DISCOVERY_LIMIT: usize = 8;
+
+// Keep the futures inside the caller. Dropping a listing releases both
+// active permits and queued requests, including on protocol cancellation.
+async fn discover<F: Future>(slots: &tokio::sync::Semaphore, requests: Vec<F>) -> Vec<F::Output> {
+    use futures_util::{StreamExt, stream};
+    let mut answers = stream::iter(requests.into_iter().enumerate())
+        .map(|(index, request)| async move {
+            let _slot = slots
+                .acquire()
+                .await
+                .expect("discovery semaphore stays open");
+            (index, request.await)
+        })
+        .buffer_unordered(DISCOVERY_LIMIT)
+        .collect::<Vec<_>>()
+        .await;
+    answers.sort_unstable_by_key(|(index, _)| *index);
+    answers.into_iter().map(|(_, answer)| answer).collect()
+}
+
 /// Our tools plus the servers we front.
 pub struct ProxyTools {
     local: KompressorTools,
     core: Arc<AppCore>,
     upstreams: Vec<Upstream>,
     names: Vec<String>,
+    discovery: tokio::sync::Semaphore,
 }
 
 impl ProxyTools {
@@ -95,6 +117,7 @@ impl ProxyTools {
             core,
             upstreams,
             names,
+            discovery: tokio::sync::Semaphore::new(DISCOVERY_LIMIT),
         }
     }
 
@@ -181,11 +204,22 @@ impl ServerHandler for ProxyTools {
         request: Option<PaginatedRequestParams>,
         context: RequestContext<RoleServer>,
     ) -> Result<ListToolsResult, ErrorData> {
-        let mine = self.local.list_tools(request, context).await?;
-        let mut fronted = Vec::new();
-        for upstream in &self.upstreams {
-            fronted.push(merge::qualify_tools(&upstream.name, upstream.tools().await));
-        }
+        let cancellation = context.ct.clone();
+        let requests = self.upstreams.iter().map(Upstream::tools).collect();
+        let (mine, answers) = tokio::select! {
+            biased;
+            _ = cancellation.cancelled() => return Err(ErrorData::internal_error("tool listing cancelled", None)),
+            result = async {
+                let mine = self.local.list_tools(request, context).await?;
+                Ok::<_,ErrorData>((mine,discover(&self.discovery, requests).await))
+            } => result?,
+        };
+        let fronted = self
+            .upstreams
+            .iter()
+            .zip(answers)
+            .map(|(upstream, tools)| merge::qualify_tools(&upstream.name, tools))
+            .collect();
         Ok(ListToolsResult {
             tools: merge::merge(mine.tools, fronted),
             ..Default::default()
@@ -225,5 +259,56 @@ impl ServerHandler for ProxyTools {
             ))])
             .into()),
         }
+    }
+}
+
+#[cfg(test)]
+mod discovery_tests {
+    use super::*;
+    #[tokio::test]
+    async fn queued_requests_get_their_full_deadline_and_start_together() {
+        let slots = tokio::sync::Semaphore::new(0);
+        let barrier = tokio::sync::Barrier::new(2);
+        let calls = (0..2)
+            .map(|_| async {
+                tokio::time::timeout(std::time::Duration::from_millis(100), barrier.wait())
+                    .await
+                    .is_ok()
+            })
+            .collect();
+        let mut listing = Box::pin(discover(&slots, calls));
+        assert!(futures_util::poll!(&mut listing).is_pending());
+        tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+        slots.add_permits(2);
+        assert_eq!(listing.await, [true, true]);
+    }
+
+    #[tokio::test]
+    async fn concurrent_listings_share_slots_and_release_them_on_cancel() {
+        let slots = tokio::sync::Semaphore::new(DISCOVERY_LIMIT);
+        let waiting = |n| (0..n).map(|_| std::future::pending::<()>()).collect();
+        let mut first = Box::pin(discover(&slots, waiting(2)));
+        let mut second = Box::pin(discover(&slots, waiting(20)));
+        assert!(futures_util::poll!(&mut first).is_pending());
+        assert_eq!(slots.available_permits(), DISCOVERY_LIMIT - 2);
+        assert!(futures_util::poll!(&mut second).is_pending());
+        assert_eq!(slots.available_permits(), 0);
+        drop(second);
+        assert_eq!(slots.available_permits(), DISCOVERY_LIMIT - 2);
+        drop(first);
+        assert_eq!(slots.available_permits(), DISCOVERY_LIMIT);
+        let result = discover(
+            &slots,
+            (0..20)
+                .map(|i| async move {
+                    if i == 0 {
+                        tokio::task::yield_now().await;
+                    }
+                    i
+                })
+                .collect(),
+        )
+        .await;
+        assert_eq!(result, (0..20).collect::<Vec<_>>());
     }
 }

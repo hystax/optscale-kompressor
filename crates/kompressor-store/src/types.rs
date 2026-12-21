@@ -306,7 +306,9 @@ pub trait RefStore: Send + Sync {
         self.put_many(tenant, refs, meta).map(|()| None)
     }
 
-    /// Point read scoped by tenant.
+    /// Point read scoped by tenant. The result describes the snapshot read:
+    /// a concurrent reissue can still race an Expired answer. Cleanup never
+    /// deletes a live reissue. The next lookup observes the new issuance.
     ///
     /// With `touch`, a hit restarts the idle window. Pass `false` for reads
     /// that must not keep an entry alive, such as an operator inspecting the

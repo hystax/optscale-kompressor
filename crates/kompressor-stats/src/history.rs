@@ -172,26 +172,31 @@ fn raw(
     tenant: &str,
     from: i64,
     to: i64,
-    unarchived_only: bool,
+    request_ids: Option<&str>,
+    mut pending: Option<&mut BTreeMap<Dimension, Vec<i64>>>,
 ) -> Result<Groups, StatsError> {
     let mut groups = Groups::new();
     let mut dimensions = Dimensions::default();
-    let mut stmt=conn.prepare("SELECT coalesce(o.model,c.model),o.mode,o.surface,c.context,o.tokens_in-o.tokens_out,o.outcome
+    let mut stmt=conn.prepare_cached("SELECT coalesce(o.model,c.model),o.mode,o.surface,c.context,o.tokens_in-o.tokens_out,o.outcome,o.id
       FROM optimization_events o LEFT JOIN request_context c ON c.tenant=o.tenant AND c.request_id=o.request_id
-      WHERE o.tenant=?1 AND o.time_ms>=?2 AND o.time_ms<?3 AND (?4=0 OR o.analysis_archived=0)")?;
-    let mut rows = stmt.query(params![tenant, from, to, unarchived_only])?;
+      WHERE o.tenant=?1 AND o.time_ms>=?2 AND o.time_ms<?3 AND o.analysis_archived=0 AND (?4 IS NULL OR o.request_id IN (SELECT value FROM json_each(?4)))")?;
+    let mut rows = stmt.query(params![tenant, from, to, request_ids])?;
     while let Some(r) = rows.next()? {
         let d = dimensions.get(r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)?;
+        let counted = r.get::<_, Option<String>>(5)?.as_deref() != Some("discarded");
+        if counted && let Some(ids) = pending.as_deref_mut() {
+            ids.entry(d.clone()).or_default().push(r.get(6)?);
+        }
         let m = &mut groups.entry(d).or_default().0;
         m.compressions += 1;
-        if r.get::<_, Option<String>>(5)?.as_deref() != Some("discarded") {
+        if counted {
             m.saved_gross += r.get::<_, i64>(4)?;
         }
     }
-    let mut stmt=conn.prepare("SELECT coalesce(p.model,c.model),coalesce(c.mode,(SELECT MAX(o.mode) FROM optimization_events o WHERE o.tenant=p.tenant AND o.request_id=p.request_id)),c.context,p.api_family,p.keep_warm,p.prompt_tokens,p.cache_read_tokens,p.cache_write_tokens,p.cache_write_1h_tokens,p.completion_tokens,p.status,p.error,p.total_ms,p.retrieve_rounds,p.conversation
+    let mut stmt=conn.prepare_cached("SELECT coalesce(p.model,c.model),coalesce(c.mode,(SELECT MAX(o.mode) FROM optimization_events o WHERE o.tenant=p.tenant AND o.request_id=p.request_id)),c.context,p.api_family,p.keep_warm,p.prompt_tokens,p.cache_read_tokens,p.cache_write_tokens,p.cache_write_1h_tokens,p.completion_tokens,p.status,p.error,p.total_ms,p.retrieve_rounds,p.conversation
       FROM proxy_requests p LEFT JOIN request_context c ON c.tenant=p.tenant AND c.request_id=p.request_id
-      WHERE p.tenant=?1 AND p.time_ms>=?2 AND p.time_ms<?3 AND (?4=0 OR p.analysis_archived=0)")?;
-    let mut rows = stmt.query(params![tenant, from, to, unarchived_only])?;
+      WHERE p.tenant=?1 AND p.time_ms>=?2 AND p.time_ms<?3 AND p.analysis_archived=0 AND (?4 IS NULL OR p.request_id IN (SELECT value FROM json_each(?4)))")?;
+    let mut rows = stmt.query(params![tenant, from, to, request_ids])?;
     while let Some(r) = rows.next()? {
         let d = dimensions.get(r.get(0)?, r.get(1)?, "proxy".into(), r.get(2)?)?;
         let rate = rates(&r.get::<_, String>(3)?, Some(&d.model));
@@ -236,10 +241,10 @@ fn raw(
             }
         }
     }
-    let mut stmt=conn.prepare("SELECT coalesce(c.model,(SELECT MAX(o.model) FROM optimization_events o WHERE o.tenant=r.tenant AND o.request_id=r.request_id),(SELECT MAX(p.model) FROM proxy_requests p WHERE p.tenant=r.tenant AND p.request_id=r.request_id)),coalesce(c.mode,(SELECT MAX(o.mode) FROM optimization_events o WHERE o.tenant=r.tenant AND o.request_id=r.request_id)),r.surface,coalesce(c.context,r.context_json),r.returned_tokens
+    let mut stmt=conn.prepare_cached("SELECT coalesce(c.model,(SELECT MAX(o.model) FROM optimization_events o WHERE o.tenant=r.tenant AND o.request_id=r.request_id),(SELECT MAX(p.model) FROM proxy_requests p WHERE p.tenant=r.tenant AND p.request_id=r.request_id)),coalesce(c.mode,(SELECT MAX(o.mode) FROM optimization_events o WHERE o.tenant=r.tenant AND o.request_id=r.request_id)),r.surface,coalesce(c.context,r.context_json),r.returned_tokens
       FROM retrieval_events r LEFT JOIN request_context c ON c.tenant=r.tenant AND c.request_id=r.request_id
-      WHERE r.tenant=?1 AND r.time_ms>=?2 AND r.time_ms<?3 AND r.found=1 AND r.withheld=0 AND (?4=0 OR r.analysis_archived=0)")?;
-    let mut rows = stmt.query(params![tenant, from, to, unarchived_only])?;
+      WHERE r.tenant=?1 AND r.time_ms>=?2 AND r.time_ms<?3 AND r.found=1 AND r.withheld=0 AND r.analysis_archived=0 AND (?4 IS NULL OR r.request_id IN (SELECT value FROM json_each(?4)))")?;
+    let mut rows = stmt.query(params![tenant, from, to, request_ids])?;
     while let Some(r) = rows.next()? {
         let d = dimensions.get(r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)?;
         groups.entry(d).or_default().0.retrieved_tokens += r.get::<_, i64>(4)?;
@@ -297,11 +302,25 @@ pub(crate) fn history_on(
     to: i64,
     filter: &HistoryFilter,
 ) -> Result<HistorySummary, StatsError> {
-    let mut groups = raw(conn, tenant, from, to, true)?;
+    let mut groups = raw(conn, tenant, from, to, None, None)?;
     groups.retain(|d, _| d.matches(filter));
     let mut omitted = BTreeSet::new();
-    let mut stmt=conn.prepare("SELECT day_ms,dimension,metrics FROM daily_analysis WHERE tenant=?1 AND day_ms<?3 AND day_ms+86400000>?2")?;
-    let mut rows = stmt.query(params![tenant, from, to])?;
+    // day + DAY > from, expressed as an inclusive index lower bound.
+    let earliest = from.saturating_sub(DAY - 1);
+    let mut stmt = conn.prepare(
+        "SELECT day_ms,dimension,metrics FROM daily_analysis
+         WHERE tenant=?1 AND day_ms>=?2 AND day_ms<?3",
+    )?;
+    // One point read per included (day, dimension) on the full primary-key
+    // prefix. Reading each day's conversations once and matching them here
+    // was measured (Tier 2.4 of docs/FUNCTIONAL_REVIEW.md) and cost more VM
+    // steps and time — the key prefix already makes each read a seek, and a
+    // filtered history would also read every other dimension's rows.
+    let mut cs = conn.prepare(
+        "SELECT conversation FROM daily_analysis_conversations
+         WHERE tenant=?1 AND day_ms=?2 AND dimension=?3",
+    )?;
+    let mut rows = stmt.query(params![tenant, earliest, to])?;
     while let Some(r) = rows.next()? {
         let day: i64 = r.get(0)?;
         let key: String = r.get(1)?;
@@ -316,7 +335,6 @@ pub(crate) fn history_on(
         let metrics: HistoryMetrics = serde_json::from_str(&r.get::<_, String>(2)?)?;
         let (m, convs) = groups.entry(d).or_default();
         m.add(&metrics);
-        let mut cs=conn.prepare("SELECT conversation FROM daily_analysis_conversations WHERE tenant=?1 AND day_ms=?2 AND dimension=?3")?;
         for id in cs.query_map(params![tenant, day, key], |r| r.get::<_, String>(0))? {
             convs.insert(id?);
         }
@@ -327,30 +345,155 @@ pub(crate) fn history_on(
 /// Called in the same transaction as retention deletion. Incremental addition
 /// plus an event flag permits late events and makes repeated passes idempotent.
 pub(crate) fn archive_before(conn: &Connection, cutoff: i64) -> Result<(), StatsError> {
-    let mut stmt=conn.prepare("SELECT DISTINCT tenant,(time_ms-((time_ms%86400000)+86400000)%86400000) FROM (SELECT tenant,time_ms FROM optimization_events WHERE time_ms<?1 AND analysis_archived=0 UNION ALL SELECT tenant,time_ms FROM proxy_requests WHERE time_ms<?1 AND analysis_archived=0 UNION ALL SELECT tenant,time_ms FROM retrieval_events WHERE time_ms<?1 AND analysis_archived=0)")?;
-    let days = stmt
-        .query_map([cutoff], |r| {
-            Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?))
-        })?
-        .collect::<Result<Vec<_>, _>>()?;
-    for (tenant, day) in days {
-        for (d, (metrics, convs)) in raw(conn, &tenant, day, cutoff.min(day + DAY), true)? {
-            let key = serde_json::to_string(&d)?;
-            let existing:Option<String>=conn.query_row("SELECT metrics FROM daily_analysis WHERE tenant=?1 AND day_ms=?2 AND dimension=?3",params![tenant,day,key],|r|r.get(0)).optional()?;
-            let mut merged: HistoryMetrics = existing
-                .as_deref()
-                .map(serde_json::from_str)
-                .transpose()?
-                .unwrap_or_default();
-            merged.add(&metrics);
-            conn.execute("INSERT INTO daily_analysis(day_ms,tenant,dimension,metrics) VALUES(?1,?2,?3,?4) ON CONFLICT(day_ms,tenant,dimension) DO UPDATE SET metrics=excluded.metrics",params![day,tenant,key,serde_json::to_string(&merged)?])?;
-            for id in convs {
-                conn.execute("INSERT OR IGNORE INTO daily_analysis_conversations(day_ms,tenant,dimension,conversation) VALUES(?1,?2,?3,?4)",params![day,tenant,key,id])?;
+    // Each tenant's days are found with one index seek apiece; the `DISTINCT`
+    // this replaced read every row before the cutoff in all three tables.
+    // A day whose rows were all archived already (a context trim) is still
+    // visited, and `archive_day` finds nothing left to add there.
+    use crate::retention::{EVENT_TABLES, days_before, tenant_list};
+    let tenants = tenant_list(conn, &EVENT_TABLES)?;
+    for (tenant, day) in days_before(conn, &EVENT_TABLES, &tenants, cutoff, usize::MAX)? {
+        archive_day(conn, &tenant, day, cutoff.min(day + DAY), None)?;
+        if cutoff >= day + DAY {
+            conn.prepare_cached(
+                "UPDATE daily_analysis SET metrics=json_remove(metrics,'$.pending')
+                WHERE tenant=?1 AND day_ms=?2 AND json_type(metrics,'$.pending') IS NOT NULL",
+            )?
+            .execute(params![tenant, day])?;
+        }
+    }
+    Ok(())
+}
+
+// Context belongs to the request, including events on the other side of
+// midnight. Archive each affected day before dropping the shared settings.
+pub(crate) fn archive_requests(
+    conn: &Connection,
+    tenant: &str,
+    ids: &str,
+) -> Result<(), StatsError> {
+    // Each day is archived with only the IDs that have rows on it. Passing the
+    // whole batch to every day made each of the day's six statements parse
+    // and index the full list (up to 2,048 IDs) again, for every day the batch
+    // touched — and a batch ordered by time touches several.
+    let mut days = BTreeMap::<i64, BTreeSet<String>>::new();
+    for table in ["optimization_events", "proxy_requests", "retrieval_events"] {
+        let mut stmt = conn.prepare_cached(&format!(
+            "SELECT DISTINCT time_ms-((time_ms%86400000)+86400000)%86400000, request_id
+             FROM {table} WHERE tenant=?1 AND analysis_archived=0
+               AND request_id IN (SELECT value FROM json_each(?2))"
+        ))?;
+        let rows = stmt.query_map(params![tenant, ids], |r| {
+            Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?))
+        })?;
+        for row in rows {
+            let (day, id) = row?;
+            days.entry(day).or_default().insert(id);
+        }
+    }
+    for (day, on_day) in days {
+        let on_day = serde_json::to_string(&on_day)?;
+        archive_day(conn, tenant, day, day.saturating_add(DAY), Some(&on_day))?;
+    }
+    Ok(())
+}
+
+// Keep only numeric event IDs for trimmed compressions until their raw rows
+// expire. The old metrics JSON remains readable and reports never expose IDs.
+#[derive(Default, Serialize)]
+struct ArchivedMetrics {
+    #[serde(flatten)]
+    metrics: HistoryMetrics,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pending: Vec<i64>,
+}
+
+pub(crate) fn correct_discard(
+    conn: &Connection,
+    tenant: &str,
+    request: &str,
+) -> Result<(), StatsError> {
+    let mut events = conn.prepare_cached(
+        "SELECT id,time_ms,tokens_in-tokens_out FROM optimization_events
+         WHERE tenant=?1 AND request_id=?2 AND analysis_archived=1 AND coalesce(outcome,'') <> 'discarded'")?;
+    let mut rows = events.query(params![tenant, request])?;
+    while let Some(row) = rows.next()? {
+        let id: i64 = row.get(0)?;
+        let day = row.get::<_, i64>(1)?.div_euclid(DAY) * DAY;
+        let delta: i64 = row.get(2)?;
+        conn.prepare_cached(
+            "UPDATE daily_analysis AS d SET metrics=json_remove(
+               json_set(metrics,'$.saved_gross',json_extract(metrics,'$.saved_gross')-?4),
+               (SELECT fullkey FROM json_each(d.metrics,'$.pending') WHERE value=?3))
+             WHERE tenant=?1 AND day_ms=?2
+               AND EXISTS(SELECT 1 FROM json_each(d.metrics,'$.pending') WHERE value=?3)",
+        )?
+        .execute(params![tenant, day, id, delta])?;
+    }
+    Ok(())
+}
+
+// A selective purge or partial-day prune can leave some events in a group.
+// Forget removed IDs before SQLite can reuse them for another request.
+pub(crate) fn forget_removed(
+    conn: &Connection,
+    day: Option<i64>,
+    tenant: Option<&str>,
+) -> Result<(), StatsError> {
+    conn.execute(
+        "UPDATE daily_analysis AS d SET metrics=json_set(metrics,'$.pending',
+            json((SELECT json_group_array(j.value) FROM json_each(d.metrics,'$.pending') j
+             JOIN optimization_events o ON o.id=j.value WHERE o.tenant=d.tenant)))
+         WHERE (?1 IS NULL OR day_ms=?1) AND (?2 IS NULL OR tenant=?2)
+           AND json_array_length(metrics,'$.pending')>0",
+        params![day, tenant],
+    )?;
+    Ok(())
+}
+
+fn archive_day(
+    conn: &Connection,
+    tenant: &str,
+    day: i64,
+    end: i64,
+    ids: Option<&str>,
+) -> Result<(), StatsError> {
+    let mut pending = BTreeMap::new();
+    for (d, (metrics, convs)) in raw(conn, tenant, day, end, ids, ids.map(|_| &mut pending))? {
+        let key = serde_json::to_string(&d)?;
+        let existing: Option<String> = conn
+            .prepare_cached(
+                "SELECT metrics FROM daily_analysis WHERE tenant=?1 AND day_ms=?2 AND dimension=?3",
+            )?
+            .query_row(params![tenant, day, key], |r| r.get(0))
+            .optional()?;
+        let mut merged = ArchivedMetrics::default();
+        if let Some(json) = existing {
+            // Deserialize directly so arbitrary-precision JSON floats reach
+            // HistoryMetrics without serde's intermediate flattened map.
+            #[derive(Deserialize)]
+            struct Pending {
+                #[serde(default)]
+                pending: Vec<i64>,
             }
+            merged.metrics = serde_json::from_str(&json)?;
+            merged.pending = serde_json::from_str::<Pending>(&json)?.pending;
         }
-        for table in ["optimization_events", "proxy_requests", "retrieval_events"] {
-            conn.execute(&format!("UPDATE {table} SET analysis_archived=1 WHERE tenant=?1 AND time_ms>=?2 AND time_ms<?3"),params![tenant,day,cutoff.min(day+DAY)])?;
+        merged.metrics.add(&metrics);
+        if let Some(events) = pending.remove(&d) {
+            merged.pending.extend(events);
         }
+        conn.prepare_cached("INSERT INTO daily_analysis(day_ms,tenant,dimension,metrics) VALUES(?1,?2,?3,?4) ON CONFLICT(day_ms,tenant,dimension) DO UPDATE SET metrics=excluded.metrics")?.execute(params![day,tenant,key,serde_json::to_string(&merged)?])?;
+        for id in convs {
+            conn.prepare_cached("INSERT OR IGNORE INTO daily_analysis_conversations(day_ms,tenant,dimension,conversation) VALUES(?1,?2,?3,?4)")?.execute(params![day,tenant,key,id])?;
+        }
+    }
+    for table in ["optimization_events", "proxy_requests", "retrieval_events"] {
+        conn.prepare_cached(&format!(
+            "UPDATE {table} SET analysis_archived=1
+                WHERE tenant=?1 AND time_ms>=?2 AND time_ms<?3 AND analysis_archived=0
+                AND (?4 IS NULL OR request_id IN (SELECT value FROM json_each(?4)))"
+        ))?
+        .execute(params![tenant, day, end, ids])?;
     }
     Ok(())
 }

@@ -1081,6 +1081,96 @@ async fn a_credential_the_proxy_cannot_resolve_costs_attribution_and_not_the_req
 }
 
 #[tokio::test]
+async fn a_broken_non_sse_reply_to_a_stream_request_is_not_an_empty_success() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let harness =
+        Harness::with(|config| config.proxy.upstreams[0].base_url = format!("http://{addr}")).await;
+    let server = tokio::spawn(async move {
+        let (mut socket, _) = listener.accept().await.unwrap();
+        let mut buf = [0; 8192];
+        assert!(socket.read(&mut buf).await.unwrap() > 0);
+        socket.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 100\r\n\r\n{}").await.unwrap();
+        socket.shutdown().await.unwrap();
+    });
+    let mut body = chat_body("short");
+    body["stream"] = json!(true);
+    let reply = harness.post("/v1/chat/completions", &body).await;
+    server.await.unwrap();
+    assert_eq!(reply.status, 502);
+    assert!(reply.text().contains("upstream response was incomplete"));
+    assert!(harness.events.drain().iter().any(|event| matches!(event, kompressor_stats::events::Event::ProxyRequest(e) if e.error.is_some())));
+}
+
+/// Tier 3.2: replies are bounded by `proxy.max_body_bytes` like requests.
+/// A declared length over it is refused before reading; the buffered path
+/// answers 502 naming the limit and records the error, never a cut body.
+#[tokio::test]
+async fn a_reply_larger_than_the_cap_is_a_gateway_error_not_a_cut_body() {
+    let harness = Harness::with(|config| config.proxy.max_body_bytes = 4096).await;
+    Mock::given(any())
+        .respond_with(
+            ResponseTemplate::new(200).set_body_raw(vec![b' '; 10_000], "application/json"),
+        )
+        .mount(&harness.server)
+        .await;
+    for stream in [false, true] {
+        let mut body = chat_body("short");
+        body["stream"] = json!(stream);
+        let reply = harness.post("/v1/chat/completions", &body).await;
+        assert_eq!(reply.status, 502, "stream={stream}");
+        assert!(
+            String::from_utf8_lossy(&reply.body).contains("max_body_bytes"),
+            "stream={stream}: {:?}",
+            reply.body
+        );
+        assert!(harness.events.drain().iter().any(|event| matches!(event,
+            kompressor_stats::events::Event::ProxyRequest(e)
+                if e.error.as_deref().is_some_and(|m| m.contains("max_body_bytes")))));
+    }
+}
+
+/// The same bound holds for a chunked reply that declares no length: the read
+/// stops at the first chunk past the cap.
+#[tokio::test]
+async fn an_undeclared_reply_past_the_cap_stops_at_the_cap() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let harness = Harness::with(|config| {
+        config.proxy.upstreams[0].base_url = format!("http://{addr}");
+        config.proxy.max_body_bytes = 4096;
+    })
+    .await;
+    let server = tokio::spawn(async move {
+        let (mut socket, _) = listener.accept().await.unwrap();
+        let mut buf = [0; 8192];
+        assert!(socket.read(&mut buf).await.unwrap() > 0);
+        socket
+            .write_all(b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nTransfer-Encoding: chunked\r\n\r\n")
+            .await
+            .unwrap();
+        for _ in 0..8 {
+            // Ignore a reset: the proxy may stop reading and hang up.
+            if socket.write_all(b"400\r\n").await.is_err()
+                || socket.write_all(&[b' '; 1024]).await.is_err()
+                || socket.write_all(b"\r\n").await.is_err()
+            {
+                return;
+            }
+        }
+        let _ = socket.write_all(b"0\r\n\r\n").await;
+    });
+    let reply = harness
+        .post("/v1/chat/completions", &chat_body("short"))
+        .await;
+    let _ = server.await;
+    assert_eq!(reply.status, 502);
+    assert!(String::from_utf8_lossy(&reply.body).contains("max_body_bytes"));
+}
+
+#[tokio::test]
 async fn a_slow_provider_is_bounded_only_where_a_bound_cannot_truncate_an_answer() {
     let harness = Harness::with(|config| {
         config.proxy.upstream_read_timeout = Duration::from_millis(50);

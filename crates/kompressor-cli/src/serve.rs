@@ -43,11 +43,14 @@ impl Surfaces {
 
 /// Everything a running process owns, kept together so shutdown can flush it.
 struct Running {
+    _databases: kompressor_core::backup::ServiceGuard,
     stats: kompressor_stats::writer::StatsHandle,
 }
 
 /// Build the shared core from a configuration.
 fn build_core(config: Config) -> Result<(Arc<AppCore>, Running), CliError> {
+    let databases = kompressor_core::backup::service_guard(&config)
+        .map_err(|e| CliError::Runtime(e.to_string()))?;
     // What each file holds before it is opened, since opening migrates it:
     // the Maintenance page says whether this start changed a schema.
     let before = |path: &std::path::Path| {
@@ -99,7 +102,13 @@ fn build_core(config: Config) -> Result<(Arc<AppCore>, Running), CliError> {
     for opened in opened {
         core.runtime().opened(opened);
     }
-    Ok((core, Running { stats: handle }))
+    Ok((
+        core,
+        Running {
+            stats: handle,
+            _databases: databases,
+        },
+    ))
 }
 
 /// Sweep off the request path and stop before the statistics queue is drained.

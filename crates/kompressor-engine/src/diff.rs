@@ -80,8 +80,20 @@ fn crush_body(
         return None;
     }
 
+    // Most-changed first, but a lockfile after every other file whatever its
+    // size: a regenerated `Cargo.lock` is routinely the largest hunk in a
+    // patch and the one the reader needs least, and ranking by size alone
+    // kept it and dropped the source change that caused it (Headroom drops
+    // lockfile hunks outright, `diff_noise.rs`; here they are only ranked
+    // last, so they still ship when there is room).
     let mut ranked: Vec<usize> = (0..files.len()).collect();
-    ranked.sort_by_key(|&index| (std::cmp::Reverse(changes(&files[index])), index));
+    ranked.sort_by_key(|&index| {
+        (
+            is_lockfile(path_of(&files[index])),
+            std::cmp::Reverse(changes(&files[index])),
+            index,
+        )
+    });
     let keep: HashSet<usize> = ranked.into_iter().take(opts.diff_max_files).collect();
 
     let mut out: Vec<String> = Vec::new();
@@ -200,6 +212,28 @@ fn changes(lines: &[&str]) -> usize {
         .into_iter()
         .filter(|change| *change)
         .count()
+}
+
+/// Package-manager lockfiles: generated, large, and rarely what a diff is about.
+const LOCKFILES: [&str; 12] = [
+    "Cargo.lock",
+    "package-lock.json",
+    "npm-shrinkwrap.json",
+    "yarn.lock",
+    "pnpm-lock.yaml",
+    "go.sum",
+    "poetry.lock",
+    "uv.lock",
+    "Pipfile.lock",
+    "Gemfile.lock",
+    "composer.lock",
+    "bun.lock",
+];
+
+/// Whether `path` names a lockfile, matched on its last path segment.
+fn is_lockfile(path: &str) -> bool {
+    let name = path.trim().rsplit('/').next().unwrap_or(path);
+    LOCKFILES.contains(&name)
 }
 
 /// The path a chunk is about, for the marker that narrows its context.
@@ -512,5 +546,41 @@ mod tests {
                 first
             );
         }
+    }
+
+    #[test]
+    fn a_lockfile_ranks_below_a_smaller_source_change() {
+        let mut patch = String::from(
+            "diff --git a/Cargo.lock b/Cargo.lock\n--- a/Cargo.lock\n+++ b/Cargo.lock\n@@ -1,60 +1,60 @@\n",
+        );
+        for i in 0..60 {
+            patch.push_str(&format!("-version = \"0.{i}.0\"\n+version = \"0.{i}.1\"\n"));
+        }
+        patch.push_str(
+            "diff --git a/src/lib.rs b/src/lib.rs\n--- a/src/lib.rs\n+++ b/src/lib.rs\n@@ -1,3 +1,3 @@\n fn a() {}\n-fn b() { old() }\n+fn b() { new() }\n",
+        );
+        let opts = EngineOptions {
+            diff_max_files: 1,
+            ..EngineOptions::default()
+        };
+        let mut refs = RefCollector::new(1 << 20);
+        let out =
+            crush_diff(&patch, &opts, &Context::for_role("tool"), &mut refs).expect("compressed");
+        assert!(
+            out.contains("+fn b() { new() }"),
+            "the source change ships:\n{out}"
+        );
+        assert!(
+            !out.contains("version = \"0.3.1\""),
+            "the lockfile is the one dropped"
+        );
+    }
+
+    #[test]
+    fn lockfiles_are_recognised_by_their_last_segment_only() {
+        assert!(is_lockfile("Cargo.lock"));
+        assert!(is_lockfile("web/package-lock.json"));
+        assert!(!is_lockfile("src/Cargo.lock.rs"));
+        assert!(!is_lockfile("docs/yarn.lock.md"));
     }
 }

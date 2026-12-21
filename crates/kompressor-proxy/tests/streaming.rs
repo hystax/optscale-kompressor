@@ -139,6 +139,22 @@ fn streaming(mut body: Value) -> Value {
 }
 
 #[tokio::test]
+async fn a_declared_event_stream_runs_retrieval_even_without_a_stream_flag() {
+    let harness = Harness::new().await;
+    mount_stream(&harness, CHAT_ASKS, CHAT_ANSWERS).await;
+    let reply = harness
+        .post("/v1/chat/completions", &chat_body(&log_payload(400)))
+        .await;
+    assert_eq!(reply.status, 200);
+    let stream = reply.text();
+    assert!(!stream.contains("optscale_kompressor_retrieve"));
+    assert!(stream.contains("filled."));
+    let rounds = harness.upstream_json().await;
+    assert_eq!(rounds.len(), 2);
+    assert_eq!(rounds[1]["stream"], true);
+}
+
+#[tokio::test]
 async fn the_retrieve_loop_runs_on_a_streamed_openai_chat_response() {
     let harness = Harness::new().await;
     mount_stream(&harness, CHAT_ASKS, CHAT_ANSWERS).await;

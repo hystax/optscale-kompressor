@@ -2,9 +2,8 @@
 # suite tests the working copy.
 #
 # Two stages because the build needs a Rust toolchain and a C compiler (the
-# tree-sitter grammars are C) and the runtime needs neither. The builder layer
-# The registry and target directories are cache mounts, so an edit to one
-# crate recompiles that crate rather than the whole dependency tree.
+# tree-sitter grammars are C) and the runtime needs neither.
+# The registry and target caches keep third-party dependencies across builds.
 FROM rust:1-bookworm AS build
 WORKDIR /src
 # No extra toolchain: the base image already has gcc, which is what the `cc`
@@ -16,10 +15,13 @@ COPY crates ./crates
 # COPY above, and without these that means recompiling the whole dependency
 # tree — nine tree-sitter grammars, bundled SQLite, rustls — on every run. The
 # binary is copied out inside the same RUN because a cache mount is not part
-# of the resulting layer.
+# of the resulting layer. COPY preserves source timestamps, so a checkout
+# older than the cached artifacts can fool Cargo into reusing a different
+# revision. Refresh workspace inputs whenever Docker detects changed content.
 RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
     --mount=type=cache,target=/src/target,sharing=locked \
-    cargo build --release -p kompressor-cli \
+    find crates -type f -exec touch {} + \
+ && cargo build --release --locked -p kompressor-cli \
  && cp /src/target/release/kompressor /usr/local/bin/kompressor
 
 FROM debian:bookworm-slim

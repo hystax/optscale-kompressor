@@ -26,7 +26,57 @@ pub fn has_marker(text: &str) -> bool {
 /// has to recognise it explicitly or it would refuse a transform that loses
 /// nothing.
 pub fn has_envelope(text: &str) -> bool {
-    text.contains("\"__cols__\"")
+    text.contains(ENVELOPE)
+}
+
+/// What opens key factoring's columnar envelope.
+const ENVELOPE: &str = "\"__cols__\"";
+
+/// Whether `after` announces an elision that `before` did not already carry.
+///
+/// [`has_marker`] alone cannot answer that: the markers are plain literals, so
+/// a payload that already contains `[... 3 lines omitted]` — an agent reading
+/// this project's own documentation, a log that quotes a marker, or a payload
+/// written to spoof one — satisfies it before any compressor runs. A compressor
+/// that then dropped lines *without* announcing them would pass the "every
+/// shrink is accounted for" guard on the strength of a marker it did not write.
+/// Headroom's adversarial grid (`evals/adversarial_grid.py`) probes exactly this
+/// class of input.
+///
+/// A marker counts as new when either
+///
+/// - some marker literal occurs more often in `after` than in `before`, or
+/// - a line of `after` carries a marker and is not a line of `before`.
+///
+/// The second rule is what keeps a legitimate compression of marker-bearing
+/// input accepted: one that folds three quoted markers away behind a fresh
+/// `[... 3 log lines omitted [ref:k_…]]` lowers the literal count while writing
+/// a line the input never had.
+pub fn announces_new_marker(before: &str, after: &str) -> bool {
+    if !has_marker(after) {
+        return false;
+    }
+    if !has_marker(before) {
+        return true;
+    }
+    if MARKERS
+        .iter()
+        .any(|m| after.matches(m).count() > before.matches(m).count())
+    {
+        return true;
+    }
+    let seen: std::collections::HashSet<&str> = before.lines().collect();
+    after
+        .lines()
+        .any(|line| has_marker(line) && !seen.contains(line))
+}
+
+/// Whether `after` declares a columnar envelope `before` did not already hold.
+///
+/// The same reasoning as [`announces_new_marker`]: an input that already
+/// carries `"__cols__"` must not let an unrelated shrink pass as factoring.
+pub fn declares_new_envelope(before: &str, after: &str) -> bool {
+    has_envelope(after) && after.matches(ENVELOPE).count() > before.matches(ENVELOPE).count()
 }
 
 /// Whether `after` differs from `before` in layout alone.

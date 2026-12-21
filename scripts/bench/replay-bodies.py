@@ -16,6 +16,12 @@ locally; keep-warm is disabled, including provider overrides. Environment
 configuration overrides are removed. This replays compression, not elapsed
 cache lifetimes or the provider's original usage and tool decisions.
 
+The upstream simulates a provider prompt cache (`PromptCache`) and reports its
+reads, because the proxy acts on them: a rewrite that came out larger is kept,
+not discarded, once the provider has served its prefix from cache. Without the
+simulation every such rewrite is discarded and the replay compresses less than
+the live run did. `--no-cache` restores the old zero-read upstream.
+
 What it writes to `--out`:
 
 * `upstream.jsonl` -- one line per upstream call: the request's index, the
@@ -74,7 +80,107 @@ def classify(body: dict) -> str | None:
     return None
 
 
-def reply_for(path: str, model: str) -> dict:
+CHARS_PER_TOKEN = 4
+# Anthropic looks back this many blocks from a breakpoint for an earlier write.
+LOOKBACK_BLOCKS = 20
+# OpenAI caches nothing below this many prompt tokens, then in steps of this.
+OPENAI_MIN_CACHED, OPENAI_STEP = 1024, 128
+
+
+def prompt_blocks(path: str, body: dict) -> list:
+    """The prompt in the order a provider renders it, one entry per block."""
+    def listed(value):
+        if value is None:
+            return []
+        return value if isinstance(value, list) else [value]
+
+    if path.endswith("/messages"):
+        return listed(body.get("tools")) + listed(body.get("system")) + listed(body.get("messages"))
+    if path.endswith("/responses"):
+        return listed(body.get("tools")) + listed(body.get("instructions")) + listed(body.get("input"))
+    return listed(body.get("tools")) + listed(body.get("messages"))
+
+
+def unmarked(block):
+    """The block as the provider caches it: the breakpoint is not content, and
+    it moves to the newest turn on every request."""
+    if isinstance(block, dict):
+        return {k: unmarked(v) for k, v in block.items() if k != "cache_control"}
+    if isinstance(block, list):
+        return [unmarked(v) for v in block]
+    return block
+
+
+def marks_cache(block) -> bool:
+    if isinstance(block, dict):
+        return "cache_control" in block or any(marks_cache(v) for v in block.values())
+    if isinstance(block, list):
+        return any(marks_cache(v) for v in block)
+    return False
+
+
+class PromptCache:
+    """A provider's prompt cache, reduced to what the proxy reads back.
+
+    The proxy decides some things from the cache reads the provider reports:
+    above all, `has_been_cached` keeps a rewrite that came out larger rather
+    than discard it and break a prefix the provider already holds. A stub that
+    always reports zero turns that guard off, and the replay then forwards
+    originals the live run never did.
+
+    Anthropic: a prefix is written at every `cache_control` breakpoint, and a
+    request reads the longest written prefix that ends at most
+    `LOOKBACK_BLOCKS` blocks before one of its own breakpoints. A request with
+    no breakpoint reads and writes nothing. OpenAI caches automatically: every
+    prefix is written, and reads are reported from `OPENAI_MIN_CACHED` tokens in
+    steps of `OPENAI_STEP`.
+
+    Nothing expires: a replay has no elapsed time, so the live run's own
+    expiries (idle gaps, keep-warm misses) are not reproduced. Tokens are
+    estimated from characters, so the counts are approximate; only whether and
+    roughly how much was read matters to the proxy. Deterministic in the bodies
+    it is sent, so two binaries replayed with it remain comparable.
+    """
+
+    def __init__(self):
+        self.written: set[str] = set()
+
+    def usage(self, path: str, body: dict) -> tuple[int, int, int]:
+        """(uncached input, cache read, cache write) tokens for this request."""
+        blocks = prompt_blocks(path, body)
+        anthropic = path.endswith("/messages")
+        digest = hashlib.sha256(str(body.get("model")).encode())
+        hashes, ends, total = [], [], 0
+        for block in blocks:
+            text = json.dumps(unmarked(block), sort_keys=True, ensure_ascii=False)
+            digest.update(text.encode())
+            hashes.append(digest.copy().hexdigest())
+            total += len(text)
+            ends.append(total)
+        if anthropic:
+            breakpoints = [i for i, block in enumerate(blocks) if marks_cache(block)]
+        else:
+            breakpoints = list(range(len(blocks)))
+        read_at = -1
+        for point in breakpoints:
+            for i in range(point, max(point - LOOKBACK_BLOCKS, 0) - 1, -1):
+                if hashes[i] in self.written:
+                    read_at = max(read_at, i)
+                    break
+        read = ends[read_at] // CHARS_PER_TOKEN if read_at >= 0 else 0
+        whole = max(total // CHARS_PER_TOKEN, 1)
+        if not anthropic:
+            read = 0 if read < OPENAI_MIN_CACHED else read - read % OPENAI_STEP
+            self.written.update(hashes)
+            return whole - read, read, 0
+        last = breakpoints[-1] if breakpoints else -1
+        write = max(ends[last] // CHARS_PER_TOKEN - read, 0) if last > read_at else 0
+        self.written.update(hashes[i] for i in breakpoints)
+        return max(whole - read - write, 1), read, write
+
+
+def reply_for(path: str, model: str, usage: tuple[int, int, int] = (1, 0, 0)) -> dict:
+    uncached, read, write = usage
     if path.endswith("/messages"):
         return {
             "id": "msg_replay",
@@ -84,12 +190,13 @@ def reply_for(path: str, model: str) -> dict:
             "content": [{"type": "text", "text": "ok"}],
             "stop_reason": "end_turn",
             "usage": {
-                "input_tokens": 1,
+                "input_tokens": uncached,
                 "output_tokens": 1,
-                "cache_read_input_tokens": 0,
-                "cache_creation_input_tokens": 0,
+                "cache_read_input_tokens": read,
+                "cache_creation_input_tokens": write,
             },
         }
+    prompt = uncached + read
     if path.endswith("/responses"):
         return {
             "id": "resp_replay",
@@ -104,10 +211,10 @@ def reply_for(path: str, model: str) -> dict:
                 }
             ],
             "usage": {
-                "input_tokens": 1,
+                "input_tokens": prompt,
                 "output_tokens": 1,
-                "total_tokens": 2,
-                "input_tokens_details": {"cached_tokens": 0},
+                "total_tokens": prompt + 1,
+                "input_tokens_details": {"cached_tokens": read},
             },
         }
     return {
@@ -121,18 +228,25 @@ def reply_for(path: str, model: str) -> dict:
                 "finish_reason": "stop",
             }
         ],
-        "usage": {"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2},
+        "usage": {
+            "prompt_tokens": prompt,
+            "completion_tokens": 1,
+            "total_tokens": prompt + 1,
+            "prompt_tokens_details": {"cached_tokens": read},
+        },
     }
 
 
 class Upstream:
     """A recording upstream on a background thread."""
 
-    def __init__(self, out: Path):
+    def __init__(self, out: Path, cache: bool = True):
         # LF on every platform: Windows text mode would write CRLF, and the
         # file's hash is what two machines' replays are compared by.
         self.out = out.open("w", encoding="utf-8", newline="\n")
         self.lock = threading.Lock()
+        self.cache = PromptCache() if cache else None
+        self.cache_read = 0
         self.current = -1
         self.bytes = 0
         self.calls = 0
@@ -148,10 +262,15 @@ class Upstream:
                 length = int(self.headers.get("content-length") or 0)
                 raw = self.rfile.read(length)
                 try:
-                    model = json.loads(raw).get("model", "replay")
+                    body = json.loads(raw)
+                    model = body.get("model", "replay")
                 except Exception:
-                    model = "replay"
+                    body, model = None, "replay"
                 with upstream.lock:
+                    usage = (1, 0, 0)
+                    if upstream.cache is not None and isinstance(body, dict):
+                        usage = upstream.cache.usage(self.path, body)
+                        upstream.cache_read += usage[1]
                     upstream.calls += 1
                     upstream.bytes += len(raw)
                     upstream.out.write(
@@ -165,7 +284,7 @@ class Upstream:
                         )
                         + "\n"
                     )
-                payload = json.dumps(reply_for(self.path, model)).encode()
+                payload = json.dumps(reply_for(self.path, model, usage)).encode()
                 self.send_response(200)
                 self.send_header("content-type", "application/json")
                 self.send_header("content-length", str(len(payload)))
@@ -333,7 +452,7 @@ def replay(args) -> dict:
     for stale in ("refs.db", "stats.db", "upstream.jsonl"):
         for p in out.glob(stale + "*"):
             p.unlink()
-    upstream = Upstream(out / "upstream.jsonl")
+    upstream = Upstream(out / "upstream.jsonl", cache=not getattr(args, "no_cache", False))
     proxy_port = free_port()
     config = write_config(out, upstream.port, proxy_port,
                           Path(args.config) if args.config else PACKAGED)
@@ -424,6 +543,8 @@ def replay(args) -> dict:
         "upstream_calls": upstream.calls,
         "client_bytes": client_bytes,
         "upstream_bytes": upstream.bytes,
+        "simulated_cache": upstream.cache is not None,
+        "simulated_cache_read_tokens": upstream.cache_read,
         "reduction_pct": round(100 * (1 - upstream.bytes / client_bytes), 3) if client_bytes else 0,
         "compress_timeouts": len(re.findall(r"timed out|compress_timeout|deadline", log_text)),
         "panics": log_text.count("panicked"),
@@ -459,6 +580,8 @@ def main():
     parser.add_argument("--out")
     parser.add_argument("--config", help="configuration to replay (default: packaged)")
     parser.add_argument("--limit", type=int, default=0)
+    parser.add_argument("--no-cache", action="store_true",
+                        help="report no cache reads (the replay before the simulated cache)")
     parser.add_argument("--compare", nargs=2, metavar=("A", "B"))
     args = parser.parse_args()
     if args.compare:

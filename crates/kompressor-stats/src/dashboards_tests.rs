@@ -26,12 +26,24 @@ fn proxy(
     usage: (i64, i64, i64),
     keep_warm: bool,
 ) {
+    proxy_with_output(conn, time, conversation, usage, keep_warm, 1);
+}
+
+/// [`proxy`] with the response's output tokens named.
+fn proxy_with_output(
+    conn: &Connection,
+    time: i64,
+    conversation: &str,
+    usage: (i64, i64, i64),
+    keep_warm: bool,
+    output: i64,
+) {
     let (fresh, read, write) = usage;
     conn.execute(
         "INSERT INTO proxy_requests (time_ms, tenant, request_id, api_family, model, upstream,
            status, stream, prompt_tokens, completion_tokens, cache_read_tokens,
            cache_write_tokens, conversation, keep_warm)
-         VALUES (?1, '', ?2, ?3, ?4, 'anthropic', 200, 1, ?5, 1, ?6, ?7, ?8, ?9)",
+         VALUES (?1, '', ?2, ?3, ?4, 'anthropic', 200, 1, ?5, ?10, ?6, ?7, ?8, ?9)",
         params![
             time,
             format!("{conversation}-{time}"),
@@ -41,7 +53,8 @@ fn proxy(
             read,
             write,
             conversation,
-            keep_warm as i64
+            keep_warm as i64,
+            output
         ],
     )
     .unwrap();
@@ -168,6 +181,76 @@ fn keep_warm_prices_bridged_pauses_against_their_pings() {
     assert_eq!(report.conversations_total, 3);
     let c3 = &report.conversations[1];
     assert_eq!((c3.pings, c3.trailing_pings), (1, 1));
+}
+
+#[test]
+fn keep_warm_does_not_count_a_pause_it_could_never_arm_for_as_missed() {
+    let (_dir, conn, path) = db();
+    // Claude Code's session opener, shaped as on the 2026-11-28 Harbor run:
+    // the same head every trial, so one conversation id, no output, and the
+    // next trial's opener 27 minutes later finds the tail it wrote expired.
+    proxy_with_output(&conn, 0, "opener", (2, 14_477, 3_751), false, 0);
+    proxy_with_output(&conn, 27 * MIN, "opener", (2, 14_477, 3_751), false, 0);
+    // A real turn that stopped with output, then the same pause: missed.
+    proxy(&conn, 0, "agent", (100, 0, 10_000), false);
+    proxy(&conn, 20 * MIN, "agent", (100, 0, 10_000), false);
+    drop(conn);
+
+    let report = StatsReader::open(&path)
+        .unwrap()
+        .keep_warm("", 0, 60 * MIN, 10)
+        .unwrap();
+    assert_eq!((report.unpinged_expired, report.unarmable_expired), (1, 1));
+    assert!((report.missed_cost - 12_000.0).abs() < 1e-6);
+    let names: Vec<&str> = report
+        .conversations
+        .iter()
+        .map(|c| c.conversation.as_str())
+        .collect();
+    assert_eq!(names, vec!["agent"], "the opener has nothing to list");
+}
+
+#[test]
+fn keep_warm_judges_a_pinged_pause_by_the_five_minute_lifetime_it_kept() {
+    let (_dir, conn, path) = db();
+    let one_hour = |conversation: &str, time: i64, tokens: i64| {
+        conn.execute(
+            "UPDATE proxy_requests SET cache_write_1h_tokens = ?1 WHERE request_id = ?2",
+            params![tokens, format!("{conversation}-{time}")],
+        )
+        .unwrap();
+    };
+    // Shaped as on the 2026-11-30 16-39 Harbor run: an end_turn with a
+    // background task, four pings, and the client back 31 minutes later to
+    // a lapsed cache, which `cache_ttl = "adaptive"` rewrites as an
+    // one-hour entry. That turn's one-hour write did not cover the pause.
+    proxy(&conn, 0, "lapsed", (100, 0, 10_000), false);
+    for n in 1..=4 {
+        proxy(&conn, n * 270_000, "lapsed", (2, 10_000, 0), true);
+    }
+    proxy(&conn, 31 * MIN, "lapsed", (100, 0, 10_100), false);
+    one_hour("lapsed", 31 * MIN, 10_100);
+    // A conversation that wrote a one-hour entry once, went back to
+    // five-minute requests, and had an eight-minute pause bridged.
+    proxy(&conn, 0, "mixed", (100, 0, 10_000), false);
+    one_hour("mixed", 0, 10_000);
+    proxy(&conn, MIN, "mixed", (100, 10_000, 500), false);
+    proxy(&conn, MIN + 270_000, "mixed", (2, 10_500, 0), true);
+    proxy(&conn, 9 * MIN, "mixed", (100, 10_500, 300), false);
+    drop(conn);
+
+    let report = StatsReader::open(&path)
+        .unwrap()
+        .keep_warm("", 0, 60 * MIN, 10)
+        .unwrap();
+    assert_eq!(
+        (report.bridged, report.not_bridged, report.unneeded),
+        (1, 1, 0)
+    );
+    let bucket = |label: &str| report.gaps.iter().find(|g| g.label == label).unwrap();
+    assert_eq!(bucket("30-60m").not_bridged, 1);
+    assert_eq!(bucket("5-10m").bridged, 1);
+    assert!(bucket("5-10m").avoided_cost > 0.0);
 }
 
 #[test]

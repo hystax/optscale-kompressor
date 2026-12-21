@@ -1,65 +1,65 @@
 {
   "format": 4,
-  "coverage_pct": 43.9394,
-  "claimed_pct": 63.3731,
+  "coverage_pct": 43.8785,
+  "claimed_pct": 63.2222,
   "payloads": 894,
   "chars_in": 3821424,
-  "chars_out": 2142314,
+  "chars_out": 2144639,
   "billed": {
-    "coverage_pct": 45.0672,
+    "coverage_pct": 44.9339,
     "chars_in": 15886252.0,
-    "chars_out": 8726770.5,
+    "chars_out": 8747942.2,
     "cache_read_rate": 0.1
   },
   "buckets": {
     "config": {
       "payloads": 21,
       "chars_in": 187716,
-      "chars_out": 18715,
-      "saved_pct": 90.0302,
-      "billed_out": 182408.1
+      "chars_out": 21238,
+      "saved_pct": 88.6861,
+      "billed_out": 187560.0
     },
     "diff": {
       "payloads": 1,
       "chars_in": 4803,
-      "chars_out": 1327,
-      "saved_pct": 72.3714,
-      "billed_out": 5573.4
+      "chars_out": 1374,
+      "saved_pct": 71.3929,
+      "billed_out": 5770.8
     },
     "html": {
       "payloads": 6,
       "chars_in": 62743,
-      "chars_out": 21149,
-      "saved_pct": 66.2927,
-      "billed_out": 48503.3
+      "chars_out": 21620,
+      "saved_pct": 65.542,
+      "billed_out": 49468.7
     },
     "listing": {
-      "payloads": 49,
-      "chars_in": 419030,
-      "chars_out": 20698,
-      "saved_pct": 95.0605,
-      "billed_out": 93101.3
+      "payloads": 46,
+      "chars_in": 394926,
+      "chars_out": 19176,
+      "saved_pct": 95.1444,
+      "billed_out": 88919.6
     },
     "log": {
       "payloads": 49,
       "chars_in": 705932,
-      "chars_out": 199596,
-      "saved_pct": 71.7259,
-      "billed_out": 1146314.0
+      "chars_out": 199872,
+      "saved_pct": 71.6868,
+      "billed_out": 1148521.2
     },
     "mixed": {
-      "payloads": 37,
-      "chars_in": 270242,
-      "chars_out": 60634,
-      "saved_pct": 77.5631,
-      "billed_out": 275005.6
+      "payloads": 38,
+      "chars_in": 282136,
+      "chars_out": 61569,
+      "saved_pct": 78.1775,
+      "billed_out": 276501.6
     },
     "search": {
-      "payloads": 22,
-      "chars_in": 73158,
-      "chars_out": 22637,
-      "saved_pct": 69.0574,
-      "billed_out": 50407.1
+      "payloads": 26,
+      "chars_in": 76155,
+      "chars_out": 23202,
+      "saved_pct": 69.5332,
+      "billed_out": 50959.4
     },
     "source_code": {
       "payloads": 60,
@@ -68,12 +68,19 @@
       "saved_pct": 53.2994,
       "billed_out": 825302.3
     },
+    "tabular": {
+      "payloads": 1,
+      "chars_in": 3445,
+      "chars_out": 216,
+      "saved_pct": 93.73,
+      "billed_out": 475.2
+    },
     "text": {
       "payloads": 62,
       "chars_in": 306063,
-      "chars_out": 214791,
-      "saved_pct": 29.8213,
-      "billed_out": 701589.4
+      "chars_out": 207837,
+      "saved_pct": 32.0934,
+      "billed_out": 687932.4
     },
     "untouched:build": {
       "payloads": 21,
@@ -111,18 +118,18 @@
       "billed_out": 245608.8
     },
     "untouched:search": {
-      "payloads": 20,
-      "chars_in": 19939,
-      "chars_out": 19939,
+      "payloads": 16,
+      "chars_in": 16942,
+      "chars_out": 16942,
       "saved_pct": 0.0,
-      "billed_out": 127923.8
+      "billed_out": 124926.8
     },
     "untouched:source_code": {
-      "payloads": 86,
-      "chars_in": 433147,
-      "chars_out": 433147,
+      "payloads": 85,
+      "chars_in": 429702,
+      "chars_out": 429702,
       "saved_pct": 0.0,
-      "billed_out": 1348910.9
+      "billed_out": 1341331.9
     },
     "untouched:tabular": {
       "payloads": 11,
@@ -132,11 +139,11 @@
       "billed_out": 51688.3
     },
     "untouched:text": {
-      "payloads": 341,
-      "chars_in": 732404,
-      "chars_out": 732404,
+      "payloads": 343,
+      "chars_in": 744614,
+      "chars_out": 744614,
       "saved_pct": 0.0,
-      "billed_out": 3027167.0
+      "billed_out": 3065708.0
     }
   },
   "per_payload": {
@@ -318,7 +325,7 @@
     "0J-F-bZ0ti9X": [
       "search",
       1371,
-      1089
+      756
     ],
     "0a06482baa4ddead": [
       "text",
@@ -523,7 +530,7 @@
     "16df7f06bc56785a": [
       "text",
       2056,
-      1930
+      1924
     ],
     "170991ff0df3131f": [
       "untouched:text",
@@ -598,7 +605,7 @@
     "1bde3fa322f07e29": [
       "html",
       20519,
-      4353
+      4547
     ],
     "1be1fe59452a28b3": [
       "untouched:listing",
@@ -648,7 +655,7 @@
     "201832b0e150d0e1": [
       "log",
       40222,
-      3447
+      3578
     ],
     "2039bf14cbf09db2": [
       "untouched:text",
@@ -658,7 +665,7 @@
     "209911d9627dc883": [
       "diff",
       4803,
-      1327
+      1374
     ],
     "20bae18af788": [
       "untouched:text",
@@ -873,7 +880,7 @@
     "2df72ba7227ba885": [
       "html",
       7934,
-      1446
+      1528
     ],
     "2e0926e57f629b64": [
       "untouched:text",
@@ -901,9 +908,9 @@
       859
     ],
     "2f849201ce95c35e": [
-      "listing",
+      "untouched:text",
       6052,
-      470
+      6052
     ],
     "2fbceca96045": [
       "untouched:text",
@@ -1216,9 +1223,9 @@
       1665
     ],
     "432ed852b830df2a": [
-      "listing",
+      "mixed",
       11894,
-      429
+      935
     ],
     "43932ce1767aa3dd": [
       "untouched:text",
@@ -1388,7 +1395,7 @@
     "4e22349ce9e0e3b6": [
       "config",
       29390,
-      391
+      881
     ],
     "4eada5fc8690db17": [
       "untouched:text",
@@ -1688,7 +1695,7 @@
     "5ff6e60afbae98ab": [
       "text",
       19614,
-      19527
+      12823
     ],
     "603e4e4a82f72602": [
       "untouched:text",
@@ -1783,7 +1790,7 @@
     "6EJUitJTEoHz": [
       "search",
       4127,
-      792
+      695
     ],
     "6a078db0d12092dd": [
       "source_code",
@@ -1908,7 +1915,7 @@
     "70c087b524f4cddb": [
       "log",
       39873,
-      8823
+      8581
     ],
     "70c61df85dad3a43": [
       "untouched:text",
@@ -1921,9 +1928,9 @@
       899
     ],
     "70cfbbc785d41d18": [
-      "untouched:source_code",
+      "tabular",
       3445,
-      3445
+      216
     ],
     "71127fe5a37fbc8e": [
       "log",
@@ -2028,7 +2035,7 @@
     "77084080070a4e1d": [
       "log",
       16207,
-      1863
+      1928
     ],
     "77bf0d23a667": [
       "untouched:text",
@@ -2073,7 +2080,7 @@
     "7Cjpte_uS4jP": [
       "search",
       1958,
-      624
+      529
     ],
     "7a5e6dbd1d80fc12": [
       "text",
@@ -2213,7 +2220,7 @@
     "83ed7d4590189696": [
       "text",
       13117,
-      12622
+      12248
     ],
     "841c24584ca80baa": [
       "untouched:text",
@@ -2513,7 +2520,7 @@
     "93465eae0df5caa1": [
       "log",
       40209,
-      4119
+      4183
     ],
     "935f4ba19cad9af4": [
       "mixed",
@@ -2576,9 +2583,9 @@
       1410
     ],
     "974de7dccea4e853": [
-      "listing",
+      "untouched:text",
       6158,
-      575
+      6158
     ],
     "976ae9b9177dbddb": [
       "untouched:text",
@@ -2781,14 +2788,14 @@
       6873
     ],
     "BC_kGQI4uweV": [
-      "untouched:search",
+      "search",
       824,
-      824
+      571
     ],
     "BDaoUF_cDdew": [
       "search",
       1626,
-      500
+      387
     ],
     "CLdzzcyQnHEv": [
       "log",
@@ -2796,9 +2803,9 @@
       1326
     ],
     "D-oeEd2QdLKM": [
-      "untouched:search",
+      "search",
       881,
-      881
+      784
     ],
     "G-JiO8mfhwy4": [
       "untouched:build",
@@ -2833,7 +2840,7 @@
     "ORlKB_6PHPty": [
       "search",
       3430,
-      517
+      429
     ],
     "RGv4FmPEVLfR": [
       "log",
@@ -2843,7 +2850,7 @@
     "RvF-LVVnqBXq": [
       "search",
       523,
-      338
+      279
     ],
     "T1uWTgZNL6VX": [
       "untouched:build",
@@ -3013,7 +3020,7 @@
     "a9b2ab3c937973d6": [
       "text",
       9284,
-      2516
+      2646
     ],
     "aa3c2ad45dd3297d": [
       "untouched:source_code",
@@ -3203,7 +3210,7 @@
     "b2de08b86df72e1f": [
       "html",
       5350,
-      2170
+      2365
     ],
     "b309ac303e0ca1ef": [
       "untouched:text",
@@ -3493,7 +3500,7 @@
     "c264cc4f8ea813fb": [
       "log",
       39932,
-      4435
+      4629
     ],
     "c308abc2e39a7ff7": [
       "untouched:search",
@@ -3573,7 +3580,7 @@
     "c9e83881f8a1fdd7": [
       "config",
       8637,
-      602
+      2080
     ],
     "ca0536e8b53a396f": [
       "untouched:text",
@@ -3748,7 +3755,7 @@
     "d49f57013c4bd446": [
       "config",
       29390,
-      391
+      881
     ],
     "d4c2604578322fd6": [
       "untouched:text",
@@ -3963,12 +3970,12 @@
     "df09eee06381668f": [
       "config",
       29087,
-      482
+      547
     ],
     "df6a80718dc09f5e": [
       "log",
       22448,
-      2395
+      2459
     ],
     "dfc52040eadc1dc7": [
       "untouched:text",
@@ -4023,7 +4030,7 @@
     "e24ebe13d1c40aa5": [
       "listing",
       4629,
-      992
+      944
     ],
     "e253da890aaa86c4": [
       "text",
@@ -4428,7 +4435,7 @@
     "fR_hw1pRi6SJ": [
       "search",
       2190,
-      754
+      627
     ],
     "fa47389b3628804a": [
       "untouched:html",
@@ -4551,14 +4558,14 @@
       1549
     ],
     "kFImWwXWddIq": [
-      "untouched:search",
+      "search",
       718,
-      718
+      567
     ],
     "lSMYdmF6s7HS": [
       "search",
       1247,
-      695
+      632
     ],
     "mChar-7b--W1": [
       "search",
@@ -4571,19 +4578,19 @@
       1453
     ],
     "neigu1kn3Gn4": [
-      "untouched:search",
+      "search",
       574,
-      574
+      456
     ],
     "oVXXKL7vmHbU": [
       "search",
       1564,
-      953
+      632
     ],
     "pxtglICfS4BI": [
       "search",
       1101,
-      574
+      491
     ],
     "t8uCpiQN4tZ6": [
       "untouched:build",
@@ -4603,12 +4610,12 @@
     "ungPjWY0P7ob": [
       "search",
       10960,
-      2507
+      2247
     ],
     "wVvm2WozjWDC": [
       "search",
       1791,
-      809
+      635
     ]
   },
   "query_dependent": {
@@ -4617,11 +4624,11 @@
     "ids": []
   },
   "timing": {
-    "ms_per_kb": 0.3602,
-    "p50_ms": 0.2581,
-    "p95_ms": 7.3753,
-    "max_ms": 47.7757,
-    "mean_ms": 1.5038
+    "ms_per_kb": 0.4089,
+    "p50_ms": 0.2832,
+    "p95_ms": 7.5161,
+    "max_ms": 82.1506,
+    "mean_ms": 1.707
   },
   "violations": {}
 }

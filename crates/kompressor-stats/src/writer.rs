@@ -348,6 +348,23 @@ impl StatsWriter {
                     // engine did — and gains an outcome saying the result never
                     // left the machine. `v_daily_savings` and
                     // `v_request_economy` exclude it; `v_outcomes` counts it.
+                    crate::history::correct_discard(&tx, tenant, request_id)?;
+                    // Correct only contributions already in the archive. The
+                    // outcome predicate makes retries harmless, and the raw
+                    // update below commits with this delta or neither does.
+                    tx.prepare_cached(
+                        "WITH corrections AS (
+                            SELECT date(time_ms/1000 - (time_ms%1000 < 0),'unixepoch') AS day, mode, surface,
+                                   sum(tokens_in-tokens_out) AS delta
+                            FROM optimization_events
+                            WHERE tenant=?1 AND request_id=?2 AND rolled_up=1
+                              AND coalesce(outcome,'') <> 'discarded'
+                            GROUP BY 1,2,3
+                         )
+                         UPDATE daily_rollups AS d SET tokens_out=d.tokens_out+c.delta
+                         FROM corrections AS c
+                         WHERE d.tenant=?1 AND d.day=c.day AND d.mode=c.mode AND d.surface=c.surface"
+                    )?.execute(params![tenant, request_id])?;
                     tx.prepare_cached(
                         "UPDATE optimization_events SET outcome = 'discarded'
                          WHERE tenant = ?1 AND request_id = ?2",

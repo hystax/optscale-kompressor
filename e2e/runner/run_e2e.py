@@ -920,8 +920,12 @@ def cross_turn_fold_needs_no_handle() -> None:
     run verbatim is the assertion that matters here, not the saving.
     """
     print("\ncross-message fold")
+    # The fold must save more bytes than the injected retrieve tool costs.
+    # Use longer lines here. Adding more lines can trigger listing compression
+    # on the first copy, leaving no verbatim run for the second to reference.
     run = "\n".join(
-        f"def handler_{i}(request, context):  # repeated verbatim across turns {i}"
+        f"def handler_{i}(request, context, configuration, permissions, session, metadata):"
+        f"  # repeated verbatim across turns {i}"
         for i in range(40)
     )
 
@@ -942,27 +946,29 @@ def cross_turn_fold_needs_no_handle() -> None:
     if not check(seen, "[cross-turn] the upstream was reached"):
         return
     upstream = seen[0]["body"]
-    sent = json.dumps(body)
+    sent = len(json.dumps(body).encode())
+    got = seen[0]["bytes"]
 
     check(
-        len(upstream) < len(sent),
+        got < sent,
         "[cross-turn] the upstream received a smaller body",
-        f"{len(sent)} sent, {len(upstream)} received",
+        f"{sent} sent, {got} received",
     )
+    messages = json.loads(upstream)["messages"]
+    folded = messages[-1]["content"]
     check(
-        "shown in full earlier in this conversation" in upstream,
+        "shown in full earlier in this conversation" in folded,
         "[cross-turn] the fold announces itself and says where the text went",
     )
 
     # The point of the whole exercise: no handle, and none needed.
-    folded = json.loads(upstream)["messages"][-1]["content"]
     check(
         not HANDLE.findall(folded),
         "[cross-turn] the later message keeps no handle",
         "a fold whose text is still in the conversation should mint nothing",
     )
     check(
-        run in json.loads(upstream)["messages"][0]["content"],
+        run in messages[0]["content"],
         "[cross-turn] and the earlier message still carries the run verbatim",
         "the fold elided a repeat whose original did not survive, which is lossy",
     )
@@ -1170,6 +1176,50 @@ def keep_warm() -> None:
           f"{before} before, {len(pings_seen())} after")
 
 
+def strict_lossless_round_trips() -> None:
+    """A shorter log must retain line order, blank lines and the last LF."""
+    print("\nstrict lossless log folding")
+    frame = "Chunk ID: alpha\nWall time: 0.1 seconds\nProcess exited with code 1\nOutput:\n"
+    line = "waiting indefinitely for a response from the service"
+    other = "received the next event from the service"
+    # Keep both runs and separated copies outside the default 20-line tail.
+    tail = [f"final event {i} acknowledged" for i in range(20)]
+    lines = [line] * 18 + [other, line, "", line] + [other] * 12 + tail
+    for ending in ("", "\n"):
+        original = frame + "\n".join(lines) + ending
+        folded = compress_raw(original, "lossless")
+        label = "with final LF" if ending else "without final LF"
+        check(len(folded) < len(original) and " [×18]" in folded and " [×12]" in folded,
+              f"adjacent identical lines actually fold {label}")
+        expanded = []
+        for row in folded.split("\n"):
+            match = re.fullmatch(r"(.*) \[×([1-9][0-9]*)\]", row)
+            if match and int(match[2]) <= len(lines):
+                expanded.extend([match[1]] * int(match[2]))
+            else:
+                expanded.append(row)
+        check("\n".join(expanded).encode() == original.encode(),
+              f"counts expand to the exact original bytes {label}")
+    # A bare count would forget the exact line numbers of these grep hits.
+    numbered = frame + "".join(f"{3*i:04}:{line}\n" for i in range(1, 61))
+    grouped = compress_raw(numbered, "lossless")
+    heading = frame + "[identical hits grouped by line number: 12,15:text]\n"
+    check(len(grouped) < len(numbered) and grouped.startswith(heading),
+          "repeated grep hits keep an explicit line-number list")
+    expanded = []
+    for row in grouped.removeprefix(heading).splitlines():
+        numbers, _, text = row.partition(":")
+        expanded.extend(f"{n}:{text}\n" for n in numbers.split(","))
+    check(frame + "".join(expanded) == numbered,
+          "grouped hits expand to the original numbered lines")
+    for label, prefix in [("literal count", "literal [×3]\n"),
+                          ("mixed terminators", "mixed\r\n"),
+                          ("Unicode line separator", "mixed\u2028")]:
+        original = frame + prefix + "\n".join(lines)
+        check(compress_raw(original, "lossless") == original,
+              f"strict lossless preserves {label} verbatim")
+
+
 def efficiency(floors: dict) -> None:
     """Compression per detected type, through the HTTP surface, in every mode.
 
@@ -1299,6 +1349,7 @@ def main() -> int:
     cross_turn_fold_needs_no_handle()
     declines_are_honest()
     keep_warm()
+    strict_lossless_round_trips()
     efficiency(floors)
 
     for note in notes:

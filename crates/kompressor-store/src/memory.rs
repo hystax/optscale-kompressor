@@ -135,8 +135,8 @@ impl RefStore for MemoryRefStore {
         refs: &[(RefId, String)],
         meta: &PutMeta,
     ) -> Result<Option<Vec<u64>>, StoreError> {
-        let now = self.clock.now();
         let mut entries = self.entries.lock();
+        let now = self.clock.now();
         let mut created = Vec::with_capacity(refs.len());
         for (id, fragment) in refs {
             let key = (tenant.0.clone(), *id);
@@ -151,7 +151,7 @@ impl RefStore for MemoryRefStore {
                     existing.record.fragment.clear();
                     existing.record.fragment.push_str(fragment);
                     existing.record.kind = meta.kind.as_str().to_owned();
-                    existing.record.last_accessed = now;
+                    existing.record.last_accessed = existing.record.last_accessed.max(now);
                     existing.record.ttl_seconds = meta.ttl_seconds;
                     existing.max_lifetime_seconds = meta.max_lifetime_seconds;
                     // A re-store with no request id must not erase the
@@ -186,9 +186,9 @@ impl RefStore for MemoryRefStore {
     }
 
     fn get(&self, tenant: &Tenant, id: &RefId, touch: bool) -> Result<Lookup, StoreError> {
-        let now = self.clock.now();
         let key = (tenant.0.clone(), *id);
         let mut entries = self.entries.lock();
+        let now = self.clock.now();
         let Some(entry) = entries.get_mut(&key) else {
             return Ok(Lookup::Miss);
         };
@@ -200,14 +200,14 @@ impl RefStore for MemoryRefStore {
             return Ok(Lookup::Expired { expired_at });
         }
         if touch {
-            entry.record.last_accessed = now;
+            entry.record.last_accessed = entry.record.last_accessed.max(now);
         }
         Ok(Lookup::Hit(entry.record.clone()))
     }
 
     fn touch_many(&self, tenant: &Tenant, ids: &[RefId]) -> Result<usize, StoreError> {
-        let now = self.clock.now();
         let mut entries = self.entries.lock();
+        let now = self.clock.now();
         let mut touched = 0;
         for id in ids {
             let key = (tenant.0.clone(), *id);
@@ -215,7 +215,7 @@ impl RefStore for MemoryRefStore {
                 if is_expired(&entry.record, entry.max_lifetime_seconds, now) {
                     continue;
                 }
-                entry.record.last_accessed = now;
+                entry.record.last_accessed = entry.record.last_accessed.max(now);
                 touched += 1;
             }
         }
@@ -246,8 +246,8 @@ impl RefStore for MemoryRefStore {
 
 impl RefBrowse for MemoryRefStore {
     fn census(&self, tenant: &Tenant) -> Result<RefCensus, StoreError> {
-        let now = self.clock.now();
         let entries = self.entries.lock();
+        let now = self.clock.now();
         let mut all: Vec<RefCensusEntry> = entries
             .iter()
             .filter(|((owner, _), _)| owner == &tenant.0)
@@ -278,9 +278,9 @@ impl RefBrowse for MemoryRefStore {
     }
 
     fn browse(&self, tenant: &Tenant, query: &BrowseQuery) -> Result<BrowsePage, StoreError> {
-        let now = self.clock.now();
         let needle = query.needle();
         let entries = self.entries.lock();
+        let now = self.clock.now();
         let mut kinds = std::collections::BTreeMap::<String, u64>::new();
         let mut matched: Vec<RefDetail> = Vec::new();
         for ((owner, _), entry) in entries.iter() {
@@ -348,8 +348,8 @@ impl RefBrowse for MemoryRefStore {
     }
 
     fn inspect(&self, tenant: &Tenant, id: &RefId) -> Result<Option<RefDetail>, StoreError> {
-        let now = self.clock.now();
         let entries = self.entries.lock();
+        let now = self.clock.now();
         Ok(entries
             .get(&(tenant.0.clone(), *id))
             .map(|entry| RefDetail::new(entry.record.clone(), entry.max_lifetime_seconds, now)))
@@ -392,8 +392,8 @@ pub(crate) fn summarize(
 
 impl MemoryRefStore {
     fn tally(&self, only: Option<&str>) -> Result<StoreStats, StoreError> {
-        let now = self.clock.now();
         let entries = self.entries.lock();
+        let now = self.clock.now();
         let mut stats = StoreStats::default();
         for ((owner, _), entry) in entries.iter() {
             if only.is_some_and(|wanted| owner != wanted) {

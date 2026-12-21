@@ -25,11 +25,11 @@
 //! payload away from a compressor that understood it, and it cannot make a
 //! result that was already good worse.
 
-use crate::markers::clip_to;
+use crate::markers::{clip_to, has_marker, ref_tag};
 use crate::options::EngineOptions;
 use crate::preamble::split_harness_preamble;
 use crate::refs::RefCollector;
-use crate::text::{chars_len, split_lines};
+use crate::text::{byte_offset_of_char, char_prefix, chars_len, split_lines};
 use crate::types::Mode;
 
 /// A line must exceed this to be worth clipping, unless configured otherwise.
@@ -38,6 +38,22 @@ use crate::types::Mode;
 /// this would spend more on saying what left than it recovers. 512 also happens
 /// to be the size gate, which keeps one number in the reader's head.
 pub const DEFAULT_MAX_LINE_CHARS: usize = 512;
+
+/// Characters of a clipped line's end kept by default (`long_line_tail_chars`).
+///
+/// Headroom's dense-line elider keeps a 160-character head and an
+/// 80-character tail, and 80 is the value to set to get its behaviour: how an
+/// opaque blob *ends* — the closing bracket of a JSON document on one line, the
+/// checksum after a base64 body, a bundle's `sourceMappingURL` — is the part a
+/// reader most often needs after its opening.
+///
+/// Off by default, on a measurement. Replaying eight Claude Code runs, the
+/// one effect of an 80-character tail was 80 more characters on every request
+/// that carried a clipped line, which a conversation re-sends every turn: 101
+/// requests over four runs grew, none shrank, and one run sent 4,594 more bytes
+/// upstream. The tail is a retention trade the replay cannot price, so it is
+/// opt-in.
+pub const DEFAULT_TAIL_CHARS: usize = 0;
 
 /// A long line is only clipped when it contains an unbroken non-whitespace run
 /// at least this long.
@@ -127,25 +143,87 @@ pub fn clip_long_lines(
     // a clip landing there would cut the exit code off the payload.
     let (preamble, body) = split_harness_preamble(content);
 
-    let lines = split_lines(body);
-    if !lines.iter().any(|line| worth_clipping(line, limit)) {
+    let clipped = clip_kept_lines(body, opts, refs)?;
+    Some(format!("{preamble}{clipped}"))
+}
+
+/// Clip one line, keeping its head and, when `tail` allows, its last
+/// characters: `head…[+N chars ref:k_…]…tail`.
+///
+/// The handle holds exactly the characters between the two ellipses. A tail
+/// that would leave less than half the limit for the head is not worth its
+/// marker, and the plain head-only clip is used instead.
+fn clip_line(line: &str, limit: usize, tail: usize, refs: &mut RefCollector) -> String {
+    let total = chars_len(line);
+    if tail == 0 || tail > limit / 2 || total.saturating_sub(limit) <= tail {
+        return clip_to(line, limit, refs);
+    }
+    let head_limit = limit - tail;
+    // The head backs up to a space as `clip_to` does, but only as far as half
+    // its budget.
+    let window = char_prefix(line, head_limit);
+    let head_cut = window
+        .rfind(' ')
+        .map(|byte| chars_len(&window[..byte]) + 1)
+        .filter(|&index| index >= head_limit / 2)
+        .unwrap_or(head_limit);
+    // The tail starts after a space when one falls in its first half, so it
+    // opens on a token rather than inside one.
+    let tail_start = total - tail;
+    let tail_text = &line[byte_offset_of_char(line, tail_start)..];
+    let tail_cut = tail_text
+        .find(' ')
+        .map(|byte| tail_start + chars_len(&tail_text[..byte]) + 1)
+        .filter(|&index| index - tail_start <= tail / 2)
+        .unwrap_or(tail_start);
+    let (head, rest) = line.split_at(byte_offset_of_char(line, head_cut));
+    let middle_chars = tail_cut - head_cut;
+    let (middle, kept_tail) = rest.split_at(byte_offset_of_char(rest, middle_chars));
+    format!(
+        "{head}…[+{} chars{}]…{kept_tail}",
+        chars_len(middle),
+        ref_tag(refs, middle)
+    )
+}
+
+/// Clip the over-long opaque lines a compressor *kept*.
+///
+/// `clip_long_lines` runs only when nothing else claimed a payload. A partial
+/// win leaves the same lines behind: a `grep` hit whose matched line is a
+/// minified bundle survives the search compressor's sampling at full length,
+/// and so does a log line carrying a base64 blob. Headroom runs its dense-line
+/// elider over the *result* of every text strategy for this reason, and
+/// measured novel savings on a replayed Codex session going from 7.2% to 25.1%.
+///
+/// A line carrying a marker is never cut: a handle moved inside another
+/// fragment is a handle the reader can no longer see.
+pub fn clip_kept_lines(
+    content: &str,
+    opts: &EngineOptions,
+    refs: &mut RefCollector,
+) -> Option<String> {
+    if opts.mode == Mode::Lossless || opts.max_line_chars == 0 {
         return None;
     }
-
+    let limit = opts.max_line_chars;
+    let lines = split_lines(content);
+    let eligible = |line: &str| !has_marker(line) && worth_clipping(line, limit);
+    if !lines.iter().any(|line| eligible(line)) {
+        return None;
+    }
     let mut out = Vec::with_capacity(lines.len());
     for line in &lines {
-        if worth_clipping(line, limit) {
-            out.push(clip_to(line, limit, refs));
+        if eligible(line) {
+            out.push(clip_line(line, limit, opts.long_line_tail_chars, refs));
         } else {
             out.push((*line).to_string());
         }
     }
     let mut joined = out.join("\n");
-    if body.ends_with('\n') {
+    if content.ends_with('\n') {
         joined.push('\n');
     }
-    let result = format!("{preamble}{joined}");
-    (chars_len(&result) < chars_len(content)).then_some(result)
+    (chars_len(&joined) < chars_len(content)).then_some(joined)
 }
 
 #[cfg(test)]
@@ -347,5 +425,105 @@ mod tests {
             clip_long_lines(content, &o, &mut refs).is_none(),
             "clipping one-character lines cannot shrink anything"
         );
+    }
+    // -- head and tail, and clipping what a winner kept
+
+    #[test]
+    fn a_clipped_line_keeps_its_tail_and_the_handle_holds_the_middle() {
+        let o = EngineOptions {
+            long_line_tail_chars: 80,
+            ..opts(Mode::Recoverable)
+        };
+        let mut refs = o.collector();
+        let blob: String = (0..4000).map(|i| (b'a' + (i % 26) as u8) as char).collect();
+        let line = format!("payload={blob} checksum=deadbeef");
+        let out = clip_long_lines(&format!("{line}\n"), &o, &mut refs).expect("clipped");
+        let out = out.trim_end();
+        assert!(
+            out.ends_with("checksum=deadbeef"),
+            "the tail survives: {out}"
+        );
+        assert!(out.starts_with("payload="), "and so does the head");
+        let pairs = refs.pairs();
+        assert_eq!(pairs.len(), 1);
+        let (head, rest) = out.split_once("…[+").unwrap();
+        let (_, tail) = rest.split_once("]…").unwrap();
+        assert_eq!(
+            format!("{head}{}{tail}", pairs[0].1),
+            line,
+            "head + fragment + tail is the line"
+        );
+        assert!(chars_len(out) < chars_len(&line));
+    }
+
+    #[test]
+    fn a_zero_tail_keeps_the_head_only_as_before() {
+        let o = EngineOptions {
+            mode: Mode::Recoverable,
+            long_line_tail_chars: 0,
+            ..Default::default()
+        };
+        let mut refs = o.collector();
+        let content = format!("{}\n", "q".repeat(3000));
+        let out = clip_long_lines(&content, &o, &mut refs).expect("clipped");
+        assert!(
+            out.trim_end().ends_with(']'),
+            "nothing after the marker: {out}"
+        );
+    }
+
+    #[test]
+    fn a_multibyte_line_is_cut_on_character_boundaries() {
+        let o = EngineOptions {
+            long_line_tail_chars: 80,
+            ..opts(Mode::Recoverable)
+        };
+        let mut refs = o.collector();
+        let line: String = "日本語".repeat(600);
+        let out = clip_long_lines(&format!("{line}\n"), &o, &mut refs).expect("clipped");
+        let (head, rest) = out.trim_end().split_once("…[+").unwrap();
+        let (_, tail) = rest.split_once("]…").unwrap();
+        assert_eq!(format!("{head}{}{tail}", refs.pairs()[0].1), line);
+    }
+
+    #[test]
+    fn fallback_clipping_keeps_an_existing_handle_visible() {
+        let o = opts(Mode::Recoverable);
+        let mut refs = o.collector();
+        let marked = format!("{} [×3 ref:k_AAAAAAAAAAAA]", "z".repeat(3000));
+        let input = format!("{marked}\n{}\n", "q".repeat(3000));
+        let out = clip_long_lines(&input, &o, &mut refs).unwrap();
+        assert!(out.starts_with(&marked));
+        assert_eq!(refs.pairs().len(), 1);
+    }
+
+    #[test]
+    fn kept_lines_carrying_a_marker_are_never_clipped() {
+        let o = opts(Mode::Recoverable);
+        let mut refs = o.collector();
+        let blob = "z".repeat(3000);
+        let marked = format!("{blob} [×3 ref:k_AAAAAAAAAAAA]");
+        let plain = format!("src/app.min.js:1:{blob}");
+        let content = format!("{marked}\n{plain}\n");
+        let out = clip_kept_lines(&content, &o, &mut refs).expect("the plain line is clipped");
+        assert!(out.contains(&marked), "the marked line is untouched");
+        assert!(!out.contains(&plain), "the plain one is not");
+        assert_eq!(refs.pairs().len(), 1);
+    }
+
+    #[test]
+    fn clipping_kept_lines_is_refused_in_lossless() {
+        let o = opts(Mode::Lossless);
+        let mut refs = o.collector();
+        assert!(clip_kept_lines(&format!("{}\n", "y".repeat(3000)), &o, &mut refs).is_none());
+    }
+
+    #[test]
+    fn an_extreme_tail_budget_falls_back_to_head_only() {
+        let line = "x".repeat(3000);
+        let mut refs = opts(Mode::Recoverable).collector();
+        let actual = clip_line(&line, 512, usize::MAX, &mut refs);
+        let mut expected_refs = opts(Mode::Recoverable).collector();
+        assert_eq!(actual, clip_to(&line, 512, &mut expected_refs));
     }
 }

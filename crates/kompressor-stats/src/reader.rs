@@ -541,8 +541,11 @@ impl StatsReader {
             |row| Ok((row.get(0)?, row.get(1)?)),
         )?;
         let retrieved_tokens: i64 = self.conn.query_row(
-            "SELECT coalesce(sum(returned_tokens), 0)
-             FROM retrieval_events WHERE time_ms >= ?1 AND found = 1",
+            &format!(
+                "SELECT coalesce(sum(returned_tokens), 0)
+             FROM retrieval_events WHERE time_ms >= ?1 AND found = 1 AND {}",
+                self.served()
+            ),
             [from_ms],
             |row| row.get(0),
         )?;
@@ -590,16 +593,17 @@ impl StatsReader {
         let mut debit_by_mode: std::collections::HashMap<String, i64> =
             std::collections::HashMap::new();
         {
-            let mut stmt = self.conn.prepare_cached(
+            let mut stmt = self.conn.prepare_cached(&format!(
                 "SELECT (SELECT o.mode FROM optimization_events o
-                          WHERE o.tenant = r.tenant AND o.request_id = r.request_id
-                          LIMIT 1) AS mode,
+                          WHERE +o.tenant = r.tenant AND o.request_id = r.request_id
+                          ORDER BY o.time_ms, o.id LIMIT 1) AS mode,
                         COALESCE(SUM(r.returned_tokens), 0)
                  FROM retrieval_events r
                  WHERE r.tenant = ?1 AND r.time_ms >= ?2 AND r.time_ms < ?3
-                   AND r.found = 1
+                   AND r.found = 1 AND {}
                  GROUP BY mode",
-            )?;
+                self.served()
+            ))?;
             let rows = stmt.query_map((tenant, from_ms, to_ms), |row| {
                 Ok((row.get::<_, Option<String>>(0)?, row.get::<_, i64>(1)?))
             })?;
@@ -710,10 +714,10 @@ impl StatsReader {
                UNION ALL
                SELECT {floor} AS bucket, 0, 0, 0, returned_tokens
                  FROM retrieval_events
-                WHERE tenant = ?1 AND time_ms >= ?2 AND time_ms < ?3 AND found = 1
+                WHERE tenant = ?1 AND time_ms >= ?2 AND time_ms < ?3 AND found = 1 AND {served}
              )
              GROUP BY bucket ORDER BY bucket",
-            label = bucket.label_expr(),
+            label = bucket.label_expr(), served=self.served(),
         );
 
         let mut stmt = self.conn.prepare_cached(&sql)?;
@@ -766,27 +770,38 @@ impl StatsReader {
             // so another tenant's row with the same id put its upstream host in
             // this tenant's report. The sums are taken over the events alone,
             // and the hosts looked up beside them, in this tenant only.
-            "SELECT a.provider, a.requests, a.tokens_in, a.tokens_out,
-                    COALESCE((SELECT GROUP_CONCAT(DISTINCT p.upstream)
-                                FROM proxy_requests p
-                               WHERE p.tenant = ?1
-                                 AND p.request_id IN (
-                                     SELECT o.request_id FROM optimization_events o
-                                      WHERE o.tenant = ?1 AND o.time_ms >= ?2 AND o.time_ms < ?3
-                                        AND COALESCE(o.provider, '') = a.provider)), '') AS hosts
-             FROM (SELECT COALESCE(provider, '') AS provider,
-                          COUNT(*) AS requests,
-                          SUM(tokens_in) AS tokens_in,
-                          SUM((CASE WHEN coalesce(outcome,'') = 'discarded' THEN tokens_in ELSE tokens_out END)) AS tokens_out
-                     FROM optimization_events
-                    WHERE tenant = ?1 AND time_ms >= ?2 AND time_ms < ?3
-                    GROUP BY 1) a
-             ORDER BY a.tokens_in DESC, a.provider",
+            // Materialize only the window's narrow projection once. Aggregate
+            // totals independently of retries and keep reused IDs outside
+            // this window out of the host list.
+            "WITH events AS MATERIALIZED (
+              SELECT coalesce(provider, '') AS provider, request_id, tokens_in,
+                     CASE WHEN outcome='discarded' THEN tokens_in ELSE tokens_out END AS tokens_out
+              FROM optimization_events WHERE tenant=?1 AND time_ms>=?2 AND time_ms<?3
+             ), totals AS (
+              SELECT provider, count(*) AS requests, sum(tokens_in) AS tokens_in, sum(tokens_out) AS tokens_out
+              FROM events GROUP BY provider
+             ), hosts AS (
+              SELECT e.provider, json_group_array(DISTINCT p.upstream) AS names
+              FROM (SELECT DISTINCT provider,request_id FROM events) e
+              JOIN proxy_requests p ON p.tenant=?1 AND p.request_id=e.request_id
+              WHERE p.time_ms>=?2 AND p.time_ms<?3 AND p.upstream<>''
+              GROUP BY e.provider
+             )
+             SELECT t.provider,t.requests,t.tokens_in,t.tokens_out,coalesce(h.names,'[]')
+             FROM totals t LEFT JOIN hosts h ON h.provider=t.provider ORDER BY t.tokens_in DESC,t.provider",
         )?;
         let rows = stmt.query_map((tenant, from_ms, to_ms), |row| {
             let tokens_in: i64 = row.get(2)?;
             let tokens_out: i64 = row.get(3)?;
-            let hosts: String = row.get(4)?;
+            let mut hosts: Vec<String> =
+                serde_json::from_str(&row.get::<_, String>(4)?).map_err(|e| {
+                    rusqlite::Error::FromSqlConversionFailure(
+                        4,
+                        rusqlite::types::Type::Text,
+                        Box::new(e),
+                    )
+                })?;
+            hosts.sort_unstable();
             Ok(ProviderCoverage {
                 provider: row.get(0)?,
                 requests: row.get(1)?,
@@ -798,11 +813,7 @@ impl StatsReader {
                 } else {
                     0.0
                 },
-                hosts: hosts
-                    .split(',')
-                    .filter(|h| !h.is_empty())
-                    .map(str::to_string)
-                    .collect(),
+                hosts,
             })
         })?;
         let mut out = Vec::new();
@@ -1024,8 +1035,11 @@ impl StatsReader {
         let head = self
             .conn
             .query_row(
+                // `+tenant`: look the request up on `oe_request`, not by
+                // walking the tenant's history in time order (see
+                // `retention::rollup_on`).
                 "SELECT mode, model, surface FROM optimization_events
-                 WHERE tenant = ?1 AND request_id = ?2
+                 WHERE +tenant = ?1 AND request_id = ?2
                  ORDER BY time_ms, id LIMIT 1",
                 (tenant, request_id),
                 |row| {
@@ -1050,7 +1064,7 @@ impl StatsReader {
                         prompt_tokens, completion_tokens, cache_read_tokens, cache_write_tokens,
                         shadow_prompt_tokens, retrieve_rounds, retrieve_tokens_injected,
                         upstream_ms, total_ms, error
-                 FROM proxy_requests WHERE tenant = ?1 AND request_id = ?2
+                 FROM proxy_requests WHERE +tenant = ?1 AND request_id = ?2
                  ORDER BY time_ms, id LIMIT 1",
                 (tenant, request_id),
                 |row| {

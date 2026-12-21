@@ -905,6 +905,10 @@ impl StreamRelay {
 
         let synthetic = turn.as_response();
         let mut next = self.outbound.json().cloned()?;
+        // The first response established the streaming format even if
+        // the original request omitted the flag.
+        next.as_object_mut()?
+            .insert("stream".into(), Value::Bool(true));
         if !turn::append_round(self.family, &mut next, &synthetic, &results)
             || !self.outbound.set_json(next)
         {

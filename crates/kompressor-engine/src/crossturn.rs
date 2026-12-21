@@ -36,6 +36,9 @@
 
 use std::collections::HashMap;
 
+use once_cell::sync::Lazy;
+use regex::Regex;
+
 use crate::options::EngineOptions;
 use crate::refs::refs_in;
 use crate::text::{chars_len, is_blank, split_lines};
@@ -77,6 +80,32 @@ pub struct SeenText {
     messages: Vec<Vec<String>>,
     /// Line content to the places it has appeared, first-seen order.
     index: HashMap<u64, Vec<Origin>>,
+    /// Per earlier message, each line's number when it carries one: see
+    /// [`numbered`].
+    numbers: Vec<Vec<Option<u64>>>,
+    /// A numbered line's text *without* its number to the places it has
+    /// appeared, so a re-read whose numbers moved can still be matched.
+    bodies: HashMap<u64, Vec<Origin>>,
+}
+
+/// A line-number column as file readers print one: `    12\t`, `12→`,
+/// `12:`, `12: `, `12 | `. Clock-shaped prefixes are excluded separately:
+/// hourly events can count up by one just like a file's line numbers.
+static NUMBERED: Lazy<Regex> =
+    Lazy::new(|| Regex::new(r"^\s*(\d{1,9})(?:\t|\u{2192}|: ?| \| ?)").unwrap());
+
+static CLOCK: Lazy<Regex> = Lazy::new(|| {
+    Regex::new(r"^[ \t]*\d{1,2}:\d{2}(?::\d{2})?(?:[.,]\d+)?(?:[ \t]|$|Z|[+-]\d{2})").unwrap()
+});
+
+/// A line's number and the text after its number column.
+fn numbered(line: &str) -> Option<(u64, &str)> {
+    if CLOCK.is_match(line) {
+        return None;
+    }
+    let caps = NUMBERED.captures(line)?;
+    let n = caps.get(1)?.as_str().parse().ok()?;
+    Some((n, &line[caps.get(0)?.end()..]))
 }
 
 fn line_key(line: &str) -> u64 {
@@ -173,19 +202,32 @@ impl SeenText {
     pub fn push(&mut self, text: &str) {
         let ordinal = self.messages.len();
         let lines: Vec<String> = split_lines(text).into_iter().map(str::to_string).collect();
+        let mut numbers = Vec::with_capacity(lines.len());
         for (offset, line) in lines.iter().enumerate() {
+            let origin = Origin {
+                message: ordinal,
+                line: offset,
+            };
+            let parsed = numbered(line);
+            numbers.push(parsed.map(|(n, _)| n));
+            if let Some((_, body)) = parsed
+                && is_anchorable(body)
+            {
+                let slot = self.bodies.entry(line_key(body)).or_default();
+                if slot.len() < MAX_ANCHOR_CANDIDATES {
+                    slot.push(origin);
+                }
+            }
             if !is_anchorable(line) {
                 continue;
             }
             let slot = self.index.entry(line_key(line)).or_default();
             if slot.len() < MAX_ANCHOR_CANDIDATES {
-                slot.push(Origin {
-                    message: ordinal,
-                    line: offset,
-                });
+                slot.push(origin);
             }
         }
         self.messages.push(lines);
+        self.numbers.push(numbers);
     }
 
     /// How many messages have been recorded.
@@ -213,6 +255,75 @@ impl SeenText {
             n += 1;
         }
         n
+    }
+
+    /// The longest run at `origin` whose lines match `lines[at..]` once their
+    /// numbers are set aside, with the offset between the two numberings.
+    ///
+    /// Every line on both sides has to carry a number, the numbers have to
+    /// count up by one on both sides, and the offset has to be the same for
+    /// the whole run: a re-read after an edit higher up the file, where every
+    /// line moved by the same amount. A line carrying a retrieve handle ends
+    /// the run, as it does for an exact match.
+    fn renumbered_run(&self, lines: &[&str], at: usize, origin: Origin) -> (usize, i64) {
+        let earlier = &self.messages[origin.message];
+        let earlier_numbers = &self.numbers[origin.message];
+        let mut n = 0usize;
+        let mut delta = 0i64;
+        while at + n < lines.len() && origin.line + n < earlier.len() {
+            let line = lines[at + n];
+            let Some((now, body)) = numbered(line) else {
+                break;
+            };
+            let Some(then) = earlier_numbers[origin.line + n] else {
+                break;
+            };
+            let Some((_, then_body)) = numbered(&earlier[origin.line + n]) else {
+                break;
+            };
+            let offset = now as i64 - then as i64;
+            if body != then_body || carries_handle(line) {
+                break;
+            }
+            if n == 0 {
+                delta = offset;
+            } else if offset != delta
+                || numbered(lines[at + n - 1]).map(|(p, _)| p + 1) != Some(now)
+            {
+                break;
+            }
+            n += 1;
+        }
+        (n, delta)
+    }
+
+    /// The longest renumbered run starting at `lines[at]`, over every earlier
+    /// place its text appeared, with its offset. The first such place wins a
+    /// tie, which is deterministic because candidates are kept in first-seen
+    /// order. A run of no fields, for the same reason as the exact match: see
+    /// [`is_field`].
+    fn longest_renumbered(&self, lines: &[&str], at: usize) -> Option<(usize, i64)> {
+        let (_, body) = numbered(lines[at])?;
+        if !is_anchorable(body) {
+            return None;
+        }
+        let mut best: Option<(usize, i64)> = None;
+        for origin in self.bodies.get(&line_key(body))? {
+            let (run, delta) = self.renumbered_run(lines, at, *origin);
+            if best.is_none_or(|(b, _)| run > b) {
+                best = Some((run, delta));
+            }
+        }
+        best.map(|(run, delta)| {
+            if run >= MIN_FIELD_RUN_LINES {
+                return (run, delta);
+            }
+            let cut = lines[at..at + run]
+                .iter()
+                .position(|l| numbered(l).is_some_and(|(_, b)| is_field(b)))
+                .unwrap_or(run);
+            (cut, delta)
+        })
     }
 
     /// Replace runs of `text` that an earlier message already showed.
@@ -269,10 +380,27 @@ impl SeenText {
                 None
             };
 
-            let Some(run) = best else {
-                out.push(line.to_string());
-                at += 1;
-                continue;
+            // A re-read whose line numbers all moved by the same amount — an
+            // edit above the region shifted it — matches no earlier line
+            // exactly, though every line's text is on screen. Matched on the
+            // text after the number, and announced with the offset so the
+            // reader can still map each line back. The idea is Headroom's
+            // (`cross_turn_dedup.py`).
+            let renumbered = if opts.crossturn_renumbered {
+                self.longest_renumbered(&lines, at)
+                    .filter(|(run, _)| *run >= MIN_RUN_LINES && best.is_none_or(|b| *run > b))
+            } else {
+                None
+            };
+
+            let (run, delta) = match (best, renumbered) {
+                (_, Some((run, delta))) => (run, Some(delta)),
+                (Some(run), None) => (run, None),
+                (None, None) => {
+                    out.push(line.to_string());
+                    at += 1;
+                    continue;
+                }
             };
             let span: usize = lines[at..at + run].iter().map(|l| chars_len(l) + 1).sum();
             if span < MIN_RUN_CHARS {
@@ -280,9 +408,12 @@ impl SeenText {
                 at += 1;
                 continue;
             }
-            out.push(format!(
-                "[... {run} lines omitted; shown in full earlier in this conversation]"
-            ));
+            out.push(match delta {
+                None => format!("[... {run} lines omitted; shown in full earlier in this conversation]"),
+                Some(delta) => format!(
+                    "[... {run} lines omitted; shown earlier in this conversation, numbered {delta:+} here]"
+                ),
+            });
             folded += run;
             at += run;
         }
@@ -545,5 +676,143 @@ mod tests {
         let mut b = SeenText::default();
         b.push(&body);
         assert_eq!(a.fold(&body, &opts()), b.fold(&body, &opts()));
+    }
+
+    // -- re-reads whose line numbers moved
+
+    fn numbered_read(first: usize, n: usize) -> String {
+        (0..n)
+            .map(|i| {
+                format!(
+                    "{:>6}\t    total_{i} = accumulate(rows, {i}, offset={})",
+                    first + i,
+                    i * 7
+                )
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
+    #[test]
+    fn a_re_read_shifted_by_an_edit_folds_with_its_offset() {
+        let mut seen = SeenText::default();
+        seen.push(&numbered_read(10, 20));
+        let later = numbered_read(12, 20);
+        let out = seen.fold(&later, &opts()).expect("a shifted re-read folds");
+        assert!(
+            out.contains(
+                "[... 20 lines omitted; shown earlier in this conversation, numbered +2 here]"
+            ),
+            "{out}"
+        );
+    }
+
+    #[test]
+    fn renumbered_matching_can_be_turned_off() {
+        let mut seen = SeenText::default();
+        seen.push(&numbered_read(10, 20));
+        let o = EngineOptions {
+            crossturn_renumbered: false,
+            ..opts()
+        };
+        assert!(seen.fold(&numbered_read(12, 20), &o).is_none());
+    }
+
+    #[test]
+    fn an_exact_repeat_keeps_the_original_marker() {
+        let mut seen = SeenText::default();
+        seen.push(&numbered_read(10, 20));
+        let out = seen.fold(&numbered_read(10, 20), &opts()).expect("folds");
+        assert!(
+            out.contains("shown in full earlier in this conversation]"),
+            "{out}"
+        );
+        assert!(!out.contains("numbered"));
+    }
+
+    #[test]
+    fn a_shift_that_changes_inside_the_run_ends_it() {
+        let mut seen = SeenText::default();
+        seen.push(&numbered_read(10, 20));
+        // lines 0..8 shifted by +2, then a line was inserted: the rest by +3
+        let first = numbered_read(12, 8);
+        let rest: Vec<String> = numbered_read(10, 20)
+            .lines()
+            .skip(8)
+            .map(|l| {
+                let (n, body) = numbered(l).unwrap();
+                format!("{:>6}\t{body}", n + 3)
+            })
+            .collect();
+        let later = format!(
+            "{first}\n{:>6}\tinserted line that matches nothing at all\n{}",
+            20,
+            rest.join("\n")
+        );
+        let out = seen.fold(&later, &opts()).expect("folds");
+        assert!(
+            out.contains(
+                "[... 8 lines omitted; shown earlier in this conversation, numbered +2 here]"
+            ),
+            "{out}"
+        );
+        assert!(
+            out.contains(
+                "[... 12 lines omitted; shown earlier in this conversation, numbered +3 here]"
+            ),
+            "{out}"
+        );
+        assert!(out.contains("inserted line that matches nothing"));
+    }
+
+    #[test]
+    fn numbers_that_do_not_count_up_are_not_a_shifted_read() {
+        // timestamps: `12:00 …` then `12:00 …` again is not a numbered file
+        let mut seen = SeenText::default();
+        let stamp = |h: usize| {
+            (0..10)
+                .map(|i| format!("{h}: worker heartbeat received from node-{i} status=ok"))
+                .collect::<Vec<_>>()
+                .join("\n")
+        };
+        seen.push(&stamp(12));
+        assert!(
+            seen.fold(&stamp(14), &opts()).is_none(),
+            "every line has the same number"
+        );
+    }
+
+    #[test]
+    fn a_renumbered_fold_is_prefix_monotonic() {
+        let mut a = SeenText::default();
+        a.push(&numbered_read(1, 15));
+        let mut b = SeenText::default();
+        b.push(&numbered_read(1, 15));
+        b.push("an unrelated later message");
+        let text = numbered_read(4, 15);
+        assert_eq!(a.fold(&text, &opts()), b.fold(&text, &opts()));
+    }
+
+    #[test]
+    fn hourly_timestamps_are_not_renumbered_file_reads() {
+        for suffix in [":00:00", ":00"] {
+            let log = |start: usize| {
+                (0..5)
+                    .map(|i| {
+                        format!(
+                            "{:02}{suffix} worker-{i} completed its scheduled maintenance",
+                            start + i
+                        )
+                    })
+                    .collect::<Vec<_>>()
+                    .join("\n")
+            };
+            let mut seen = SeenText::default();
+            seen.push(&log(10));
+            assert!(
+                seen.fold(&log(15), &opts()).is_none(),
+                "new event times must survive"
+            );
+        }
     }
 }

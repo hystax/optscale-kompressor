@@ -35,6 +35,9 @@
 //! start it. A database older than the binary is migrated on start, as any
 //! other is; one newer than the binary is not something to restore.
 
+mod recovery;
+pub use recovery::{ServiceGuard, service_guard};
+
 use std::fs::File;
 use std::io::{BufWriter, Write};
 use std::path::{Path, PathBuf};
@@ -143,14 +146,17 @@ impl Scratch {
             std::process::id(),
             NEXT.fetch_add(1, Ordering::Relaxed)
         ));
-        let mut builder = std::fs::DirBuilder::new();
+        let builder = std::fs::DirBuilder::new();
         #[cfg(unix)]
         {
             use std::os::unix::fs::DirBuilderExt;
             // The snapshots hold every tenant's data; the directory they
             // wait in is this process's alone.
+            let mut builder = builder;
             builder.mode(0o700);
+            builder.create(&path)?;
         }
+        #[cfg(not(unix))]
         builder.create(&path)?;
         Ok(Scratch(path))
     }
@@ -162,7 +168,8 @@ impl Drop for Scratch {
     }
 }
 
-/// Remove scratch directories a backup that was killed left in `dir`.
+/// Remove scratch directories a backup or restore that was killed left in
+/// `dir`: a backup directory, or a database directory a restore staged in.
 ///
 /// Only ones old enough that no running backup can own them: an hour, against
 /// a snapshot that takes seconds.
@@ -172,7 +179,24 @@ pub fn remove_stale_scratch(dir: &Path) {
     };
     for entry in entries.flatten() {
         let name = entry.file_name();
-        if !name.to_string_lossy().starts_with(SCRATCH_PREFIX) {
+        // The CLI may be writing into an ordinary user directory. Only
+        // sweep the exact names and file types our scratch writers create.
+        let Some((pid, tail)) = name
+            .to_str()
+            .and_then(|s| s.strip_prefix(SCRATCH_PREFIX))
+            .and_then(|s| s.split_once('-'))
+        else {
+            continue;
+        };
+        let digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
+        let Ok(kind) = entry.file_type() else {
+            continue;
+        };
+        let spool = tail
+            .strip_suffix(".tar.gz")
+            .and_then(|s| s.strip_prefix("http").or_else(|| s.strip_prefix("s3")))
+            .is_some_and(digits);
+        if !digits(pid) || !(kind.is_dir() && digits(tail) || kind.is_file() && spool) {
             continue;
         }
         let old = entry
@@ -183,11 +207,18 @@ pub fn remove_stale_scratch(dir: &Path) {
             .is_some_and(|age| age > std::time::Duration::from_secs(3_600));
         if old {
             let path = entry.path();
-            let _ = if path.is_dir() {
-                std::fs::remove_dir_all(&path)
+            if kind.is_dir() {
+                // Never recurse into an unknown tree sharing the name. A
+                // restore stages `<db>` and its journal `<db>.journal` here.
+                for db in ["stats.db", "refs.db"] {
+                    for suffix in DATABASE_SUFFIXES.iter().chain(&[".journal"]) {
+                        let _ = std::fs::remove_file(beside(&path.join(db), suffix));
+                    }
+                }
+                let _ = std::fs::remove_dir(&path);
             } else {
-                std::fs::remove_file(&path)
-            };
+                let _ = std::fs::remove_file(&path);
+            }
         }
     }
 }
@@ -395,14 +426,18 @@ pub fn write_checksum(archive: &Path) -> Result<String, CoreError> {
         .map(|name| name.to_string_lossy().into_owned())
         .unwrap_or_default();
     let mut options = std::fs::OpenOptions::new();
-    options.write(true).create(true).truncate(true);
+    options.write(true).create_new(true);
     #[cfg(unix)]
     {
         use std::os::unix::fs::OpenOptionsExt;
         options.mode(0o600);
     }
     let mut file = options.open(checksum_path(archive))?;
-    writeln!(file, "{sum}  {name}")?;
+    if let Err(error) = writeln!(file, "{sum}  {name}") {
+        drop(file);
+        let _ = std::fs::remove_file(checksum_path(archive));
+        return Err(error.into());
+    }
     Ok(sum)
 }
 
@@ -449,6 +484,37 @@ pub struct Verified {
     pub problems: Vec<String>,
 }
 
+fn snapshot_identity(name: &str, path: &Path) -> Result<(), String> {
+    let tables: &[&str] = match name {
+        "stats.db" => &[
+            "optimization_events",
+            "retrieval_events",
+            "proxy_requests",
+            "daily_rollups",
+        ],
+        "refs.db" => &["refs"],
+        _ => return Err(format!("unknown database {name}")),
+    };
+    if kompressor_store::sqlite::snapshot_has_tables(path, tables).map_err(|e| e.to_string())? {
+        Ok(())
+    } else {
+        Err(format!("{name} is empty or missing expected tables"))
+    }
+}
+
+fn checksum_state(archive: &Path, actual: &str) -> ChecksumMatch {
+    match read_checksum(archive) {
+        Some(sum) if sum == actual => ChecksumMatch::Matches,
+        None if checksum_path(archive)
+            .symlink_metadata()
+            .is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound) =>
+        {
+            ChecksumMatch::Absent
+        }
+        _ => ChecksumMatch::Differs,
+    }
+}
+
 /// Check the archive at `archive` as a restore would, and say what is wrong
 /// with it: the checksum written beside it, the manifest, and every database
 /// in it unpacked and put through a full integrity check against what the
@@ -461,11 +527,7 @@ pub struct Verified {
 pub fn verify_archive(archive: &Path) -> Result<Verified, CoreError> {
     let bytes = std::fs::metadata(archive)?.len();
     let sha256 = sha256_file(archive)?;
-    let checksum = match read_checksum(archive) {
-        None => ChecksumMatch::Absent,
-        Some(written) if written == sha256 => ChecksumMatch::Matches,
-        Some(_) => ChecksumMatch::Differs,
-    };
+    let checksum = checksum_state(archive, &sha256);
     let mut verified = Verified {
         ok: false,
         bytes,
@@ -507,6 +569,9 @@ pub fn verify_archive(archive: &Path) -> Result<Verified, CoreError> {
                     &mut text,
                 )
                 .map_err(|error| format!("damaged ({error})"))?;
+                if verified.manifest.is_some() {
+                    return Err("duplicate manifest.json".to_string());
+                }
                 verified.manifest = Some(
                     serde_json::from_str(&text)
                         .map_err(|error| format!("unreadable manifest ({error})"))?,
@@ -544,7 +609,13 @@ pub fn verify_archive(archive: &Path) -> Result<Verified, CoreError> {
         .as_ref()
         .map(|manifest| manifest.databases.clone())
         .unwrap_or_default();
+    let mut seen = std::collections::HashSet::new();
     for expected in &listed {
+        if !seen.insert(&expected.name) {
+            verified
+                .problems
+                .push(format!("manifest lists {} twice", expected.name));
+        }
         if !unpacked.iter().any(|(name, _)| *name == expected.name) {
             verified.problems.push(format!(
                 "the manifest lists {} and it is not there",
@@ -558,6 +629,17 @@ pub fn verify_archive(archive: &Path) -> Result<Verified, CoreError> {
             .unwrap_or_else(|error| vec![error.to_string()]);
         let schema_version =
             kompressor_store::sqlite::facts(path).map_or(0, |facts| facts.schema_version);
+        if let Err(problem) = snapshot_identity(name, path) {
+            problems.push(problem);
+        }
+        let supported = if name == "stats.db" {
+            kompressor_stats::schema::latest_version()
+        } else {
+            kompressor_store::sqlite::latest_version()
+        };
+        if schema_version > supported {
+            problems.push(format!("schema v{schema_version} newer than this build"));
+        }
         match listed.iter().find(|database| database.name == *name) {
             None => problems.push("it is not in the manifest".to_string()),
             Some(expected) => {
@@ -722,6 +804,15 @@ pub fn restore(
         )));
     }
 
+    let guard = recovery::restore_guard(config, apply)?;
+    if !checksum_path(archive)
+        .symlink_metadata()
+        .is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)
+        && checksum_state(archive, &sha256_file(archive)?) != ChecksumMatch::Matches
+    {
+        return Err(invalid("invalid checksum file or checksum mismatch".into()));
+    }
+
     // Unpack beside each target, so putting a file in place is a rename.
     let mut scratches: Vec<Scratch> = Vec::new();
     let mut unpacked: Vec<(usize, PathBuf)> = Vec::new();
@@ -748,6 +839,9 @@ pub fn restore(
                 &mut std::io::Read::take(&mut entry, 1 << 20),
                 &mut text,
             )?;
+            if manifest.is_some() {
+                return Err(invalid("duplicate manifest.json".into()));
+            }
             manifest = Some(
                 serde_json::from_str(&text)
                     .map_err(|error| invalid(format!("unreadable manifest ({error})")))?,
@@ -766,10 +860,16 @@ pub fn restore(
         if only.is_some_and(|only| only != name) {
             continue;
         }
-        if let Some(parent) = target.parent().filter(|p| !p.as_os_str().is_empty()) {
-            std::fs::create_dir_all(parent)?;
+        // Applied restores already created the parent when locking. A
+        // rehearsal stages under the closest existing ancestor instead.
+        let mut staging = target.as_path();
+        while let Some(parent) = staging.parent().filter(|p| !p.as_os_str().is_empty()) {
+            if parent.try_exists()? {
+                break;
+            }
+            staging = parent;
         }
-        let scratch = Scratch::beside(target)?;
+        let scratch = Scratch::beside(staging)?;
         let path = scratch.0.join(&name);
         let mut options = std::fs::OpenOptions::new();
         options.write(true).create_new(true);
@@ -811,7 +911,11 @@ pub fn restore(
             moved_aside: None,
             skipped: None,
         };
-        let in_archive = report.manifest.databases.iter().any(|d| d.name == *name);
+        let mut listed = report.manifest.databases.iter().filter(|d| d.name == *name);
+        let expected_db = listed.next();
+        if listed.next().is_some() {
+            return Err(invalid(format!("manifest lists {name} twice")));
+        }
         let copy = unpacked
             .iter()
             .find(|(seen, _)| *seen == index)
@@ -821,7 +925,7 @@ pub fn restore(
                 entry.skipped = Some("not asked for".to_string());
             }
             (Err(reason), _) => entry.skipped = Some(reason.to_string()),
-            (Ok(_), None) if in_archive => {
+            (Ok(_), None) if expected_db.is_some() => {
                 return Err(invalid(format!(
                     "the manifest lists {name} and it is not there"
                 )));
@@ -841,13 +945,25 @@ pub fn restore(
                         facts.schema_version, report.manifest.kompressor
                     )));
                 }
+                let database =
+                    expected_db.ok_or_else(|| invalid(format!("{name} is not in the manifest")))?;
+                let size = std::fs::metadata(copy)?.len();
+                if size == 0
+                    || database.bytes != size
+                    || database.schema_version != facts.schema_version
+                {
+                    return Err(invalid(format!(
+                        "{name} size or schema version differs from the manifest"
+                    )));
+                }
+                snapshot_identity(name, copy).map_err(&invalid)?;
                 if kompressor_store::sqlite::in_use(target) {
                     return Err(CoreError::BadRequest(format!(
                         "{} is open in another process: stop the service first",
                         target.display()
                     )));
                 }
-                entry.bytes = std::fs::metadata(copy)?.len();
+                entry.bytes = size;
                 entry.schema_version = facts.schema_version;
                 entry.restored = true;
                 if facts.schema_version < *expected {
@@ -872,48 +988,81 @@ pub fn restore(
             reasons.join("; ")
         )));
     }
-    if !apply {
-        return Ok(report);
-    }
-
-    // Now, and only now, the files move.
+    // Preflight both databases before moving either. Two restores can have
+    // the same second-resolution timestamp, and rename can replace a file.
     let stamp = archive_name(now_ms);
     let stamp = stamp
         .trim_start_matches("kompressor-backup-")
         .trim_end_matches(".tar.gz");
-    for (copy, target) in &ready {
-        let entry = report
-            .databases
-            .iter_mut()
-            .find(|d| d.target.as_deref() == Some(&target.display().to_string()))
-            .expect("every ready database has its entry");
-        let aside = beside(target, &format!(".before-restore-{stamp}"));
-        let replaced = target.is_file();
-        if replaced {
-            std::fs::rename(target, &aside)?;
-            entry.moved_aside = Some(aside.display().to_string());
-        }
-        // The old log and index go with the old file: left behind, SQLite
-        // would replay them into the restored database.
-        for suffix in ["-wal", "-shm", "-journal"] {
-            let stale = beside(target, suffix);
-            if stale.exists() {
-                if replaced {
-                    std::fs::rename(&stale, beside(&aside, suffix))?;
-                } else {
-                    std::fs::remove_file(&stale)?;
+    let mut moves = Vec::new();
+    let mut owners = Vec::new();
+    for ((copy, target), entry) in ready
+        .iter()
+        .zip(report.databases.iter_mut().filter(|d| d.restored))
+    {
+        let aside = recovery_path(target, stamp)?;
+        // The guard checked all configured names and both recovery
+        // namespaces before locking, including targets excluded by --only.
+        for suffix in DATABASE_SUFFIXES {
+            let src = beside(target, suffix);
+            let dest = beside(&aside, suffix);
+            match src.symlink_metadata() {
+                Ok(meta) if meta.is_file() => moves.push((src, dest)),
+                Ok(_) => {
+                    return Err(invalid(format!(
+                        "expected a regular file at {}",
+                        src.display()
+                    )));
                 }
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                Err(e) => return Err(e.into()),
             }
         }
-        std::fs::rename(copy, target)?;
+        let replaced = target.is_file().then_some(aside);
+        if apply {
+            entry.moved_aside = replaced.as_ref().map(|path| path.display().to_string());
+        }
+        owners.push((target, replaced));
+        moves.push((copy.clone(), target.clone()));
+    }
+    if !apply {
+        guard.finish_rehearsal()?;
+        return Ok(report);
+    }
+    for ((copy, _), (target, replaced)) in ready.iter().zip(owners) {
         adopt_ownership(
-            target,
-            replaced.then_some(aside.as_path()),
+            copy,
+            replaced.as_ref().map(|_| target.as_path()),
             &mut report.notes,
         );
     }
+    recovery::install(&ready, &moves, |_| Ok(()))?;
     drop(scratches);
     Ok(report)
+}
+
+const DATABASE_SUFFIXES: [&str; 4] = ["", "-wal", "-shm", "-journal"];
+
+// A second restore must preserve the entire first recovery set, even if
+// only a journal remains. Count collisions independently for each target.
+fn recovery_path(target: &Path, stamp: &str) -> std::io::Result<PathBuf> {
+    let base = beside(target, &format!(".before-restore-{stamp}"));
+    let mut candidate = base.clone();
+    let mut n = 0u64;
+    'candidate: loop {
+        for suffix in DATABASE_SUFFIXES {
+            match beside(&candidate, suffix).symlink_metadata() {
+                Ok(_) => {
+                    n += 1;
+                    candidate = beside(&base, &format!("-{n}"));
+                    continue 'candidate;
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                Err(e) => return Err(e),
+            }
+        }
+        return Ok(candidate);
+    }
 }
 
 /// Snapshot one database into `scratch`, or say why it is not there to take.
@@ -954,6 +1103,17 @@ where
 /// success: `stats.enabled = false` with an in-memory ref store has nothing
 /// to back up, and saying so is better than a file that looks like a backup.
 pub fn write_archive(config: &Config, output: &Path) -> Result<Manifest, CoreError> {
+    match checksum_path(output).symlink_metadata() {
+        Ok(_) => {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::AlreadyExists,
+                format!("{} already exists", checksum_path(output).display()),
+            )
+            .into());
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => return Err(e.into()),
+    }
     let scratch = Scratch::beside(output)?;
     let mut manifest = Manifest {
         format: FORMAT,
@@ -1522,6 +1682,51 @@ mod tests {
     const STAMP: i64 = 1_795_158_930_000;
 
     #[test]
+    fn rehearsals_leave_no_locks_or_missing_target_directories_behind() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut config = deployment(dir.path());
+        let archive = dir.path().join("backup.tar.gz");
+        write_archive(&config, &archive).unwrap();
+        let empty = tempfile::tempdir().unwrap();
+        config.stats.path = empty.path().join("a/nested/stats.db");
+        config.refs.path = empty.path().join("b/refs.db");
+        for only in [None, Some("stats.db")] {
+            restore(&config, &archive, only, false, STAMP).unwrap();
+            assert!(restore(&config, &dir.path().join("missing"), only, false, STAMP).is_err());
+            assert_eq!(std::fs::read_dir(empty.path()).unwrap().count(), 0);
+        }
+    }
+
+    #[test]
+    fn restore_preflights_all_recovery_paths_and_rolls_back_failed_moves() {
+        let dir = tempfile::tempdir().unwrap();
+        let config = deployment(dir.path());
+        let archive = dir.path().join("backup.tar.gz");
+        write_archive(&config, &archive).unwrap();
+        add_sample(&config, 50);
+        let collision = dir.path().join("refs.db.before-restore-20261120-071530");
+        std::fs::write(&collision, b"prior copy").unwrap();
+        let journal = beside(&collision, "-1-wal");
+        std::fs::write(&journal, b"prior journal").unwrap();
+        restore(&config, &archive, None, false, STAMP).unwrap();
+        assert_eq!(samples(&config.stats.path), 2);
+        let done = restore(&config, &archive, None, true, STAMP).unwrap();
+        assert_eq!(
+            Path::new(done.databases[1].moved_aside.as_ref().unwrap()),
+            beside(&collision, "-2")
+        );
+        let previous = PathBuf::from(done.databases[0].moved_aside.as_ref().unwrap());
+        let again = restore(&config, &archive, Some("stats.db"), true, STAMP).unwrap();
+        assert_eq!(
+            Path::new(again.databases[0].moved_aside.as_ref().unwrap()),
+            beside(&previous, "-1")
+        );
+        assert_eq!(samples(&previous), 2);
+        assert_eq!(std::fs::read(journal).unwrap(), b"prior journal");
+        assert_eq!(std::fs::read(collision).unwrap(), b"prior copy");
+    }
+
+    #[test]
     fn a_restore_puts_the_archive_back_and_moves_what_was_there_aside() {
         let dir = tempfile::tempdir().unwrap();
         let config = deployment(dir.path());
@@ -1746,6 +1951,52 @@ mod tests {
         });
         assert!(refused(&bare).contains("not a kompressor backup"));
 
+        for (name, change) in [
+            ("unlisted", 0),
+            ("wrong-size", 1),
+            ("wrong-version", 2),
+            ("duplicate", 3),
+        ] {
+            let bad = rebuilt(name, &|entries| {
+                let mut manifest: Manifest = serde_json::from_slice(&entries[0].1).unwrap();
+                match change {
+                    0 => {
+                        manifest.databases.pop();
+                    }
+                    1 => manifest.databases[0].bytes += 1,
+                    2 => manifest.databases[0].schema_version += 1,
+                    _ => entries.push(entries[0].clone()),
+                }
+                entries[0].1 = serde_json::to_vec(&manifest).unwrap();
+            });
+            assert!(refused(&bad).contains("manifest"));
+        }
+        std::fs::write(checksum_path(&good), "0".repeat(64)).unwrap();
+        assert!(refused(&good).contains("checksum"));
+
+        for case in ["empty", "duplicate", "swapped"] {
+            let bad = rebuilt(case, &|entries| {
+                let mut manifest: Manifest = serde_json::from_slice(&entries[0].1).unwrap();
+                match case {
+                    "empty" => {
+                        entries[1].1.clear();
+                        manifest.databases[0].bytes = 0;
+                    }
+                    "duplicate" => manifest.databases.push(manifest.databases[0].clone()),
+                    _ => {
+                        entries[1].1 = entries[2].1.clone();
+                        manifest.databases[0].bytes = manifest.databases[1].bytes;
+                        manifest.databases[0].schema_version = manifest.databases[1].schema_version;
+                    }
+                }
+                entries[0].1 = serde_json::to_vec(&manifest).unwrap();
+            });
+            assert!(!verify_archive(&bad).unwrap().ok);
+            refused(&bad);
+        }
+        std::fs::write(checksum_path(&good), "malformed").unwrap();
+        assert!(!verify_archive(&good).unwrap().ok);
+        assert!(refused(&good).contains("checksum"));
         let future = rebuilt("future.tar.gz", &|entries| {
             let mut manifest: Manifest = serde_json::from_slice(&entries[0].1).unwrap();
             manifest.format = FORMAT + 1;
@@ -1830,6 +2081,41 @@ mod tests {
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .unwrap();
         assert_eq!(version as u32, kompressor_stats::schema::latest_version());
+    }
+
+    #[test]
+    fn a_backup_never_overwrites_an_existing_checksum() {
+        let dir = tempfile::tempdir().unwrap();
+        let config = deployment(dir.path());
+        let archive = dir.path().join("manual.tar.gz");
+        let sidecar = checksum_path(&archive);
+        std::fs::write(&sidecar, "keep").unwrap();
+        assert!(write_archive(&config, &archive).is_err());
+        assert!(!archive.exists());
+        std::fs::write(&archive, "data").unwrap();
+        assert!(write_checksum(&archive).is_err());
+        assert_eq!(std::fs::read_to_string(sidecar).unwrap(), "keep");
+    }
+
+    #[test]
+    fn sweeping_leaves_unrelated_prefixed_files_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        for suffix in ["notes", "1-0", "1-http2.tar.gz", "1-s33.tar.gz"] {
+            let path = dir.path().join(format!("{SCRATCH_PREFIX}{suffix}"));
+            File::create(&path)
+                .unwrap()
+                .set_modified(UNIX_EPOCH)
+                .unwrap();
+        }
+        remove_stale_scratch(dir.path());
+        for suffix in ["notes", "1-0"] {
+            assert!(
+                dir.path()
+                    .join(format!("{SCRATCH_PREFIX}{suffix}"))
+                    .exists()
+            );
+        }
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 2);
     }
 
     #[test]

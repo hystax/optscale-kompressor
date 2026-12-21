@@ -44,17 +44,21 @@ fails this suite on exactly that check.
 
 ```
   type                n      aggressive      lossless   recoverable
-  build              44          72.81%        13.64%        72.98%
-  listing            56          87.96%         0.00%        88.40%
-  search             23          79.22%         0.00%        78.47%
+  build              74          69.71%         1.04%        69.66%
+  listing           130          77.42%         0.00%        77.92%
+  search             52          76.23%         5.15%        75.40%
   ...
-  ALL               257          63.50%         6.48%        63.51%
+  ALL               894          44.11%         0.70%        43.96%
 ```
 
 `make bench` measures the same buckets by calling the engine directly. This
 measures them through serialization, the walkers and the wire, so the two
 should agree closely — and a gap between them lives in the plumbing rather than
 in a compressor, which is worth knowing.
+
+Strict lossless folds only adjacent identical log lines. The suite expands counts
+and compares the original bytes, including separated repeats and blank lines.
+Literal count markers and mixed line endings must survive unchanged.
 
 Floors live in [`runner/floors.json`](runner/floors.json), keyed `type@mode`
 (plus `ALL@mode`). They are set below the measured value with room for tuning

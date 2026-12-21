@@ -406,6 +406,39 @@ mod imp {
         out
     }
 
+    /// The first line of a body's docstring, closed again so it stands as a
+    /// one-line docstring: `"""Return the merged ledger."""`.
+    ///
+    /// `None` unless the body opens with a plain triple-quoted string whose
+    /// first line has text and nothing that would end or escape the quotes
+    /// early — a reader is better served by no summary than by a line that
+    /// changes what the string says.
+    fn docstring_line(body: Node<'_>, buffer: &str) -> Option<String> {
+        let first = body.named_child(0)?;
+        if first.kind() != "expression_statement" || first.named_child_count() != 1 {
+            return None;
+        }
+        let string = first.named_child(0)?;
+        if string.kind() != "string" {
+            return None;
+        }
+        let text = node_text(string, buffer)?;
+        let quote = ["\"\"\"", "'''"]
+            .into_iter()
+            .find(|q| text.starts_with(q))?;
+        let rest = &text[quote.len()..];
+        let line = rest.lines().next()?.trim_end();
+        let line = line.strip_suffix(quote).unwrap_or(line).trim();
+        if line.is_empty()
+            || line.contains(quote)
+            || line.ends_with('\\')
+            || line.ends_with(&quote[..1])
+        {
+            return None;
+        }
+        Some(format!("{quote}{line}{quote}"))
+    }
+
     fn crush_python(source: &str, opts: &EngineOptions, refs: &mut RefCollector) -> Option<String> {
         crush_python_at(source, opts, refs, 0)
     }
@@ -453,7 +486,7 @@ mod imp {
         // files that already compress well — the pass runs twice, and the
         // second run only happens when the first found nothing.
         let mut threshold = opts.code_max_body_lines as i64;
-        let mut candidates: Vec<(usize, usize, String, usize)> = Vec::new();
+        let mut candidates: Vec<(usize, usize, String, usize, Option<String>)> = Vec::new();
         for pass in 0..2 {
             if pass == 1 {
                 if !candidates.is_empty() || !opts.enable_code_budget {
@@ -490,21 +523,27 @@ mod imp {
                     .filter(|name| !name.is_empty())
                     .unwrap_or("body")
                     .to_string();
+                let docline = if opts.code_keep_docstring_line {
+                    docstring_line(body, &salvage.parsed)
+                } else {
+                    None
+                };
                 candidates.push((
                     (body_start - 1) as usize,
                     end as usize,
                     name,
                     node.start_position().column,
+                    docline,
                 ));
             }
         }
 
         // Outermost first, so a class that is itself being elided claims its
         // methods rather than marking them twice.
-        candidates.sort_by_key(|(start, end, _, _)| (*start, std::cmp::Reverse(*end)));
+        candidates.sort_by_key(|(start, end, _, _, _)| (*start, std::cmp::Reverse(*end)));
         let mut replacements: Vec<(usize, usize, String, String)> = Vec::new();
         let mut last_end: Option<usize> = None;
-        for (start, end, name, column) in candidates {
+        for (start, end, name, column, docline) in candidates {
             if last_end.is_some_and(|previous| start < previous) {
                 continue;
             }
@@ -529,12 +568,17 @@ mod imp {
             // and `pass`, never retrieved the 77 elided lines or the docstring
             // stating the rules, asserted the semantics and answered wrong.
             // Three characters shorter, too.
-            replacements.push((
-                start,
-                end,
-                format!("{indent}{marker}"),
-                format!("{indent}..."),
-            ));
+            // The docstring's first line, when there is one, goes above the
+            // marker: it is the body's own summary of what the body does, and
+            // the measured failure above is an agent that never fetched the
+            // docstring stating the rules. Headroom keeps it the same way
+            // (`DocstringMode::FirstLine`). The marker still counts, and the
+            // handle still holds, the whole body, docstring included.
+            let marker = match docline {
+                Some(doc) => format!("{indent}{doc}\n{indent}{marker}"),
+                None => format!("{indent}{marker}"),
+            };
+            replacements.push((start, end, marker, format!("{indent}...")));
             last_end = Some(end);
         }
         if replacements.is_empty() {
@@ -768,7 +812,10 @@ mod tests {
     }
 
     fn run(content: &str, language: Language) -> Option<String> {
-        let opts = options();
+        let opts = EngineOptions {
+            code_keep_docstring_line: true,
+            ..options()
+        };
         let mut refs = opts.collector();
         crush_code(
             content,
@@ -813,6 +860,77 @@ mod tests {
             parses(&out, Language::Python),
             "the rewritten file must still parse: {out}"
         );
+    }
+
+    fn documented(doc: &str) -> String {
+        let mut source = format!("def join_revisions(rows):\n    {doc}\n");
+        for i in 0..40 {
+            source.push_str(&format!("    total_{i} = rows[{i}] * {i}\n"));
+        }
+        source.push_str("    return total_0\n");
+        source
+    }
+
+    #[test]
+    fn a_docstring_first_line_stays_above_the_marker() {
+        let source = documented(
+            "\"\"\"Merge revisions: the latest score wins per task.\n\n    Ties go to the earliest submission.\n    \"\"\"",
+        );
+        let out = run(&source, Language::Python).expect("elided");
+        assert!(
+            out.contains(
+                "    \"\"\"Merge revisions: the latest score wins per task.\"\"\"\n    # [... "
+            ),
+            "{out}"
+        );
+        assert!(!out.contains("Ties go to"), "only the first line is shown");
+        assert!(parses(&out, Language::Python), "still Python:\n{out}");
+    }
+
+    #[test]
+    fn a_one_line_docstring_is_shown_as_it_was() {
+        let source = documented("'''Return the merged ledger.'''");
+        let out = run(&source, Language::Python).expect("elided");
+        assert!(
+            out.contains("    '''Return the merged ledger.'''\n"),
+            "{out}"
+        );
+        assert!(parses(&out, Language::Python));
+    }
+
+    #[test]
+    fn a_docstring_that_cannot_be_closed_cleanly_is_not_shown() {
+        for doc in [
+            "\"\"\"Ends with a backslash \\\n    continued\"\"\"",
+            "r\"\"\"Raw strings are left alone.\"\"\"",
+            "\"\"\"\n    Starts on the next line.\n    \"\"\"",
+        ] {
+            let out = run(&documented(doc), Language::Python).expect("elided");
+            assert!(
+                out.contains("def join_revisions(rows):\n    # [... "),
+                "{doc}: {out}"
+            );
+            assert!(parses(&out, Language::Python));
+        }
+    }
+
+    #[test]
+    fn the_docstring_line_can_be_turned_off() {
+        let source = documented("\"\"\"Merge revisions.\"\"\"");
+        let opts = EngineOptions {
+            code_keep_docstring_line: false,
+            ..options()
+        };
+        let mut refs = opts.collector();
+        let out = crush_code(
+            &source,
+            &opts,
+            &Context::default(),
+            &mut refs,
+            Some(Language::Python),
+        )
+        .expect("elided");
+        assert!(!out.contains("Merge revisions"), "{out}");
     }
 
     #[test]

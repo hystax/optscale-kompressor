@@ -686,3 +686,45 @@ async fn a_streamed_end_turn_with_a_background_task_running_is_kept_warm() {
     tokio::time::sleep(INTERVAL * 3).await;
     assert_eq!(pings(&harness).await.len(), 1);
 }
+
+/// Tier 3.2: a ping whose reply cannot be read whole is filed as an error
+/// and ends the keep-warm, instead of passing as a ping that read no cache.
+#[tokio::test]
+async fn a_ping_reply_that_cannot_be_read_is_recorded_as_a_failure() {
+    let harness = keeping_warm(3).await;
+    Mock::given(method("POST"))
+        .and(path("/v1/messages"))
+        .and(body_partial_json(json!({"max_tokens": 1})))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_raw(vec![b' '; 2 * 1024 * 1024], "application/json"),
+        )
+        .with_priority(1)
+        .mount(&harness.server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/v1/messages"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(answer("tool_use")))
+        .with_priority(2)
+        .mount(&harness.server)
+        .await;
+    harness.post("/v1/messages", &conversation(1)).await;
+
+    tokio::time::sleep(INTERVAL * 6).await;
+    assert_eq!(
+        pings(&harness).await.len(),
+        1,
+        "the unreadable ping is the last"
+    );
+    let rows = proxy_rows(&harness.events);
+    let warm: Vec<_> = rows.iter().filter(|row| row.keep_warm).collect();
+    assert_eq!(warm.len(), 1);
+    assert!(
+        warm[0].error.as_deref().is_some_and(
+            |e| e.contains("fixed 1 MiB ping limit") && !e.contains("proxy.max_body_bytes")
+        ),
+        "{:?}",
+        warm[0].error
+    );
+    assert_eq!(warm[0].cache_read_tokens, None, "no usage invented");
+}

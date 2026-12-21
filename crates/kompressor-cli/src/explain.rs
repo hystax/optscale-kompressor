@@ -88,6 +88,11 @@ pub struct DetectionView {
     /// rather than the head-and-tail sampler. Surfaced here because that
     /// diversion is otherwise invisible: the type still reads `listing`.
     pub error_signal: bool,
+    /// Disassembly or assembler source: code with no grammar, which ships
+    /// whole and is kept away from the duplicate fold. Surfaced here because
+    /// it is otherwise invisible — the type reads `source_code` with no
+    /// language, exactly like code in a language the grammars do not cover.
+    pub assembly: bool,
     pub sample_truncated: bool,
 }
 
@@ -106,6 +111,7 @@ impl DetectionView {
             untimestamped: detection.meta.untimestamped,
             uniform_stream: detection.meta.uniform_stream,
             error_signal: detection.meta.error_signal,
+            assembly: detection.meta.assembly,
             sample_truncated: detection.meta.sample_truncated,
         }
     }

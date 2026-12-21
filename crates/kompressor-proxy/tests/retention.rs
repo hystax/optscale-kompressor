@@ -215,3 +215,75 @@ async fn the_deployment_wide_setting_applies_when_no_provider_overrides_it() {
     harness.post("/v1/responses", &small("gpt-5.5")).await;
     assert_eq!(harness.upstream_json().await[0][FIELD], "24h");
 }
+
+/// A chunked 400 of `size` bytes with no declared length, from a raw socket.
+async fn long_bad_request(size: usize) -> (String, tokio::task::JoinHandle<()>) {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let server = tokio::spawn(async move {
+        let (mut socket, _) = listener.accept().await.unwrap();
+        let mut buf = [0; 16384];
+        assert!(socket.read(&mut buf).await.unwrap() > 0);
+        socket
+            .write_all(b"HTTP/1.1 400 Bad Request\r\nContent-Type: text/plain\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n")
+            .await
+            .unwrap();
+        for start in (0..size).step_by(4096) {
+            let n = (size - start).min(4096);
+            let chunk = vec![b'a' + (start / 4096 % 26) as u8; n];
+            // Ignore a reset: the proxy may stop reading and hang up.
+            if socket
+                .write_all(format!("{n:x}\r\n").as_bytes())
+                .await
+                .is_err()
+                || socket.write_all(&chunk).await.is_err()
+                || socket.write_all(b"\r\n").await.is_err()
+            {
+                return;
+            }
+        }
+        let _ = socket.write_all(b"0\r\n\r\n").await;
+    });
+    (format!("http://{addr}"), server)
+}
+
+/// Only a short reply is read to look for a refusal. A longer one reaches the
+/// client whole, with what was read put back in front of the rest.
+#[tokio::test]
+async fn a_long_bad_request_is_relayed_whole_without_being_read_for_a_refusal() {
+    let size = 200 * 1024;
+    let (url, server) = long_bad_request(size).await;
+    let harness = Harness::with(|config| {
+        extended(config);
+        config.proxy.upstreams[0].base_url = url;
+    })
+    .await;
+    let reply = harness.post("/v1/responses", &small("gpt-5.5")).await;
+    server.await.unwrap();
+    assert_eq!(reply.status, 400);
+    assert_eq!(reply.body.len(), size);
+    for (i, chunk) in reply.body.chunks(4096).enumerate() {
+        assert!(
+            chunk.iter().all(|&b| b == b'a' + (i % 26) as u8),
+            "chunk {i}"
+        );
+    }
+}
+
+/// The refusal check does not lift the reply bound: a 400 past
+/// `proxy.max_body_bytes` is a gateway error like any other reply.
+#[tokio::test]
+async fn a_bad_request_past_the_reply_cap_is_still_a_gateway_error() {
+    let (url, server) = long_bad_request(200 * 1024).await;
+    let harness = Harness::with(|config| {
+        extended(config);
+        config.proxy.upstreams[0].base_url = url;
+        config.proxy.max_body_bytes = 100 * 1024;
+    })
+    .await;
+    let reply = harness.post("/v1/responses", &small("gpt-5.5")).await;
+    let _ = server.await;
+    assert_eq!(reply.status, 502);
+    assert!(reply.text().contains("max_body_bytes"), "{}", reply.text());
+}

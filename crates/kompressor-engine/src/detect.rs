@@ -1038,6 +1038,11 @@ fn looks_uniform_stream(lines: &[&str]) -> bool {
         if chars_len(&line[shared..]) < UNIFORM_MIN_SUFFIX {
             continue;
         }
+        // Repeating sentence openings can also meet the prefix threshold.
+        // Apply the same evidence test as aligned multi-column rows.
+        if line.split_whitespace().nth(2).is_some() && !row_is_record(line) {
+            continue;
+        }
         uniform += 1;
     }
     uniform as f32 / (lines.len() - 1) as f32 >= UNIFORM_RATIO
@@ -1101,23 +1106,39 @@ fn offsets_are_addresses(rows: &[&&str]) -> bool {
 /// alignment. A paragraph's words start at arbitrary offsets, whereas columns
 /// repeat the same ones, so requiring shared *offsets* (not merely a matching
 /// field count) keeps uniform prose and indented code out.
+///
+/// Shared offsets alone are not enough, though: text wrapped into fixed-width
+/// blocks has them too, perfectly. A GenBank record's `ORIGIN` section is six
+/// ten-letter words per line behind a position counter, and it was claimed
+/// here and sampled — 89 of its lines dropped from a 98-line file. On a
+/// Harbor run the model fetched that fragment back in every one of the three
+/// trials that read it, once in full, so the elision bought an extra upstream
+/// round and saved nothing. Rows of a listing are records, so most of them
+/// also have to carry a field that only a record has: see [`row_is_record`].
 fn looks_aligned(lines: &[&str]) -> bool {
     let sample = &lines[..lines.len().min(100)];
     let mut offsets: std::collections::HashMap<usize, usize> = Default::default();
     let mut widths: std::collections::HashMap<usize, usize> = Default::default();
     let mut columnar = 0usize;
+    let mut records = 0usize;
     for line in sample {
         let starts: Vec<usize> = FIELD.find_iter(line).map(|m| m.start()).collect();
         if starts.len() < ALIGNED_MIN_FIELDS {
             continue;
         }
         columnar += 1;
+        if row_is_record(line) {
+            records += 1;
+        }
         *widths.entry(starts.len()).or_default() += 1;
         for start in starts {
             *offsets.entry(start).or_default() += 1;
         }
     }
     if columnar == 0 || (columnar as f32 / sample.len() as f32) < LISTING_RATIO {
+        return false;
+    }
+    if (records as f32 / columnar as f32) < LISTING_RATIO {
         return false;
     }
     // one field count must dominate: `ls -l` rows all have the same shape, while
@@ -1128,6 +1149,41 @@ fn looks_aligned(lines: &[&str]) -> bool {
     }
     let threshold = columnar as f32 * LISTING_RATIO;
     offsets.values().filter(|&&c| c as f32 >= threshold).count() >= ALIGNED_MIN_FIELDS
+}
+
+/// Whether a columnar row carries a field that says it is a record rather than
+/// a line of wrapped text: one holding a digit or the punctuation names, paths,
+/// sizes, dates, permissions and addresses are built from (`/ . _ - @ ~ = :`).
+///
+/// `ls -l`, `ps`, `df`, `nm` and every table of quantities pass on almost every
+/// row. Wrapped words do not — sequence data, prose, a word list — with two
+/// allowances so they cannot pass by accident: a leading all-digit field is a
+/// position counter or line gutter and says nothing about what follows it (the
+/// GenBank `ORIGIN` row has one), and sentence punctuation at a word's end is
+/// not a separator inside a name.
+fn row_is_record(line: &str) -> bool {
+    let mut fields = line.split_whitespace().peekable();
+    if fields
+        .peek()
+        .is_some_and(|f| f.bytes().all(|b| b.is_ascii_digit()))
+    {
+        fields.next();
+    }
+    fields.any(|field| {
+        let field = field.trim_end_matches(['.', ',', ';', ':', '!', '?', ')']);
+        // A hyphen inside ordinary words is weak evidence. Keep permissions,
+        // options and names with digits or other separators as record signals.
+        if field.contains('-')
+            && field
+                .split('-')
+                .all(|part| !part.is_empty() && part.chars().all(char::is_alphabetic))
+        {
+            return false;
+        }
+        field
+            .bytes()
+            .any(|b| b.is_ascii_digit() || b"/._-@~=:".contains(&b))
+    })
 }
 
 fn pair_tail_is_data(field: &str) -> bool {
@@ -1250,6 +1306,79 @@ mod tests {
         let detection = detect_result(content, "tool", &opts);
         let strategy = strategy_for(&detection, &opts);
         (detection, strategy)
+    }
+
+    /// A GenBank `ORIGIN` block: six ten-base words per line behind a position
+    /// counter, in perfectly fixed columns.
+    fn genbank_origin(rows: usize, counter: bool) -> String {
+        let mut state: u32 = 0x2545_f491;
+        let mut base = || {
+            state = state.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+            b"acgt"[(state >> 16) as usize % 4] as char
+        };
+        let mut out = String::from("ORIGIN\n");
+        for row in 0..rows {
+            let words: Vec<String> = (0..6).map(|_| (0..10).map(|_| base()).collect()).collect();
+            if counter {
+                out += &format!("{:>9} {}\n", row * 60 + 1, words.join(" "));
+            } else {
+                out += &format!("{}\n", words.join(" "));
+            }
+        }
+        out + "//\n"
+    }
+
+    /// Fixed-width wrapped text has every shared offset a column test looks for,
+    /// and sampling it drops lines that are fragments of one record rather than
+    /// records of their own. On a Harbor run the 89 lines sampled away from a
+    /// GenBank file were fetched back in every trial that read it.
+    #[test]
+    fn wrapped_sequence_is_not_a_listing() {
+        for counter in [true, false] {
+            let found = detect_content(&genbank_origin(45, counter));
+            assert_ne!(
+                found.content_type,
+                ContentType::Listing,
+                "counter={counter}: wrapped bases are one record, not entries"
+            );
+        }
+    }
+
+    /// The guard on [`looks_aligned`] must not cost a real columnar listing its
+    /// claim: each of these carries a digit or a name's punctuation per row.
+    #[test]
+    fn columnar_listings_still_claim_listing() {
+        let ls_l: String = (0..30)
+            .map(|i| {
+                format!(
+                    "-rw-r--r-- 1 root root {:>8} Dec 13 12:{:02} file_{i:03}.log\n",
+                    1000 + i * 37,
+                    i % 60
+                )
+            })
+            .collect();
+        let ps: String = (0..30)
+            .map(|i| {
+                format!(
+                    "root     {:>6}  0.{}  1.{} /usr/bin/worker-{i}\n",
+                    100 + i,
+                    i % 10,
+                    (i * 3) % 10
+                )
+            })
+            .collect();
+        for (name, payload) in [("ls -l", ls_l), ("ps", ps)] {
+            assert!(
+                looks_aligned(&payload.lines().collect::<Vec<_>>()),
+                "{name} rows are records"
+            );
+        }
+        assert!(row_is_record("-rw-r--r-- 1 root root 42 Dec 13 a.txt"));
+        assert!(!row_is_record("     2581 gacacggaaa tgttgaatac tcatactctt"));
+        assert!(
+            !row_is_record("the end of a sentence. And another, here;"),
+            "sentence punctuation is not a separator inside a name"
+        );
     }
 
     /// `class X {` is JavaScript as often as Java in agent traffic, and the
