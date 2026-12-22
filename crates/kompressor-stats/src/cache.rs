@@ -515,24 +515,16 @@ impl StatsReader {
         conversations: usize,
         detail: Option<&str>,
     ) -> Result<CacheReport, StatsError> {
-        let (rows, truncated) = self.cache_rows(tenant, from_ms, to_ms)?;
-        Ok(build(
-            tenant,
-            from_ms,
-            to_ms,
-            &rows,
-            truncated,
-            conversations,
-            detail,
-        ))
+        let rows = self.cache_rows(tenant, from_ms, to_ms)?;
+        Ok(rows.report(tenant, from_ms, to_ms, conversations, detail))
     }
 
-    fn cache_rows(
+    pub(crate) fn cache_rows(
         &self,
         tenant: &str,
         from_ms: i64,
         to_ms: i64,
-    ) -> Result<(Vec<Row>, bool), StatsError> {
+    ) -> Result<CacheRows, StatsError> {
         // Newest first under the limit, so a truncated report keeps what just
         // happened; turned back to time order below.
         let mut stmt = self.conn.prepare_cached(
@@ -572,7 +564,7 @@ impl StatsReader {
         let truncated = rows.len() > MAX_ROWS;
         rows.truncate(MAX_ROWS);
         rows.reverse();
-        Ok((rows, truncated))
+        Ok(CacheRows { rows, truncated })
     }
 }
 
@@ -587,20 +579,41 @@ pub(crate) struct LossRow {
     pub(crate) cost: f64,
 }
 
-impl StatsReader {
-    /// Every loss in the window, by the row it happened on: the same walk the
-    /// cache report makes, kept per request so another report can say what
-    /// else was true of that request.
-    pub(crate) fn cache_losses(
+/// The proxy rows of a window in time order. Reading them is the cost of every
+/// cache report, so one that needs two views of them takes both from here.
+pub(crate) struct CacheRows {
+    rows: Vec<Row>,
+    pub(crate) truncated: bool,
+}
+
+impl CacheRows {
+    /// The cache report over these rows; see [`StatsReader::cache`].
+    pub(crate) fn report(
         &self,
         tenant: &str,
         from_ms: i64,
         to_ms: i64,
-    ) -> Result<(Vec<LossRow>, bool), StatsError> {
-        let (rows, truncated) = self.cache_rows(tenant, from_ms, to_ms)?;
+        conversations: usize,
+        detail: Option<&str>,
+    ) -> CacheReport {
+        build(
+            tenant,
+            from_ms,
+            to_ms,
+            &self.rows,
+            self.truncated,
+            conversations,
+            detail,
+        )
+    }
+
+    /// Every loss in the window, by the row it happened on: the same walk the
+    /// cache report makes, kept per request so another report can say what
+    /// else was true of that request.
+    pub(crate) fn losses(&self) -> Vec<LossRow> {
         let mut walks: HashMap<&str, Walk> = HashMap::new();
         let mut losses = Vec::new();
-        for row in &rows {
+        for row in &self.rows {
             let Some(conversation) = row.conversation.as_deref() else {
                 continue;
             };
@@ -616,7 +629,7 @@ impl StatsReader {
                 });
             }
         }
-        Ok((losses, truncated))
+        losses
     }
 }
 

@@ -523,8 +523,8 @@ fn insert_context(
     context: Option<&crate::context::RunContext>,
 ) -> Result<(), StatsError> {
     let json = context.map(serde_json::to_string).transpose()?;
-    conn.execute("INSERT INTO request_context(tenant,request_id,time_ms,model,mode,context) VALUES (?1,?2,?3,?4,?5,?6)
-    ON CONFLICT(tenant,request_id) DO UPDATE SET model=coalesce(excluded.model,request_context.model),mode=coalesce(excluded.mode,request_context.mode),context=coalesce(request_context.context,excluded.context)",params![tenant,request_id,time,model,mode,json])?;
+    conn.prepare_cached("INSERT INTO request_context(tenant,request_id,time_ms,model,mode,context) VALUES (?1,?2,?3,?4,?5,?6)
+    ON CONFLICT(tenant,request_id) DO UPDATE SET model=coalesce(excluded.model,request_context.model),mode=coalesce(excluded.mode,request_context.mode),context=coalesce(request_context.context,excluded.context)")?.execute(params![tenant,request_id,time,model,mode,json])?;
     Ok(())
 }
 

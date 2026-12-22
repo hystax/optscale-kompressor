@@ -278,3 +278,45 @@ fn bench_browse() {
         measure(&fixture, false, 5, |s| browsed(name, s, &query));
     }
 }
+
+/// What a request pays to check that what it elided can be fetched back: 60
+/// fragments of 8 KiB, one lookup each as before and in one batch as now.
+#[test]
+#[ignore = "benchmark: run with --ignored --nocapture --test-threads=1"]
+fn bench_retained() {
+    header();
+    let fixture = Fixture::build(2_000, 200, |_| false);
+    let store = fixture.open(true);
+    let tenant = Tenant::new("a");
+    let refs: Vec<(RefId, String)> = (0..60)
+        .map(|i| {
+            let fragment = format!("{i} {}", "lorem ipsum ".repeat(680));
+            (ref_for(&fragment), fragment)
+        })
+        .collect();
+    let meta = PutMeta::new(kompressor_engine::types::Kind::Log);
+    store.put_many(&tenant, &refs, &meta).unwrap();
+    let each = || {
+        for (id, fragment) in &refs {
+            let Lookup::Hit(record) = store.verify(&tenant, id).unwrap() else {
+                panic!("{id} is gone");
+            };
+            assert_eq!(record.fragment.len(), fragment.len());
+        }
+    };
+    let batch = || assert_eq!(store.first_unretained(&tenant, &refs).unwrap(), None);
+    for (name, run) in [("one by one", &each as &dyn Fn()), ("batch", &batch)] {
+        let mut times: Vec<u128> = (0..200)
+            .map(|_| {
+                let started = Instant::now();
+                run();
+                started.elapsed().as_micros()
+            })
+            .collect();
+        times.sort_unstable();
+        println!(
+            "BENCH retained 60 x 8 KiB, {name:<12} p50_us={}",
+            times[100]
+        );
+    }
+}

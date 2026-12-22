@@ -1,10 +1,11 @@
 //! Historical analysis. Credits and debits are aggregated before joining so
 //! multiple engine events or retrievals never multiply a request's usage.
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use serde::{Deserialize, Serialize};
 
 use crate::cache::{CacheTokens, ConversationCache, MAX_TURNS, Turn};
+use crate::reader::text;
 use crate::{StatsError, StatsReader};
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -73,6 +74,9 @@ pub struct AnalysisReport {
     pub raw_available_from_ms: Option<i64>,
 }
 
+/// Handles listed per turn of an opened conversation.
+const MAX_TURN_REFS: usize = 100;
+
 // Include all three event streams, including requests with no compression and
 // retrievals without a join key. The latter remain in the unattributed bucket.
 //
@@ -112,25 +116,60 @@ SELECT coalesce(MIN(p_time), MIN(o_time), MIN(r_time)), request_id,
  SUM(rounds), SUM(errors), SUM(latency_samples), SUM(latency), MAX(status), MAX(error)
 FROM u GROUP BY request_id ORDER BY 1 DESC, request_id DESC";
 
-/// The outcome and model/mode/surface breakdowns, from one read of the window.
-///
-/// `AS MATERIALIZED` makes SQLite read `optimization_events` once into a
-/// temporary table that the four groupings then share, where four separate
-/// statements each scanned the window. `kind` keeps the outcome rows apart
-/// and preserves the order the breakdowns were listed in before.
-const BREAKDOWNS: &str = "
-WITH o AS MATERIALIZED (
- SELECT request_id, messages_total, tokens_in, outcome, model, mode, surface
- FROM optimization_events WHERE tenant=?1 AND time_ms>=?2 AND time_ms<?3
-)
-SELECT kind, name, SUM(messages_total), SUM(tokens_in), COUNT(DISTINCT request_id), MIN(request_id)
-FROM (
- SELECT 0 kind, coalesce(outcome,'unrecorded') name, request_id, messages_total, tokens_in FROM o
- UNION ALL SELECT 1, 'model: ' || coalesce(model,'unrecorded'), request_id, messages_total, tokens_in FROM o
- UNION ALL SELECT 2, 'mode: ' || coalesce(mode,'unrecorded'), request_id, messages_total, tokens_in FROM o
- UNION ALL SELECT 3, 'surface: ' || coalesce(surface,'unrecorded'), request_id, messages_total, tokens_in FROM o
-)
-GROUP BY kind, name ORDER BY kind, 4 DESC, name";
+/// One line of an opportunity table while its rows are still passing.
+#[derive(Default)]
+struct Tally {
+    messages: i64,
+    tokens: i64,
+    /// Distinct requests, by their index in this read.
+    requests: HashSet<usize>,
+    example_request: Option<String>,
+}
+
+impl Tally {
+    fn add(&mut self, messages: i64, tokens: i64, index: usize, request: &str) {
+        self.messages += messages;
+        self.tokens += tokens;
+        if self.requests.insert(index)
+            && self
+                .example_request
+                .as_deref()
+                .is_none_or(|least| request < least)
+        {
+            self.example_request = Some(request.to_owned());
+        }
+    }
+}
+
+/// The tallies as listed: most tokens first, then by name.
+fn ranked(tallies: BTreeMap<String, Tally>) -> Vec<Opportunity> {
+    let mut out: Vec<Opportunity> = tallies
+        .into_iter()
+        .map(|(name, tally)| Opportunity {
+            name,
+            messages: tally.messages,
+            tokens: tally.tokens,
+            requests: tally.requests.len() as u64,
+            example_request: tally.example_request,
+        })
+        .collect();
+    out.sort_by_key(|item| std::cmp::Reverse(item.tokens));
+    out
+}
+
+fn tally<'a>(tallies: &'a mut BTreeMap<String, Tally>, name: &str) -> &'a mut Tally {
+    if !tallies.contains_key(name) {
+        tallies.insert(name.to_owned(), Tally::default());
+    }
+    tallies.get_mut(name).expect("inserted above")
+}
+
+/// What `analysis` says about the window's compressions.
+struct Opportunities {
+    outcomes: Vec<Opportunity>,
+    breakdowns: Vec<Opportunity>,
+    skips: Vec<Opportunity>,
+}
 
 impl StatsReader {
     pub fn analysis(
@@ -224,14 +263,31 @@ impl StatsReader {
         }
         drop(rows);
         drop(stmt);
-        // Fetch only references for displayed turns. Never load fragment content.
-        let mut refs = self.conn.prepare("SELECT DISTINCT ref FROM retrieval_events WHERE tenant=?1 AND request_id=?2 AND time_ms>=?3 AND time_ms<?4 ORDER BY ref LIMIT 101")?;
-        for turn in &mut turns {
-            turn.references = refs
-                .query_map((tenant, &turn.request_id, from, to), |r| r.get(0))?
-                .collect::<Result<Vec<String>, _>>()?;
-            turn.references_truncated = turn.references.len() > 100;
-            turn.references.truncate(100);
+        // Fetch only references for displayed turns, all of them in one query.
+        // Never load fragment content.
+        if !turns.is_empty() {
+            let ids: Vec<&str> = turns.iter().map(|t| t.request_id.as_str()).collect();
+            let ids = serde_json::to_string(&ids)?;
+            let mut asked: HashMap<String, Vec<String>> = HashMap::new();
+            let mut stmt = self.conn.prepare_cached(
+                "SELECT DISTINCT request_id, ref FROM retrieval_events
+                 WHERE tenant=?1 AND time_ms>=?2 AND time_ms<?3
+                   AND request_id IN (SELECT value FROM json_each(?4))
+                 ORDER BY request_id, ref",
+            )?;
+            let mut rows = stmt.query((tenant, from, to, &ids))?;
+            while let Some(row) = rows.next()? {
+                let refs = asked.entry(row.get(0)?).or_default();
+                // One past the limit says there were more.
+                if refs.len() <= MAX_TURN_REFS {
+                    refs.push(row.get(1)?);
+                }
+            }
+            for turn in &mut turns {
+                turn.references = asked.remove(&turn.request_id).unwrap_or_default();
+                turn.references_truncated = turn.references.len() > MAX_TURN_REFS;
+                turn.references.truncate(MAX_TURN_REFS);
+            }
         }
         turns.reverse();
         let unattributed = groups.remove(&None).unwrap_or_default();
@@ -242,8 +298,11 @@ impl StatsReader {
         }
         let mut conversations: Vec<_> = groups.into_values().collect();
         conversations.sort_by_key(|c| c.saved_net);
-        let (outcomes, breakdowns) = self.analysis_breakdowns(tenant, from, to)?;
-        let skips = self.analysis_skips(tenant, from, to)?;
+        let Opportunities {
+            outcomes,
+            breakdowns,
+            skips,
+        } = self.opportunities(tenant, from, to)?;
         let raw_available_from_ms = self.conn.query_row("SELECT MIN(t) FROM (SELECT MIN(time_ms) t FROM optimization_events WHERE tenant=?1 UNION ALL SELECT MIN(time_ms) FROM retrieval_events WHERE tenant=?1 UNION ALL SELECT MIN(time_ms) FROM proxy_requests WHERE tenant=?1)", [tenant], |r| r.get(0))?;
         let report = AnalysisReport {
             tenant: tenant.into(),
@@ -266,61 +325,70 @@ impl StatsReader {
         Ok(report)
     }
 
-    fn analysis_breakdowns(
-        &self,
-        tenant: &str,
-        from: i64,
-        to: i64,
-    ) -> Result<(Vec<Opportunity>, Vec<Opportunity>), StatsError> {
-        let mut outcomes = Vec::new();
-        let mut breakdowns = Vec::new();
-        let mut stmt = self.conn.prepare_cached(BREAKDOWNS)?;
+    /// The outcomes, the model/mode/surface breakdowns and the skip reasons,
+    /// from one read of the window's compressions.
+    ///
+    /// In SQL this was a materialised copy of the window grouped four times
+    /// over and a second read unfolding the skip maps, with a sorted set of
+    /// request ids behind every `COUNT(DISTINCT)`.
+    fn opportunities(&self, tenant: &str, from: i64, to: i64) -> Result<Opportunities, StatsError> {
+        let mut requests: HashMap<String, usize> = HashMap::new();
+        let mut outcomes = BTreeMap::new();
+        // Listed one after another, not ranked together.
+        let mut dimensions: [(&str, BTreeMap<String, Tally>); 3] = [
+            ("model", BTreeMap::new()),
+            ("mode", BTreeMap::new()),
+            ("surface", BTreeMap::new()),
+        ];
+        let mut skips = BTreeMap::new();
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT request_id, messages_total, tokens_in, outcome, model, mode, surface,
+                    skipped_by_reason, skipped_tokens_by_reason
+             FROM optimization_events WHERE tenant=?1 AND time_ms>=?2 AND time_ms<?3",
+        )?;
         let mut rows = stmt.query((tenant, from, to))?;
-        while let Some(r) = rows.next()? {
-            let item = Opportunity {
-                name: r.get(1)?,
-                messages: r.get(2)?,
-                tokens: r.get(3)?,
-                requests: r.get::<_, i64>(4)? as u64,
-                example_request: r.get(5)?,
+        while let Some(row) = rows.next()? {
+            let request = text(row, 0)?.unwrap_or_default();
+            let index = match requests.get(request) {
+                Some(index) => *index,
+                None => {
+                    let index = requests.len();
+                    requests.insert(request.to_owned(), index);
+                    index
+                }
             };
-            if r.get::<_, i64>(0)? == 0 {
-                outcomes.push(item);
-            } else {
-                breakdowns.push(item);
+            let (messages, tokens): (i64, i64) = (row.get(1)?, row.get(2)?);
+            let name = text(row, 3)?.unwrap_or("unrecorded");
+            tally(&mut outcomes, name).add(messages, tokens, index, request);
+            for (at, (_, names)) in dimensions.iter_mut().enumerate() {
+                let name = text(row, 4 + at)?.unwrap_or("unrecorded");
+                tally(names, name).add(messages, tokens, index, request);
+            }
+            let Some(reasons) = text(row, 7)? else {
+                continue;
+            };
+            let reasons: BTreeMap<String, i64> = serde_json::from_str(reasons)?;
+            let weights: BTreeMap<String, i64> = text(row, 8)?
+                .map(serde_json::from_str)
+                .transpose()?
+                .unwrap_or_default();
+            for (reason, messages) in &reasons {
+                let tokens = weights.get(reason).copied().unwrap_or(0);
+                tally(&mut skips, reason).add(*messages, tokens, index, request);
             }
         }
-        Ok((outcomes, breakdowns))
-    }
-
-    fn analysis_skips(
-        &self,
-        tenant: &str,
-        from: i64,
-        to: i64,
-    ) -> Result<Vec<Opportunity>, StatsError> {
-        // `json_extract` on the key the outer `json_each` is already at, as
-        // `v_skip_reasons` does, instead of a correlated `json_each` that
-        // re-parsed the token map once per (row, reason).
-        Ok(self
-            .conn
-            .prepare_cached(
-                "SELECT j.key, SUM(j.value),
-                        SUM(coalesce(json_extract(o.skipped_tokens_by_reason, '$.\"' || j.key || '\"'), 0)),
-                        COUNT(DISTINCT o.request_id), MIN(o.request_id)
-                 FROM optimization_events o, json_each(o.skipped_by_reason) j
-                 WHERE o.tenant=?1 AND o.time_ms>=?2 AND o.time_ms<?3
-                 GROUP BY j.key ORDER BY 3 DESC, 1",
-            )?
-            .query_map((tenant, from, to), |r| {
-                Ok(Opportunity {
-                    name: r.get(0)?,
-                    messages: r.get(1)?,
-                    tokens: r.get(2)?,
-                    requests: r.get::<_, i64>(3)? as u64,
-                    example_request: r.get(4)?,
+        Ok(Opportunities {
+            outcomes: ranked(outcomes),
+            breakdowns: dimensions
+                .into_iter()
+                .flat_map(|(dimension, names)| {
+                    ranked(names).into_iter().map(move |item| Opportunity {
+                        name: format!("{dimension}: {}", item.name),
+                        ..item
+                    })
                 })
-            })?
-            .collect::<Result<Vec<_>, _>>()?)
+                .collect(),
+            skips: ranked(skips),
+        })
     }
 }

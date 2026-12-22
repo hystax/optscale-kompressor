@@ -2249,3 +2249,5 @@ mod analysis_tests;
 mod prefix_tests;
 #[cfg(test)]
 mod query_bench;
+#[cfg(test)]
+mod report_bench;
