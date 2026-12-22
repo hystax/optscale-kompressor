@@ -8,10 +8,12 @@
 use std::future::Future;
 use std::io;
 use std::net::SocketAddr;
+use std::pin::Pin;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use futures_util::stream::{FuturesUnordered, StreamExt};
-use tokio::io::{AsyncRead, AsyncWrite};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::net::TcpStream;
 
 use super::connect::Target;
@@ -59,7 +61,44 @@ pub async fn dial(target: &Target) -> io::Result<TcpStream> {
     }
 }
 
-/// Copy in both directions until either side closes.
+/// How long the direction still open may carry nothing once the other has
+/// ended.
+///
+/// Counted from the last byte, not from the close, so a client that ends its
+/// request and then reads a long answer keeps it. An origin that never answers
+/// the close, because the route to it went with a VPN, does not keep both
+/// sockets for ever.
+const HALF_CLOSED_IDLE: Duration = Duration::from_secs(60);
+
+/// When a silent connection is probed, how often, and how many probes may go
+/// unanswered. A quiet tunnel whose peer is alive answers and is kept, which
+/// is why this is not an idle timeout.
+const KEEPALIVE_IDLE: Duration = Duration::from_secs(60);
+const KEEPALIVE_INTERVAL: Duration = Duration::from_secs(15);
+#[cfg(any(unix, windows))]
+const KEEPALIVE_PROBES: u32 = 4;
+
+/// Have the operating system notice a peer that vanished without closing.
+///
+/// Best effort: a platform that refuses the option leaves the tunnel as it
+/// would have been without it.
+pub fn keep_alive(stream: &TcpStream) {
+    let probes = socket2::TcpKeepalive::new()
+        .with_time(KEEPALIVE_IDLE)
+        .with_interval(KEEPALIVE_INTERVAL);
+    #[cfg(any(unix, windows))]
+    let probes = probes.with_retries(KEEPALIVE_PROBES);
+    if let Err(error) = socket2::SockRef::from(stream).set_tcp_keepalive(&probes) {
+        tracing::debug!(%error, "could not enable keepalive on a tunnelled connection");
+    }
+}
+
+/// Copy in both directions until both have ended, or one has and the other
+/// has been silent for [`HALF_CLOSED_IDLE`].
+///
+/// `tokio::io::copy_bidirectional` waits for both without a bound, which left
+/// two descriptors behind for every client that closed on an origin that did
+/// not.
 ///
 /// Errors are returned rather than logged here so the caller can report them
 /// with the connection's context attached.
@@ -67,7 +106,58 @@ pub async fn relay<S>(client: &mut S, upstream: &mut TcpStream) -> io::Result<(u
 where
     S: AsyncRead + AsyncWrite + Unpin + ?Sized,
 {
-    tokio::io::copy_bidirectional(client, upstream).await
+    let (from_client, to_client) = tokio::io::split(client);
+    let (from_upstream, to_upstream) = upstream.split();
+    let (sent, received) = (AtomicU64::new(0), AtomicU64::new(0));
+    {
+        let up = pump(from_client, to_upstream, &sent);
+        let down = pump(from_upstream, to_client, &received);
+        tokio::pin!(up, down);
+        tokio::select! {
+            ended = &mut up => {
+                ended?;
+                drain(down, &received).await?;
+            }
+            ended = &mut down => {
+                ended?;
+                drain(up, &sent).await?;
+            }
+        }
+    }
+    Ok((sent.into_inner(), received.into_inner()))
+}
+
+/// Copy one direction to its end and pass the end on, counting as it goes.
+async fn pump<R, W>(mut from: R, mut to: W, moved: &AtomicU64) -> io::Result<()>
+where
+    R: AsyncRead + Unpin,
+    W: AsyncWrite + Unpin,
+{
+    let mut buffer = vec![0u8; 8 * 1024];
+    loop {
+        let read = from.read(&mut buffer).await?;
+        if read == 0 {
+            return to.shutdown().await;
+        }
+        to.write_all(&buffer[..read]).await?;
+        to.flush().await?;
+        moved.fetch_add(read as u64, Ordering::Relaxed);
+    }
+}
+
+/// Let the remaining direction finish, for as long as it is moving bytes.
+async fn drain<F>(mut rest: Pin<&mut F>, moved: &AtomicU64) -> io::Result<()>
+where
+    F: Future<Output = io::Result<()>>,
+{
+    loop {
+        let before = moved.load(Ordering::Relaxed);
+        match tokio::time::timeout(HALF_CLOSED_IDLE, rest.as_mut()).await {
+            Ok(ended) => return ended,
+            Err(_) if moved.load(Ordering::Relaxed) == before => return Ok(()),
+            Err(_) => {}
+        }
+    }
 }
 
 /// Start an attempt per address, `delay` apart, and keep the first to connect.
@@ -178,6 +268,72 @@ mod tests {
         let (from_client, to_client) = relayed.await.unwrap().unwrap();
         assert_eq!(from_client, 5);
         assert_eq!(to_client, 10);
+    }
+
+    /// A client end, the relay between, and the origin's end of the tunnel.
+    async fn tunnelled() -> (
+        tokio::io::DuplexStream,
+        TcpStream,
+        tokio::task::JoinHandle<io::Result<(u64, u64)>>,
+    ) {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let mut upstream = TcpStream::connect(listener.local_addr().unwrap())
+            .await
+            .unwrap();
+        let (origin, _) = listener.accept().await.unwrap();
+        let (client, mut proxy_side) = tokio::io::duplex(1024);
+        let relayed = tokio::spawn(async move { relay(&mut proxy_side, &mut upstream).await });
+        (client, origin, relayed)
+    }
+
+    #[tokio::test]
+    async fn an_origin_that_never_closes_does_not_outlive_its_client() {
+        let (mut client, mut origin, relayed) = tunnelled().await;
+        client.write_all(b"bye").await.unwrap();
+        drop(client);
+        let mut got = Vec::new();
+        // Reads to the end: the client's close was passed on.
+        origin.read_to_end(&mut got).await.unwrap();
+        assert_eq!(got, b"bye");
+
+        // The origin still holds its socket and says nothing.
+        tokio::time::pause();
+        let started = tokio::time::Instant::now();
+        let relayed = relayed.await.unwrap().unwrap();
+        assert_eq!(relayed, (3, 0));
+        assert!(started.elapsed() <= HALF_CLOSED_IDLE + Duration::from_secs(1));
+    }
+
+    #[tokio::test]
+    async fn a_half_closed_tunnel_lasts_while_the_answer_is_coming() {
+        let (mut client, mut origin, relayed) = tunnelled().await;
+        client.shutdown().await.unwrap();
+        assert_eq!(origin.read(&mut [0u8; 1]).await.unwrap(), 0);
+
+        tokio::time::pause();
+        let mut byte = [0u8; 1];
+        for _ in 0..5 {
+            tokio::time::advance(HALF_CLOSED_IDLE * 2 / 3).await;
+            origin.write_all(b"x").await.unwrap();
+            // The clock stands still while bytes cross a real socket.
+            tokio::time::resume();
+            client.read_exact(&mut byte).await.unwrap();
+            tokio::time::pause();
+        }
+        assert!(!relayed.is_finished(), "well past the bound, still moving");
+        drop(origin);
+        assert_eq!(relayed.await.unwrap().unwrap(), (0, 5));
+    }
+
+    #[tokio::test]
+    async fn a_tunnelled_socket_is_probed() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let stream = TcpStream::connect(listener.local_addr().unwrap())
+            .await
+            .unwrap();
+        assert!(!socket2::SockRef::from(&stream).keepalive().unwrap());
+        keep_alive(&stream);
+        assert!(socket2::SockRef::from(&stream).keepalive().unwrap());
     }
 
     #[tokio::test]

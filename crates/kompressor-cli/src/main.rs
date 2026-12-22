@@ -17,6 +17,7 @@ mod compress;
 mod db;
 mod error;
 mod explain;
+mod fdlimit;
 mod highlight;
 mod input;
 mod report;

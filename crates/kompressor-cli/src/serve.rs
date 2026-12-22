@@ -687,6 +687,7 @@ pub async fn run(
     supervision: Supervision,
 ) -> CliResult {
     init_logging(&config.log);
+    crate::fdlimit::raise();
     let listen = listen.unwrap_or_else(|| config.server.listen.clone());
     let grace = config.server.shutdown_grace;
     let client = upstream_client(&config)?;

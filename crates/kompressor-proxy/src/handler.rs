@@ -330,6 +330,7 @@ async fn run(state: ProxyState, request: axum::extract::Request, request_id: Str
                 prepared.pending_recompaction = None;
                 prepared.reservation = None;
                 prepared.recompacted = None;
+                prepared.replayed = Default::default();
                 if let Some(seen) = prepared.observation.as_mut() {
                     seen.recompacted = None;
                     seen.ledger_reads = 0;
@@ -344,6 +345,8 @@ async fn run(state: ProxyState, request: axum::extract::Request, request_id: Str
             }
         }
     };
+    // Charged once it is known that the spliced body is the one going out.
+    record_replay(&state, &identity, &request_id, prepared.replayed);
     // The commit point of a recompaction: this body is what the provider will
     // cache, so from here the conversation has no freeze and its ledger holds
     // what this turn decided.
@@ -696,6 +699,9 @@ struct Prepared {
     /// Where this request's retrieve exchange is filed, under
     /// `proxy.retrieve_replay`.
     replay_anchor: Option<crate::replay::Anchor>,
+    /// What replayed retrieve exchanges added to this body, for the savings to
+    /// be charged with.
+    replayed: crate::replay::Size,
 }
 
 impl Prepared {
@@ -716,6 +722,7 @@ impl Prepared {
             tools_compactable_bytes: 0,
             reasoning_elided_bytes: 0,
             replay_anchor: None,
+            replayed: Default::default(),
             body,
             json: None,
             saved_tokens: 0,
@@ -832,6 +839,7 @@ fn passthrough_with_stable_tools(
         tools_compactable_bytes: 0,
         reasoning_elided_bytes: 0,
         replay_anchor: None,
+        replayed: Default::default(),
     }
 }
 
@@ -856,6 +864,27 @@ fn record_discard(state: &ProxyState, identity: &Identity, request_id: &str) {
     state.core.stats().send(Event::Discarded {
         tenant: identity.tenant.as_str().to_string(),
         request_id: request_id.to_string(),
+    });
+}
+
+/// Charge this request's saving with the exchanges spliced into it. The engine
+/// credits the elision on every turn and never sees the splice, and a replay
+/// files no retrieval, so without this the net would count the fragment as
+/// saved on every turn that in fact carried it.
+fn record_replay(
+    state: &ProxyState,
+    identity: &Identity,
+    request_id: &str,
+    size: crate::replay::Size,
+) {
+    if size.tokens == 0 {
+        return;
+    }
+    state.core.stats().send(Event::Replayed {
+        tenant: identity.tenant.as_str().to_string(),
+        request_id: request_id.to_string(),
+        tokens: size.tokens,
+        chars: size.chars,
     });
 }
 
@@ -1584,6 +1613,7 @@ fn splice_replay(identified: &Identified, prepared: &mut Prepared) {
         return;
     };
     prepared.body = Bytes::from(out);
+    prepared.replayed = identified.replay.size();
     if let Some(value) = parsed {
         prepared.json = Some(value);
     }
@@ -1591,6 +1621,7 @@ fn splice_replay(identified: &Identified, prepared: &mut Prepared) {
         conversation = format!("{:016x}", identified.fingerprint),
         exchanges = identified.replay.len(),
         messages = inserted,
+        tokens = prepared.replayed.tokens,
         "replayed answered retrieve exchanges into the conversation"
     );
 }
@@ -2019,6 +2050,7 @@ async fn prepare_inner(
                 tools_compactable_bytes: 0,
                 reasoning_elided_bytes: 0,
                 replay_anchor: None,
+                replayed: Default::default(),
             }
         }
         Err(error) => {

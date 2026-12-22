@@ -977,6 +977,37 @@ mod tests {
     }
 
     #[test]
+    fn a_replayed_fragment_is_charged_to_the_saving_and_is_not_a_retrieval() {
+        let mut harness = Harness::new();
+        let replayed = |tenant: &str, tokens| Event::Replayed {
+            tenant: tenant.into(),
+            request_id: "turn".into(),
+            tokens,
+            chars: u64::from(tokens) * 4,
+        };
+        harness.write(vec![
+            optimization(T0, "acme", "turn", 1_000, 400),
+            optimization(T0, "globex", "turn", 1_000, 400),
+            replayed("acme", 250),
+            // A reused request id amends the newest row only.
+            optimization(T0 + 1, "acme", "turn", 1_000, 400),
+            replayed("acme", 700),
+            replayed("nobody", 9_999),
+        ]);
+        let reader = harness.reader();
+        let summary = reader.summary("acme", 0, i64::MAX).unwrap();
+        assert_eq!(summary.saved_net, 600 - 250 + 600 - 700);
+        assert_eq!(summary.retrieved_tokens, 0, "nothing was fetched");
+        assert_eq!(summary.requests, 2);
+        assert_eq!(
+            reader.summary("globex", 0, i64::MAX).unwrap().saved_net,
+            600
+        );
+        drop(reader);
+        harness.shutdown();
+    }
+
+    #[test]
     fn every_query_isolates_tenants() {
         let harness = Harness::new();
         harness.write(vec![

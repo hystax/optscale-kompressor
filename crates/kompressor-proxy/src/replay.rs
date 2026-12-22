@@ -46,6 +46,10 @@
 //!   reshaped some other way is left alone.
 //! - **Splice where the retrieve tool is not declared.** The provider rejects a
 //!   `tool_use` block for a tool the request does not define.
+//! - **Drop an exchange to make room for another.** Every exchange held is in
+//!   the prefix the provider has cached, so taking an early one out rewrites
+//!   everything after it. A conversation at its allowance stops recording: what
+//!   it holds stays where it is, and a new fragment is simply fetched again.
 //! - **Survive a restart.** The ledger lives in this process. After a restart
 //!   the next fetch of a handle is a first fetch again.
 //!
@@ -60,8 +64,8 @@ use serde_json::Value;
 
 use kompressor_wire::ApiFamily;
 
-/// Exchanges remembered for one conversation. A conversation that retrieves
-/// more often than this keeps its most recent ones.
+/// Exchanges remembered for one conversation. Past this it records no more:
+/// see "What it never does" in the module doc.
 pub(crate) const EXCHANGES_PER_CONVERSATION: usize = 64;
 /// Bytes of exchanges remembered for one conversation.
 pub(crate) const BYTES_PER_CONVERSATION: usize = 2 * 1024 * 1024;
@@ -79,6 +83,57 @@ struct Exchange {
     /// The messages the loop appended, every round of it, in order.
     messages: Arc<Vec<Value>>,
     bytes: usize,
+    size: Size,
+}
+
+/// What spliced messages add to a prompt, estimated the way the engine
+/// estimates the rest of it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Size {
+    pub(crate) tokens: u32,
+    pub(crate) chars: u64,
+}
+
+impl Size {
+    fn add(&mut self, text: &str) {
+        if text.is_empty() {
+            return;
+        }
+        self.tokens = self
+            .tokens
+            .saturating_add(kompressor_engine::estimate_tokens(text, ""));
+        self.chars += text.chars().count() as u64;
+    }
+
+    /// The text the model reads in `messages`: what was said, what the tool was
+    /// asked and what it answered. Not the JSON around it, nor signatures.
+    fn of(messages: &[Value]) -> Size {
+        let mut size = Size::default();
+        for message in messages {
+            size.add_content(message.get("content"));
+        }
+        size
+    }
+
+    fn add_content(&mut self, content: Option<&Value>) {
+        match content {
+            Some(Value::String(text)) => self.add(text),
+            Some(Value::Array(blocks)) => {
+                for block in blocks {
+                    for field in ["text", "thinking"] {
+                        if let Some(text) = block.get(field).and_then(Value::as_str) {
+                            self.add(text);
+                        }
+                    }
+                    if let Some(input) = block.get("input") {
+                        self.add(&input.to_string());
+                    }
+                    self.add_content(block.get("content"));
+                }
+            }
+            _ => {}
+        }
+    }
 }
 
 #[derive(Debug)]
@@ -93,6 +148,7 @@ struct Conversation {
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Plan {
     entries: Vec<(usize, Arc<Vec<Value>>)>,
+    size: Size,
 }
 
 impl Plan {
@@ -103,6 +159,11 @@ impl Plan {
     /// How many exchanges the plan holds.
     pub(crate) fn len(&self) -> usize {
         self.entries.len()
+    }
+
+    /// What splicing the plan adds to the prompt.
+    pub(crate) fn size(&self) -> Size {
+        self.size
     }
 }
 
@@ -130,6 +191,7 @@ impl ReplayLedger {
         let Some(held) = map.get_mut(&conversation) else {
             return Plan::default();
         };
+        let mut size = Size::default();
         let entries: Vec<(usize, Arc<Vec<Value>>)> = held
             .exchanges
             .iter()
@@ -142,16 +204,25 @@ impl ReplayLedger {
                         .get(exchange.at - 1)
                         .is_some_and(|anchor| crate::drift::message_hash(anchor) == exchange.anchor)
             })
-            .map(|exchange| (exchange.at, exchange.messages.clone()))
+            .map(|exchange| {
+                size.tokens = size.tokens.saturating_add(exchange.size.tokens);
+                size.chars += exchange.size.chars;
+                (exchange.at, exchange.messages.clone())
+            })
             .collect();
         if !entries.is_empty() {
             held.used = Instant::now();
         }
-        Plan { entries }
+        Plan { entries, size }
     }
 
     /// Remember what a request's loop appended. `messages` are the appended
     /// messages, exactly as the last round sent them.
+    ///
+    /// A conversation at its allowance keeps what it has and forgets this one:
+    /// evicting an earlier exchange would change the prefix the provider has
+    /// cached and re-write the whole history after it, on this turn and on
+    /// every later one that retrieved.
     pub(crate) fn record(&self, anchor: Anchor, messages: Vec<Value>) {
         if messages.is_empty() || anchor.at == 0 {
             return;
@@ -160,8 +231,7 @@ impl ReplayLedger {
             .iter()
             .map(|message| serde_json::to_vec(message).map_or(0, |raw| raw.len()))
             .sum::<usize>();
-        // An exchange bigger than a conversation's whole allowance would evict
-        // everything else and still not fit.
+        // Never fits, so it should not cost another conversation its place.
         if bytes > BYTES_PER_CONVERSATION {
             return;
         }
@@ -186,10 +256,22 @@ impl ReplayLedger {
             });
         held.used = Instant::now();
         // The same turn answered twice — a client retry — keeps the later one:
-        // it is the one whose answer the client now holds.
+        // it is the one whose answer the client now holds. Nothing cached
+        // follows the earlier one, so removing it is free.
         if let Some(index) = held.exchanges.iter().position(|e| e.at == anchor.at) {
             let old = held.exchanges.remove(index);
             held.bytes -= old.bytes;
+        }
+        if held.exchanges.len() >= EXCHANGES_PER_CONVERSATION
+            || held.bytes + bytes > BYTES_PER_CONVERSATION
+        {
+            tracing::debug!(
+                conversation = format!("{:016x}", anchor.conversation),
+                exchanges = held.exchanges.len(),
+                bytes = held.bytes,
+                "the conversation's replay allowance is spent; not remembering this exchange"
+            );
+            return;
         }
         let index = held.exchanges.partition_point(|e| e.at < anchor.at);
         held.exchanges.insert(
@@ -197,19 +279,12 @@ impl ReplayLedger {
             Exchange {
                 at: anchor.at,
                 anchor: anchor.hash,
+                size: Size::of(&messages),
                 messages: Arc::new(messages),
                 bytes,
             },
         );
         held.bytes += bytes;
-        // The oldest go first: a conversation's recent fragments are the ones
-        // its next turns are likeliest to need.
-        while held.exchanges.len() > EXCHANGES_PER_CONVERSATION
-            || held.bytes > BYTES_PER_CONVERSATION
-        {
-            let old = held.exchanges.remove(0);
-            held.bytes -= old.bytes;
-        }
     }
 
     /// Conversations with at least one exchange remembered.
@@ -501,7 +576,7 @@ mod tests {
     }
 
     #[test]
-    fn a_conversation_keeps_its_most_recent_exchanges_within_bounds() {
+    fn a_conversation_at_its_allowance_keeps_its_prefix_and_records_no_more() {
         let ledger = ReplayLedger::default();
         let mut history = vec![user("0")];
         for turn in 0..EXCHANGES_PER_CONVERSATION + 5 {
@@ -512,8 +587,64 @@ mod tests {
         let plan = ledger.plan(7, &history);
         assert_eq!(plan.len(), EXCHANGES_PER_CONVERSATION);
         assert_eq!(
-            plan.entries[0].1[0]["content"][0]["id"], "toolu_5",
-            "the oldest went"
+            plan.entries[0].1[0]["content"][0]["id"], "toolu_0",
+            "the first is still where the provider cached it"
+        );
+        assert_eq!(
+            plan.entries.last().unwrap().1[0]["content"][0]["id"],
+            format!("toolu_{}", EXCHANGES_PER_CONVERSATION - 1),
+            "what came past the allowance was not recorded"
+        );
+    }
+
+    #[test]
+    fn an_exchange_past_the_byte_allowance_displaces_nothing() {
+        let ledger = ReplayLedger::default();
+        let big = |id: &str| {
+            let mut messages = exchange(id);
+            messages[1]["content"][0]["content"] =
+                json!("x".repeat(BYTES_PER_CONVERSATION * 2 / 3));
+            messages
+        };
+        let mut history = vec![user("0")];
+        ledger.record(anchor_for(7, &history).unwrap(), big("toolu_0"));
+        history.extend([assistant("x"), user("1")]);
+        ledger.record(anchor_for(7, &history).unwrap(), big("toolu_1"));
+        history.extend([assistant("x"), user("2")]);
+        // One that still fits goes after what is there, so the prefix holds.
+        record(&ledger, 7, &history, "toolu_2");
+        history.extend([assistant("x"), user("3")]);
+        let ids: Vec<_> = ledger
+            .plan(7, &history)
+            .entries
+            .iter()
+            .map(|(_, messages)| messages[0]["content"][0]["id"].clone())
+            .collect();
+        assert_eq!(ids, ["toolu_0", "toolu_2"]);
+    }
+
+    #[test]
+    fn a_plan_is_sized_by_the_text_it_adds_and_not_by_signatures() {
+        let ledger = ReplayLedger::default();
+        let mut messages = exchange("toolu_1");
+        messages[0]["content"].as_array_mut().unwrap().insert(
+            0,
+            json!({"type": "thinking", "thinking": "hm", "signature": "s".repeat(4_000)}),
+        );
+        messages[1]["content"][0]["content"] = json!([{"type": "text", "text": "the fragment"}]);
+        ledger.record(anchor_for(7, &[user("a")]).unwrap(), messages);
+        let size = ledger.plan(7, &[user("a"), assistant("b")]).size();
+        let input = r#"{"ref":"k_abcdefabcdef"}"#;
+        assert_eq!(
+            size.chars as usize,
+            "hm".len() + input.len() + "the fragment".len()
+        );
+        assert_eq!(
+            size.tokens,
+            ["hm", input, "the fragment"]
+                .iter()
+                .map(|text| kompressor_engine::estimate_tokens(text, ""))
+                .sum::<u32>()
         );
     }
 

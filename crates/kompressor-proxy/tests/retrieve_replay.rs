@@ -113,6 +113,56 @@ async fn a_fetched_fragment_is_not_fetched_again_on_the_next_turn() {
 }
 
 #[tokio::test]
+async fn a_replayed_fragment_is_charged_to_the_turn_that_carries_it() {
+    use kompressor_stats::events::Event;
+
+    let harness = Harness::with(replaying(true)).await;
+    mount_model(&harness).await;
+
+    harness.post("/v1/messages", &history(0)).await;
+    let mut fetched = 0;
+    for event in harness.events.drain() {
+        match event {
+            Event::Retrieval(e) => fetched += e.returned_tokens,
+            Event::Replayed { .. } => panic!("nothing to replay on the turn that fetched"),
+            _ => {}
+        }
+    }
+    assert!(fetched > 0);
+
+    // Every later turn carries it, so every later turn is charged.
+    for turns in 1..=2 {
+        harness.post("/v1/messages", &history(turns)).await;
+        let events = harness.events.drain();
+        let compressed = events
+            .iter()
+            .position(|event| matches!(event, Event::Optimization(_)))
+            .expect("the turn was compressed");
+        let Event::Optimization(row) = &events[compressed] else {
+            unreachable!()
+        };
+        let charged: Vec<_> = events[compressed..]
+            .iter()
+            .filter_map(|event| match event {
+                Event::Replayed {
+                    request_id, tokens, ..
+                } => Some((request_id, *tokens)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(charged.len(), 1, "once, after the row it amends");
+        assert_eq!(charged[0].0, &row.request_id);
+        assert!(charged[0].1 >= fetched, "at least what the fetch returned");
+        assert!(
+            !events
+                .iter()
+                .any(|event| matches!(event, Event::Retrieval(_))),
+            "and it is not a retrieval"
+        );
+    }
+}
+
+#[tokio::test]
 async fn without_the_setting_the_model_asks_again() {
     let harness = Harness::with(replaying(false)).await;
     mount_model(&harness).await;
