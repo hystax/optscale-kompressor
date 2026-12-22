@@ -228,6 +228,9 @@ fn reports(tenant: &str, from: i64, to: i64) -> Vec<(&'static str, Report)> {
         report!("models", |r, t| r.models(t, from, to)),
         report!("activity", |r, t| r.activity(t, from, to)),
         report!("cohorts", |r, t| r.cohorts(t, from, to)),
+        report!("context-growth", |r, t| r.context_growth(t, from, to)),
+        report!("missed-savings", |r, t| r.missed_savings(t, from, to)),
+        report!("tool-overhead", |r, t| r.tool_overhead(t, from, to)),
         report!("summary", |r, t| r.summary(t, from, to)),
         report!("skips", |r, t| r.skips(t, from, to)),
     ]

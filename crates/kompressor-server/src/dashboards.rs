@@ -2,11 +2,12 @@
 //! yield, a conversation timeline, store health, keep-warm return, cache
 //! losses set against compression, upstream health, traffic composition, the
 //! engine, data quality, a per-model scorecard, activity by hour of the week,
-//! conversation cohorts, what moved in the cacheable prefix, and which opt-in
-//! settings that evidence says would pay.
+//! conversation cohorts, what moved in the cacheable prefix, which opt-in
+//! settings that evidence says would pay, how contexts grow, what compression
+//! left alone, and what tool definitions take of each request.
 //!
 //! Each view has a JSON route under each version prefix —
-//! `/v1/stats/{health,trends,yield,store-health,keepwarm,cache-loss,upstream,traffic,engine,quality,models,activity,cohorts,prefix,advisor}`
+//! `/v1/stats/{health,trends,yield,store-health,keepwarm,cache-loss,upstream,traffic,engine,quality,models,activity,cohorts,prefix,advisor,context-growth,missed-savings,tool-overhead}`
 //! — and one
 //! shared page that draws whichever view it was opened on. The timeline has no
 //! route of its own: it draws a conversation's turns from
@@ -14,7 +15,8 @@
 //! statistics listener the pages are at `/health`, `/trends`, `/yield`,
 //! `/timeline`, `/cache-loss`, `/traffic`, `/quality`,
 //! `/store`, `/keepwarm`, `/upstream`, `/engine`, `/models`, `/activity`,
-//! `/cohorts`, `/prefix` and `/advisor`.
+//! `/cohorts`, `/prefix`, `/advisor`, `/context-growth`, `/missed-savings` and
+//! `/tool-overhead`.
 //!
 //! Credentials, tenant scoping, formats and the page-shell rule are the cache
 //! route's: the shell is served to anyone, the data only to a request that
@@ -62,6 +64,8 @@ pub const DEFAULT_WINDOW: &str = "24h";
 /// The health view looks at the last hour unless told otherwise: it answers
 /// "is it fine now", not "how was the day".
 pub const DEFAULT_HEALTH_WINDOW: &str = "1h";
+/// The views of what fills a prompt show change over days, not within one.
+pub const DEFAULT_FOOTPRINT_WINDOW: &str = "7d";
 /// Conversations the keep-warm view lists by default, and the most it will.
 pub const DEFAULT_CONVERSATIONS: usize = 50;
 pub const MAX_CONVERSATIONS: usize = 500;
@@ -87,10 +91,13 @@ pub(crate) enum View {
     Cohorts,
     Prefix,
     Advisor,
+    Context,
+    Missed,
+    Tools,
 }
 
 impl View {
-    pub(crate) const ALL: [View; 16] = [
+    pub(crate) const ALL: [View; 19] = [
         View::Health,
         View::Trends,
         View::Yield,
@@ -107,6 +114,9 @@ impl View {
         View::Cohorts,
         View::Prefix,
         View::Advisor,
+        View::Context,
+        View::Missed,
+        View::Tools,
     ];
 
     /// The page's path on the statistics listener.
@@ -128,6 +138,9 @@ impl View {
             View::Cohorts => "/cohorts",
             View::Prefix => "/prefix",
             View::Advisor => "/advisor",
+            View::Context => "/context-growth",
+            View::Missed => "/missed-savings",
+            View::Tools => "/tool-overhead",
         }
     }
 
@@ -150,6 +163,9 @@ impl View {
             View::Cohorts => "/stats/cohorts",
             View::Prefix => "/stats/prefix",
             View::Advisor => "/stats/advisor",
+            View::Context => "/stats/context-growth",
+            View::Missed => "/stats/missed-savings",
+            View::Tools => "/stats/tool-overhead",
         }
     }
 
@@ -171,6 +187,9 @@ impl View {
             View::Cohorts => "cohorts",
             View::Prefix => "prefix",
             View::Advisor => "advisor",
+            View::Context => "context-growth",
+            View::Missed => "missed-savings",
+            View::Tools => "tool-overhead",
         }
     }
 }
@@ -252,6 +271,8 @@ impl DashboardQuery {
             DEFAULT_TREND_WINDOW
         } else if view == View::Health {
             DEFAULT_HEALTH_WINDOW
+        } else if matches!(view, View::Context | View::Missed | View::Tools) {
+            DEFAULT_FOOTPRINT_WINDOW
         } else {
             DEFAULT_WINDOW
         };
@@ -606,6 +627,24 @@ async fn respond(
                 .await?;
             Ok(answer(format, view, now, window, report))
         }
+        View::Context => {
+            let report = state
+                .with_stats(move |r| r.context_growth(&tenant, from_ms, to_ms))
+                .await?;
+            Ok(answer(format, view, now, window, report))
+        }
+        View::Missed => {
+            let report = state
+                .with_stats(move |r| r.missed_savings(&tenant, from_ms, to_ms))
+                .await?;
+            Ok(answer(format, view, now, window, report))
+        }
+        View::Tools => {
+            let report = state
+                .with_stats(move |r| r.tool_overhead(&tenant, from_ms, to_ms))
+                .await?;
+            Ok(answer(format, view, now, window, report))
+        }
         View::Timeline => unreachable!("answered above"),
     }
 }
@@ -712,6 +751,9 @@ mod tests {
         assert_eq!(query.window(View::Trends).unwrap().0, DEFAULT_TREND_WINDOW);
         assert_eq!(query.window(View::Engine).unwrap().0, DEFAULT_WINDOW);
         assert_eq!(query.window(View::Health).unwrap().0, DEFAULT_HEALTH_WINDOW);
+        for view in [View::Context, View::Missed, View::Tools] {
+            assert_eq!(query.window(view).unwrap().0, DEFAULT_FOOTPRINT_WINDOW);
+        }
 
         let with = |tweak: fn(&mut DashboardQuery)| {
             let mut query = DashboardQuery::default();

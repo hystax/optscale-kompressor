@@ -58,6 +58,7 @@ pub mod context;
 pub mod dashboards;
 pub mod error;
 pub mod events;
+pub mod footprint;
 pub mod health;
 pub mod history;
 pub mod insights;

@@ -333,16 +333,7 @@ impl StatsReader {
         };
         // The reader never migrates, so a database no current writer has
         // opened has no such column. That is "nothing recorded", not an error.
-        report.available = self
-            .conn
-            .query_row(
-                "SELECT COUNT(*) FROM pragma_table_info('proxy_requests')
-                 WHERE name = 'prefix_json'",
-                [],
-                |row| row.get::<_, i64>(0),
-            )
-            .unwrap_or(0)
-            > 0;
+        report.available = self.has_observations();
         report.drift = RENDER_ORDER
             .iter()
             .map(|(_, name)| SegmentDrift {
@@ -598,6 +589,19 @@ impl StatsReader {
             losses,
         };
         Ok((report, Some(source)))
+    }
+
+    /// Whether the database has the observation column at all.
+    pub(crate) fn has_observations(&self) -> bool {
+        self.conn
+            .query_row(
+                "SELECT COUNT(*) FROM pragma_table_info('proxy_requests')
+                 WHERE name = 'prefix_json'",
+                [],
+                |row| row.get::<_, i64>(0),
+            )
+            .unwrap_or(0)
+            > 0
     }
 
     fn prefix_rows(

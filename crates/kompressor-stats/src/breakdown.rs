@@ -80,6 +80,33 @@ pub struct Billed {
 }
 
 impl Billed {
+    /// One row's bill, from its prompt, cache-read, cache-write, one-hour
+    /// cache-write and completion counts as the provider reported them:
+    /// [`BILLED_COLUMNS`] for a report that needs each row.
+    pub(crate) fn of_row(api_family: &str, prices: Prices, counts: [Option<i64>; 5]) -> Billed {
+        let [prompt, read, write, write_1h, output] = counts.map(|n| n.unwrap_or(0).max(0));
+        let (uncached, write, write_1h) = if api_family == "anthropic_messages" {
+            (prompt, write, write_1h.min(write))
+        } else {
+            ((prompt - read).max(0), 0, 0)
+        };
+        let write_5m = write - write_1h;
+        Billed {
+            requests: 1,
+            uncached,
+            read,
+            write_5m,
+            write_1h,
+            output,
+            input: uncached + read + write,
+            cost: uncached as f64
+                + read as f64 * prices.read
+                + write_5m as f64 * prices.write_5m
+                + write_1h as f64 * prices.write_1h,
+            ..Billed::default()
+        }
+    }
+
     pub(crate) fn add(&mut self, other: &Billed) {
         self.requests += other.requests;
         self.uncached += other.uncached;
