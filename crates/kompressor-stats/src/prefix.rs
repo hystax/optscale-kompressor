@@ -34,7 +34,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use serde::{Deserialize, Serialize};
 
 use crate::StatsError;
-use crate::cache::{Cause, MAX_ROWS};
+use crate::cache::{CacheRows, Cause, LossRow, MAX_ROWS};
 use crate::context::{
     DRIFT_BETA, DRIFT_HISTORY, DRIFT_SYSTEM, DRIFT_TOOL_DEFS, DRIFT_TOOL_ORDER, DRIFT_TOOL_SET,
     LapseOutcome, PrefixObservation,
@@ -297,6 +297,13 @@ fn score(api_family: &str, lifetime_s: u32, asked: bool, margin_s: u32) -> ColdS
     }
 }
 
+/// The rows a [`PrefixReport`] was made from.
+pub(crate) struct PrefixSource {
+    pub(crate) observed: Vec<Observed>,
+    pub(crate) cache: CacheRows,
+    pub(crate) losses: Vec<LossRow>,
+}
+
 impl StatsReader {
     /// The prefix report for `tenant` over `[from_ms, to_ms)`.
     pub fn prefix(
@@ -306,6 +313,18 @@ impl StatsReader {
         to_ms: i64,
     ) -> Result<PrefixReport, StatsError> {
         let _snapshot = self.conn.unchecked_transaction()?;
+        Ok(self.prefix_with_rows(tenant, from_ms, to_ms)?.0)
+    }
+
+    /// [`StatsReader::prefix`] and the rows it was made from, for a report that
+    /// needs more of them; `None` where the column does not exist. The caller
+    /// holds the read transaction.
+    pub(crate) fn prefix_with_rows(
+        &self,
+        tenant: &str,
+        from_ms: i64,
+        to_ms: i64,
+    ) -> Result<(PrefixReport, Option<PrefixSource>), StatsError> {
         let mut report = PrefixReport {
             tenant: tenant.to_string(),
             from_ms,
@@ -314,16 +333,7 @@ impl StatsReader {
         };
         // The reader never migrates, so a database no current writer has
         // opened has no such column. That is "nothing recorded", not an error.
-        report.available = self
-            .conn
-            .query_row(
-                "SELECT COUNT(*) FROM pragma_table_info('proxy_requests')
-                 WHERE name = 'prefix_json'",
-                [],
-                |row| row.get::<_, i64>(0),
-            )
-            .unwrap_or(0)
-            > 0;
+        report.available = self.has_observations();
         report.drift = RENDER_ORDER
             .iter()
             .map(|(_, name)| SegmentDrift {
@@ -332,7 +342,7 @@ impl StatsReader {
             })
             .collect();
         if !report.available {
-            return Ok(report);
+            return Ok((report, None));
         }
 
         report.requests = self.conn.query_row(
@@ -349,8 +359,9 @@ impl StatsReader {
         // What the cache walk makes of each request, taken first: whether a
         // request lost its prefix is the truth a predicted lapse is scored
         // against.
-        let (losses, losses_truncated) = self.cache_losses(tenant, from_ms, to_ms)?;
-        report.truncated |= losses_truncated;
+        let cache = self.cache_rows(tenant, from_ms, to_ms)?;
+        let losses = cache.losses();
+        report.truncated |= cache.truncated;
         let lost: HashSet<&str> = losses
             .iter()
             .filter(|loss| !loss.keep_warm)
@@ -571,10 +582,29 @@ impl StatsReader {
                 slot
             })
             .collect();
-        Ok(report)
+        drop(volatile_conversations);
+        let source = PrefixSource {
+            observed,
+            cache,
+            losses,
+        };
+        Ok((report, Some(source)))
     }
 
-    pub(crate) fn prefix_rows(
+    /// Whether the database has the observation column at all.
+    pub(crate) fn has_observations(&self) -> bool {
+        self.conn
+            .query_row(
+                "SELECT COUNT(*) FROM pragma_table_info('proxy_requests')
+                 WHERE name = 'prefix_json'",
+                [],
+                |row| row.get::<_, i64>(0),
+            )
+            .unwrap_or(0)
+            > 0
+    }
+
+    fn prefix_rows(
         &self,
         tenant: &str,
         from_ms: i64,

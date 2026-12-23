@@ -50,6 +50,14 @@
     <key>ThrottleInterval</key>
     <integer>10</integer>
 
+    <!-- launchd starts a job at 256 open files, and a proxied connection takes
+         two. The process raises this further where the system allows. -->
+    <key>SoftResourceLimits</key>
+    <dict>
+        <key>NumberOfFiles</key>
+        <integer>10240</integer>
+    </dict>
+
     <key>ProcessType</key>
     <string>Background</string>
 

@@ -20,6 +20,10 @@ ExecStart=@BIN@ serve --proxy --api --config @CONFIG@
 Restart=on-failure
 RestartSec=3
 
+# Two descriptors a proxied connection. The process raises its own soft limit
+# to this as well; naming it here holds where the hard limit is set lower.
+LimitNOFILE=65536
+
 # The state directory holds the fragment store, so a handle minted before a
 # restart still resolves after one.
 StateDirectory=kompressor

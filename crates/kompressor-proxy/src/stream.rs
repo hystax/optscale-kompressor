@@ -93,6 +93,9 @@ pub(crate) struct StreamOutcome {
     pub(crate) client_gone: bool,
     pub(crate) upstream_error: bool,
     pub(crate) error_detail: Option<String>,
+    /// What the loop appended to the request, when it ran a round and the
+    /// client was given the final one whole: for `proxy.retrieve_replay`.
+    pub(crate) exchange: Option<Vec<Value>>,
 }
 
 /// The state machine's configured environment.
@@ -282,6 +285,7 @@ impl StreamRelay {
     ) -> StreamOutcome {
         let mut stream: BoxStream<'static, reqwest::Result<Bytes>> = Box::pin(first.bytes_stream());
         let mut outcome = StreamOutcome::default();
+        let base = crate::replay::message_count(self.outbound.json());
         // usage of the rounds the client never sees, folded into the usage
         // frame of the round it does
         let mut hidden = json!({});
@@ -342,6 +346,9 @@ impl StreamRelay {
 
         let carried = total.as_object().is_some_and(|usage| !usage.is_empty());
         outcome.usage = carried.then_some(total);
+        if outcome.rounds > 0 && !outcome.client_gone && !outcome.upstream_error {
+            outcome.exchange = crate::replay::appended(self.outbound.json(), base);
+        }
         outcome
     }
 
@@ -3251,7 +3258,7 @@ mod completion_tests {
     fn relay(family: ApiFamily) -> StreamRelay {
         StreamRelay {
             outbound: Outbound::new(
-                reqwest::Client::new(),
+                reqwest::Client::new().into(),
                 http::Method::POST,
                 "http://127.0.0.1:1/unused".into(),
                 http::HeaderMap::new(),

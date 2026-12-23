@@ -681,6 +681,9 @@ const WAL_SWITCH_PATIENCE: std::time::Duration = std::time::Duration::from_secs(
 /// 1,000-page interval.
 pub const JOURNAL_SIZE_LIMIT: u64 = 16 * 1024 * 1024;
 
+/// Compiled statements a read-only connection keeps: every report's.
+const READ_STATEMENTS: usize = 128;
+
 /// Pragmas every connection to `stats.db` sets, read-only ones included.
 ///
 /// `WAL` is what lets the reader and the CLI query the file while the writer
@@ -742,6 +745,9 @@ fn set_pragmas(conn: &Connection, read_only: bool) -> Result<(), StatsError> {
              PRAGMA cache_size=-16384;
              PRAGMA mmap_size=268435456;",
         )?;
+        // The default of 16 is fewer than the reports have statements, so a
+        // pooled reader serving several pages kept compiling the same SQL.
+        conn.set_prepared_statement_cache_capacity(READ_STATEMENTS);
     }
     Ok(())
 }

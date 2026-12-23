@@ -146,6 +146,9 @@ const VIEWS = [
   { id: "cohorts", title: "Conversation cohorts", api: "stats/cohorts" },
   { id: "prefix", title: "Prefix drift", api: "stats/prefix" },
   { id: "advisor", title: "Opt-in advisor", api: "stats/advisor" },
+  { id: "context-growth", title: "Context growth", api: "stats/context-growth" },
+  { id: "missed-savings", title: "Missed savings", api: "stats/missed-savings" },
+  { id: "tool-overhead", title: "Tool overhead", api: "stats/tool-overhead" },
 ];
 const view = VIEWS.find(v => v.id === SETTINGS.view) || VIEWS[0];
 const $ = id => document.getElementById(id);
@@ -956,6 +959,185 @@ RENDER.cohorts = d => {
     ], rows),
       note("A conversation is counted in the window it has rows in, by the client turns it ran there. Cost is input-equivalent tokens: reads and writes at their prices relative to fresh input."),
       d.truncated ? note("Only the 50,000 costliest conversations were read.") : null),
+  ];
+};
+
+/** A point's label: the day alone once points are a day or more apart. */
+const pointTime = (t, bucket) => bucket >= 86400000 ? new Date(t).toLocaleDateString([], { month: "short", day: "numeric" }) : shortTime(t);
+RENDER["context-growth"] = d => {
+  const large = Math.round(d.large_context / 1000) + "K";
+  const points = d.timeline.map(p => ({ x: pointTime(p.bucket_ms, d.bucket_ms), within: p.within, beyond: p.beyond, median: p.median_context }));
+  const steps = d.growth.filter(g => g.samples).map(g => ({ x: g.turns, median: g.median_context, rest: g.p90_context - g.median_context }));
+  const biggest = d.by_peak.filter(b => b.size === "400–600K" || b.size === "600K+");
+  const big = f => biggest.reduce((a, b) => a + (f(b) || 0), 0);
+  return [
+    tiles([
+      ["Median context", tok(d.median_context), "per turn, over " + n(d.turns) + " turns"],
+      ["Largest context", tok(d.largest_context)],
+      ["Conversations past " + large, n(d.large_conversations), pct(ratio(d.large_conversations, d.conversations)) + " of " + n(d.conversations)],
+      ["Input past " + large, pct(ratio(d.beyond, d.billed.input)), tok(d.beyond) + " of " + tok(d.billed.input) + " billed"],
+      ["Cost of that, at least", tok(d.beyond_cost), pct(d.beyond_cost_share) + " of the input cost, at cache-read prices", d.beyond_cost_share > 0.25 ? "warn" : ""],
+      ["Conversations past 400K", n(big(b => b.conversations)), pct(big(b => b.input_share)) + " of the input, " + pct(big(b => b.cost_share)) + " of the cost"],
+    ]),
+    section("Billed input over time, and the median context",
+      chart(points, [
+        { key: "within", label: "Up to " + large + " per call", color: css("--fresh") },
+        { key: "beyond", label: "Past " + large, color: css("--write") },
+      ], { line: { key: "median", label: "Median context", color: css("--ping"), fmt: tok, min: 0 } }),
+      note("Context is the prompt of one upstream call: fresh input, cache reads and cache writes together. A request that spent retrieval rounds bills all its calls as one sum, so its context is that sum over the calls made.")),
+    section("Context by turn of the conversation",
+      chart(steps, [
+        { key: "median", label: "Median", color: css("--accent") },
+        { key: "rest", label: "Up to the 90th percentile", color: css("--soft") },
+      ]),
+      note("Turns are counted from the conversation's first turn in this window, so one that began earlier starts here already large. Only long conversations reach the bands on the right.")),
+    section("Turns by context size", table([
+      ["Context", r => r.size, { text: true }],
+      ["Turns", r => n(r.turns)],
+      ["Billed input", r => tok(r.billed.input)],
+      ["Input share", r => r.input_share == null ? "–" : meter(r.input_share)],
+      ["Cost share", r => r.cost_share == null ? "–" : meter(r.cost_share)],
+      ["Cost per turn", r => tok(ratio(r.billed.cost, r.turns))],
+      ["Cache read", r => r.billed.input ? pct(r.billed.read_share) : "–"],
+      ["Median upstream wait", r => ms(r.median_upstream_ms)],
+    ], d.by_size)),
+    section("Conversations by their largest context", table([
+      ["Largest context", r => r.size, { text: true }],
+      ["Conversations", r => n(r.conversations)],
+      ["Turns", r => n(r.turns)],
+      ["Billed input", r => tok(r.billed.input)],
+      ["Input share", r => r.input_share == null ? "–" : meter(r.input_share)],
+      ["Cost share", r => r.cost_share == null ? "–" : meter(r.cost_share)],
+      ["Cost per conversation", r => tok(ratio(r.billed.cost, r.conversations))],
+    ], d.by_peak),
+      note("Cost is input-equivalent tokens: reads and writes at their prices relative to fresh input.")),
+    section("Costliest conversations", table([
+      ["Conversation", r => r.conversation, { text: true }],
+      ["Model", r => r.model || "–", { text: true }],
+      ["Last turn", r => time(r.last_ms), { text: true }],
+      ["Turns", r => n(r.turns)],
+      ["First", r => tok(r.first_context)],
+      ["Largest", r => tok(r.peak_context)],
+      ["Last", r => tok(r.last_context)],
+      ["Median growth", r => tok(r.median_growth)],
+      ["Shrank", r => n(r.shrinks)],
+      ["Past " + large, r => tok(r.beyond)],
+      ["Cost", r => tok(r.billed.cost)],
+      ["Cost share", r => r.cost_share == null ? "–" : meter(r.cost_share)],
+    ], d.top, { pick: openTimeline, empty: "No conversation reported usage in this window." }),
+      note("Median growth is the change in context from one turn to the next. Shrank counts turns under half the size of a large turn before them: the client compacted, or a smaller side call opens with the same messages.")),
+    d.unmeasured || d.without_conversation ? note(n(d.unmeasured) + " turns reported no usage and are left out; " + n(d.without_conversation) + " belong to no known conversation.") : null,
+    d.truncated ? note("Only the newest 200,000 rows were read.") : null,
+  ];
+};
+
+const SKIP_GROUPS = [
+  ["declined", "Declined", "--bad"], ["small", "Too small", "--write"], ["kept", "Kept for the model", "--ping"],
+  ["protected", "Protected", "--fresh"], ["other", "Other", "--muted"], ["frozen", "Frozen prefix", "--line"],
+];
+const REACHABLE = ["declined", "small", "kept"];
+const groupText = g => (SKIP_GROUPS.find(s => s[0] === g) || [g, g])[1];
+RENDER["missed-savings"] = d => {
+  const points = d.timeline.map(p => ({ x: pointTime(p.bucket_ms, d.bucket_ms), ...p.skipped, share: p.reachable_share }));
+  const change = r => {
+    if (r.first_half_share == null || r.second_half_share == null) return "–";
+    const by = r.second_half_share - r.first_half_share;
+    const worse = REACHABLE.includes(r.group) && Math.abs(by) >= 0.005 ? (by > 0 ? "bad" : "good") : "";
+    return el("span", { class: worse }, (by > 0 ? "+" : "") + (by * 100).toFixed(1) + " pts");
+  };
+  const top = d.reasons.find(r => REACHABLE.includes(r.group));
+  return [
+    tiles([
+      ["Shown to the engine", tok(d.tokens_in), n(d.runs) + " runs"],
+      ["Removed", pct(d.reduction), tok(d.saved), "good"],
+      ["Left, within reach", pct(d.reachable_share), tok(d.reachable) + " declined, too small or kept", d.reachable_share > d.reduction ? "warn" : ""],
+      ["Of that, distinct", tok(d.reachable_distinct), "about, counting each message once per conversation"],
+      ["Largest reason within reach", top ? tok(top.distinct_tokens) : "–", top ? top.reason + ", distinct tokens" : ""],
+      ["Frozen prefix", pct(ratio(d.skipped.frozen, d.tokens_in)), tok(d.skipped.frozen) + " left alone on purpose"],
+    ]),
+    section("Tokens left alone over time",
+      chart(points, SKIP_GROUPS.map(([key, label, color]) => ({ key, label, color: css(color) })),
+        { line: { key: "share", label: "Within reach, share of tokens shown", color: css("--accent"), fmt: pct, min: 0 } }),
+      note("Within reach is what was declined, too small, or kept because the model asked for it or read it again: a better compressor or another setting could change it. The frozen prefix is already cached, so rewriting it would cost more than it saves.")),
+    section("By reason", table([
+      ["Reason", r => r.reason, { text: true }],
+      ["Kind", r => groupText(r.group), { text: true }],
+      ["Distinct tokens", r => tok(r.distinct_tokens)],
+      ["Tokens, every turn", r => tok(r.tokens)],
+      ["Messages, every turn", r => n(r.messages)],
+      ["Share of tokens shown", r => r.input_share == null ? "–" : meter(r.input_share)],
+      ["First half", r => pct(r.first_half_share)],
+      ["Second half", r => pct(r.second_half_share)],
+      ["Change", change],
+    ], d.reasons),
+      note("A client sends its whole history again on each turn, so the every-turn columns count a message once per turn. Distinct takes the most any one run of each conversation left for the reason, which is close to counting it once. The halves split this window at " + time(d.half_ms) + ".")),
+    section("By build", table([
+      ["Build", r => r.build_version || "(unrecorded)", { text: true }],
+      ["First run", r => time(r.first_ms), { text: true }],
+      ["Runs", r => n(r.runs)],
+      ["Tokens shown", r => tok(r.tokens_in)],
+      ["Removed", r => pct(r.reduction)],
+      ["Within reach", r => r.reachable_share == null ? "–" : meter(r.reachable_share)],
+      ...SKIP_GROUPS.map(([key, label]) => [label, r => pct(ratio(r.skipped[key], r.tokens_in))]),
+    ], [...d.builds].reverse()),
+      note("Each share is of the tokens that build was shown. Builds saw different work, so a difference between two is a reason to look, not a measurement of the release.")),
+    d.unrecorded ? note(n(d.unrecorded) + " runs recorded no skip reasons and are left out.") : null,
+    d.truncated ? note("Only the newest 200,000 engine runs were read.") : null,
+  ];
+};
+
+RENDER["tool-overhead"] = d => {
+  if (!d.available) return [note("This database predates request observations. They are recorded once a current build has opened it.")];
+  const t = d.total;
+  if (!t.requests) return [note("None of the " + n(d.requests) + " requests in this window carries an observation of its tool definitions.")];
+  const per = (load, key) => load.requests ? load[key] / load.requests : 0;
+  const points = d.timeline.map(p => ({
+    x: pointTime(p.bucket_ms, d.bucket_ms), tools: per(p, "tools_bytes"), system: per(p, "system_bytes"), messages: per(p, "messages_bytes"), share: p.tools_share,
+  }));
+  const counts = d.timeline.map(p => ({ x: pointTime(p.bucket_ms, d.bucket_ms), size: per(p, "tools_bytes"), count: p.tools_per_request }));
+  const load = [
+    ["Requests", r => n(r.requests)],
+    ["Tools per request", r => r.tools_per_request == null ? "–" : r.tools_per_request.toFixed(1)],
+    ["Definitions per request", r => r.tools_bytes_per_request == null ? "–" : bytes(Math.round(r.tools_bytes_per_request))],
+    ["Share of request", r => r.tools_share == null ? "–" : meter(r.tools_share)],
+    ["Tokens (est.)", r => tok(r.estimated_tokens)],
+    ["Cost (est.)", r => tok(r.estimated_cost)],
+  ];
+  return [
+    tiles([
+      ["Definitions per request", bytes(Math.round(t.tools_bytes_per_request || 0)), (t.tools_per_request || 0).toFixed(1) + " tools on average"],
+      ["Share of the request", pct(t.tools_share), "of its bytes"],
+      ["Input tokens (est.)", tok(t.estimated_tokens), pct(d.estimated_token_share) + " of the input billed"],
+      ["Cost (est.)", tok(t.estimated_cost), pct(d.estimated_cost_share) + " of the input cost", d.estimated_cost_share > 0.2 ? "warn" : ""],
+      ["Compaction", t.compacted_bytes ? bytes(t.compacted_bytes) + " removed" : bytes(t.compactable_bytes) + " possible",
+        t.compacted_bytes ? "by proxy.tools_compact" : pct(ratio(t.compactable_bytes, t.tools_bytes)) + " of definitions, with proxy.tools_compact"],
+      ["Requests observed", pct(ratio(t.requests, d.requests)), n(t.requests) + " of " + n(d.requests), ratio(t.requests, d.requests) < 0.9 ? "warn" : ""],
+    ]),
+    section("What an average request is made of",
+      chart(points, [
+        { key: "tools", label: "Tool definitions", color: css("--write") },
+        { key: "system", label: "System prompt", color: css("--ping") },
+        { key: "messages", label: "Conversation", color: css("--fresh") },
+      ], { fmt: v => bytes(Math.round(v)), line: { key: "share", label: "Tool definitions, share of request", color: css("--accent"), fmt: pct, min: 0 } })),
+    section("Tool definitions per request",
+      chart(counts, [{ key: "size", label: "Size of definitions", color: css("--write") }],
+        { fmt: v => bytes(Math.round(v)), line: { key: "count", label: "Tools", color: css("--accent"), fmt: v => v.toFixed(1), min: 0 } }),
+      note("A step up is usually a server or plugin added to the client. Definitions are sent on every turn whether or not a tool is used.")),
+    section("By model", table([
+      ["Model", r => r.model || "(none)", { text: true }],
+      ...load,
+      ["Loading on demand", r => pct(ratio(r.deferring_requests, r.requests))],
+    ], d.by_model)),
+    section("By number of tools", table([["Tools", r => r.tools, { text: true }], ...load], d.by_count)),
+    section("Conversations with the costliest tool lists", table([
+      ["Conversation", r => r.conversation, { text: true }],
+      ["Model", r => r.model || "–", { text: true }],
+      ["Last request", r => time(r.last_ms), { text: true }],
+      ["Tools", r => r.fewest_tools === r.most_tools ? n(r.most_tools) : n(r.fewest_tools) + "–" + n(r.most_tools)],
+      ...load,
+    ], d.top, { pick: openTimeline })),
+    note("Sizes are bytes of request JSON as sent. Tokens are the billed input split by share of bytes, and their cost takes definitions as the start of the prompt, so mostly as cache reads. Both are estimates. Cost is input-equivalent tokens."),
+    d.truncated ? note("Only the newest 200,000 rows were read.") : null,
   ];
 };
 

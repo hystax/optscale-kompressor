@@ -50,6 +50,7 @@ use crate::events::StoreSample;
 use crate::schema;
 use rusqlite::{Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::path::Path;
 
 /// Handles reported by [`StatsReader::retrievals`].
@@ -560,23 +561,58 @@ impl StatsReader {
     /// Credits, debits and the split by mode and surface for
     /// `[from_ms, to_ms)`.
     pub fn summary(&self, tenant: &str, from_ms: i64, to_ms: i64) -> Result<Summary, StatsError> {
-        let (requests, tokens_in, tokens_out, messages_total, messages_compressed) =
-            self.conn.query_row(
-                "SELECT COUNT(*), COALESCE(SUM(tokens_in),0), COALESCE(SUM((CASE WHEN coalesce(outcome,'') = 'discarded' THEN tokens_in ELSE tokens_out END)),0),
-                        COALESCE(SUM(messages_total),0), COALESCE(SUM(messages_compressed),0)
+        // One pass grouped both ways at once: the window's totals and either
+        // split are sums over these few groups.
+        let mut by_mode: BTreeMap<String, ModeTotals> = BTreeMap::new();
+        let mut by_surface: BTreeMap<String, SurfaceTotals> = BTreeMap::new();
+        let (mut requests, mut tokens_in, mut tokens_out) = (0u64, 0i64, 0i64);
+        let (mut messages_total, mut messages_compressed) = (0i64, 0i64);
+        {
+            let mut stmt = self.conn.prepare_cached(
+                "SELECT mode, surface, COUNT(*), SUM(tokens_in),
+                        SUM(CASE WHEN outcome = 'discarded' THEN tokens_in ELSE tokens_out END),
+                        SUM(messages_total), SUM(messages_compressed)
                  FROM optimization_events
-                 WHERE tenant = ?1 AND time_ms >= ?2 AND time_ms < ?3",
-                (tenant, from_ms, to_ms),
-                |row| {
-                    Ok((
-                        row.get::<_, i64>(0)?,
-                        row.get::<_, i64>(1)?,
-                        row.get::<_, i64>(2)?,
-                        row.get::<_, i64>(3)?,
-                        row.get::<_, i64>(4)?,
-                    ))
-                },
+                 WHERE tenant = ?1 AND time_ms >= ?2 AND time_ms < ?3
+                 GROUP BY mode, surface",
             )?;
+            let mut rows = stmt.query((tenant, from_ms, to_ms))?;
+            while let Some(row) = rows.next()? {
+                let (mode, surface): (String, String) = (row.get(0)?, row.get(1)?);
+                let n = row.get::<_, i64>(2)? as u64;
+                let (group_in, group_out): (i64, i64) = (row.get(3)?, row.get(4)?);
+                requests += n;
+                tokens_in += group_in;
+                tokens_out += group_out;
+                messages_total += row.get::<_, i64>(5)?;
+                messages_compressed += row.get::<_, i64>(6)?;
+                let m = by_mode.entry(mode.clone()).or_insert_with(|| ModeTotals {
+                    mode,
+                    requests: 0,
+                    tokens_in: 0,
+                    tokens_out: 0,
+                    saved_gross: 0,
+                    retrieved_tokens: 0,
+                });
+                m.requests += n;
+                m.tokens_in += group_in;
+                m.tokens_out += group_out;
+                m.saved_gross += group_in - group_out;
+                let s = by_surface
+                    .entry(surface.clone())
+                    .or_insert_with(|| SurfaceTotals {
+                        surface,
+                        requests: 0,
+                        tokens_in: 0,
+                        tokens_out: 0,
+                        saved_gross: 0,
+                    });
+                s.requests += n;
+                s.tokens_in += group_in;
+                s.tokens_out += group_out;
+                s.saved_gross += group_in - group_out;
+            }
+        }
 
         let (retrievals, hits, retrieved_tokens) = self.retrieval_totals(
             "tenant = ?1 AND time_ms >= ?2 AND time_ms < ?3",
@@ -590,8 +626,6 @@ impl StatsReader {
         // counted once no matter what, and an unattributable one groups under
         // NULL, which is dropped here and shows up as the difference between
         // this column and the window total.
-        let mut debit_by_mode: std::collections::HashMap<String, i64> =
-            std::collections::HashMap::new();
         {
             let mut stmt = self.conn.prepare_cached(&format!(
                 "SELECT (SELECT o.mode FROM optimization_events o
@@ -609,61 +643,9 @@ impl StatsReader {
             })?;
             for row in rows {
                 let (mode, tokens) = row?;
-                if let Some(mode) = mode {
-                    *debit_by_mode.entry(mode).or_insert(0) += tokens;
+                if let Some(m) = mode.and_then(|mode| by_mode.get_mut(&mode)) {
+                    m.retrieved_tokens += tokens;
                 }
-            }
-        }
-
-        let mut by_mode = Vec::new();
-        {
-            let mut stmt = self.conn.prepare_cached(
-                "SELECT mode, COUNT(*), COALESCE(SUM(tokens_in),0), COALESCE(SUM((CASE WHEN coalesce(outcome,'') = 'discarded' THEN tokens_in ELSE tokens_out END)),0)
-                 FROM optimization_events
-                 WHERE tenant = ?1 AND time_ms >= ?2 AND time_ms < ?3
-                 GROUP BY mode ORDER BY mode",
-            )?;
-            let rows = stmt.query_map((tenant, from_ms, to_ms), |row| {
-                let tokens_in: i64 = row.get(2)?;
-                let tokens_out: i64 = row.get(3)?;
-                let mode: String = row.get(0)?;
-                Ok(ModeTotals {
-                    requests: row.get::<_, i64>(1)? as u64,
-                    tokens_in,
-                    tokens_out,
-                    saved_gross: tokens_in - tokens_out,
-                    retrieved_tokens: 0,
-                    mode,
-                })
-            })?;
-            for row in rows {
-                let mut row = row?;
-                row.retrieved_tokens = debit_by_mode.get(&row.mode).copied().unwrap_or(0);
-                by_mode.push(row);
-            }
-        }
-
-        let mut by_surface = Vec::new();
-        {
-            let mut stmt = self.conn.prepare_cached(
-                "SELECT surface, COUNT(*), COALESCE(SUM(tokens_in),0), COALESCE(SUM((CASE WHEN coalesce(outcome,'') = 'discarded' THEN tokens_in ELSE tokens_out END)),0)
-                 FROM optimization_events
-                 WHERE tenant = ?1 AND time_ms >= ?2 AND time_ms < ?3
-                 GROUP BY surface ORDER BY surface",
-            )?;
-            let rows = stmt.query_map((tenant, from_ms, to_ms), |row| {
-                let tokens_in: i64 = row.get(2)?;
-                let tokens_out: i64 = row.get(3)?;
-                Ok(SurfaceTotals {
-                    surface: row.get(0)?,
-                    requests: row.get::<_, i64>(1)? as u64,
-                    tokens_in,
-                    tokens_out,
-                    saved_gross: tokens_in - tokens_out,
-                })
-            })?;
-            for row in rows {
-                by_surface.push(row?);
             }
         }
 
@@ -672,7 +654,7 @@ impl StatsReader {
             tenant: tenant.to_string(),
             from_ms,
             to_ms,
-            requests: requests as u64,
+            requests,
             messages_total,
             messages_compressed,
             tokens_in,
@@ -683,8 +665,8 @@ impl StatsReader {
             retrievals: retrievals as u64,
             retrieval_hits: hits as u64,
             hit_rate: ratio(hits, retrievals),
-            by_mode,
-            by_surface,
+            by_mode: by_mode.into_values().collect(),
+            by_surface: by_surface.into_values().collect(),
         })
     }
 
@@ -1318,6 +1300,17 @@ impl StatsReader {
             ))
         })?)
     }
+}
+
+/// A text column read in place, without copying it out of the row.
+pub(crate) fn text<'r>(
+    row: &'r rusqlite::Row<'_>,
+    at: usize,
+) -> Result<Option<&'r str>, StatsError> {
+    Ok(row
+        .get_ref(at)?
+        .as_str_or_null()
+        .map_err(rusqlite::Error::from)?)
 }
 
 /// `numerator / denominator`, or zero when there is nothing to divide.

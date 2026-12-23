@@ -2399,6 +2399,79 @@ async fn the_scorecard_dashboards_need_a_key_and_keep_to_the_callers_tenant() {
     }
 }
 
+/// Context growth, missed savings and tool overhead over HTTP: the figures of
+/// what was recorded, the download, the page, and the listener's pages, under
+/// the same key and tenant rules as every other dashboard.
+#[tokio::test]
+async fn the_footprint_dashboards_answer_with_what_was_recorded() {
+    const VIEWS: [&str; 3] = ["context-growth", "missed-savings", "tool-overhead"];
+    let harness = Harness::with_stats();
+    let (status, _) = harness
+        .post(
+            "/v1/compress/raw",
+            json!({"content": log_payload(400), "request_id": "footprint-1"}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let (_, empty) = harness.get("/v1/stats/cache").await;
+    let tenant = text(&empty["tenant"]);
+    let t = now_ms() - 60_000;
+    harness
+        .sink
+        .send(proxied_turn(t, &tenant, 0, 40_000, false));
+    harness
+        .sink
+        .send(proxied_turn(t + 1_000, &tenant, 240_000, 0, false));
+    harness
+        .sink
+        .send(proxied_turn(t + 2_000, &tenant, 240_000, 0, true));
+    harness.sink.flush().expect("the batch commits");
+
+    let (status, context) = harness.get("/v1/stats/context-growth").await;
+    assert_eq!(status, StatusCode::OK, "{context}");
+    assert_eq!(context["window"], "7d", "these views default to a week");
+    assert_eq!(context["turns"], 2, "the ping is not a turn");
+    assert_eq!(context["large_conversations"], 1);
+    let (status, missed) = harness.get("/v2/stats/missed-savings?window=1h").await;
+    assert_eq!(status, StatusCode::OK, "{missed}");
+    assert_eq!(missed["runs"], 1);
+    let (status, tools) = harness.get("/v1/stats/tool-overhead?window=1h").await;
+    assert_eq!(status, StatusCode::OK, "{tools}");
+    assert_eq!(tools["available"], true);
+    assert_eq!(tools["requests"], 2);
+
+    for name in VIEWS {
+        let path = format!("/v1/stats/{name}?format=jsonl&window=1h");
+        let (status, content_type, _, body) = get_raw(&harness, &path, &[]).await;
+        assert_eq!(status, StatusCode::OK, "{path}: {body}");
+        assert_eq!(content_type, "application/x-ndjson", "{path}");
+        assert_eq!(jsonl_lines(&body)[0]["record"], "summary", "{path}");
+        let (status, page) = harness.get(&format!("/v1/stats/{name}?format=html")).await;
+        assert_eq!(status, StatusCode::OK, "{name}");
+        let page = text(&page);
+        assert!(page.contains(&format!("\"view\":\"{name}\"")), "{name}");
+        assert!(page.contains(&format!("RENDER[\"{name}\"] = ")), "{name}");
+        assert!(page.contains(&format!("api: \"stats/{name}\"")), "{name}");
+        let (status, _) = harness.get(&format!("/v1/stats/{name}?nonsense=1")).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{name}");
+    }
+
+    let keyed = Harness::with_stats_and(keyed_config, kompressor_server::stats_listener_router);
+    let key = [("x-kompressor-key", "sk-alpha")];
+    for name in VIEWS {
+        let path = format!("/v1/stats/{name}");
+        let (status, _, _, _) = get_raw(&keyed, &path, &[]).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED, "{path}");
+        let (status, _, _, body) = get_raw(&keyed, &path, &key).await;
+        assert_eq!(status, StatusCode::OK, "{path}: {body}");
+        let other = format!("{path}?tenant=team-b");
+        let (status, _, _, _) = get_raw(&keyed, &other, &key).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{path}");
+        let (status, _, _, _) = get_raw(&keyed, &format!("/{name}"), &[]).await;
+        assert_eq!(status, StatusCode::OK, "/{name}: the shell holds no data");
+    }
+}
+
 #[tokio::test]
 async fn every_dashboard_page_offers_the_download() {
     let harness = Harness::with_stats();

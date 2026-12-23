@@ -86,6 +86,15 @@ impl Fnv {
 /// `opaque` is set below a tool call's `input` or `arguments`: what is in
 /// there is the agent's data, and a key it happens to call `cache_control` is
 /// content like any other.
+/// One message, hashed the way the drift comparison hashes it: the provider's
+/// `cache_control` markers left out, since a client moves them from turn to
+/// turn without changing what the message says.
+pub(crate) fn message_hash(message: &Value) -> u64 {
+    let mut hash = Fnv::new();
+    hash_value(&mut hash, message, false);
+    hash.0
+}
+
 fn hash_value(hash: &mut Fnv, value: &Value, opaque: bool) {
     match value {
         Value::Null => hash.mark(b'n'),
@@ -890,6 +899,21 @@ impl DriftTracker {
             .ok()?
             .get(&conversation)
             .map(|entry| entry.incoming.messages_count)
+    }
+
+    /// How many messages the conversation's previous request carried **as it
+    /// went upstream**, for the outgoing side's chain.
+    ///
+    /// The same as [`Self::previous_messages`] unless this proxy changed the
+    /// count: `proxy.retrieve_replay` splices hidden retrieve rounds back in, and
+    /// marking the outgoing chain at the client's count would then compare it
+    /// at the wrong message and report history drift on every turn.
+    pub(crate) fn previous_outgoing_messages(&self, conversation: u64) -> Option<usize> {
+        self.entries
+            .lock()
+            .ok()?
+            .get(&conversation)
+            .map(|entry| entry.outgoing.messages_count)
     }
 
     /// Whether the conversation's previous request asked for one-hour cache

@@ -125,6 +125,25 @@ other and from every page's **Dashboards** link:
   recompaction would rewrite, whether a client names its own cache key) are
   measured on every request without acting on them.
 
+- `/context-growth`: how large the prompt is on each turn, how it grows with a
+  conversation's length, and what the part past 200K tokens costs at the least
+  (every such token at the cache-read price). Turns by context size,
+  conversations by their largest context, and the costliest conversations with
+  their first, largest and last context. A request that spent retrieval rounds
+  bills all its calls as one sum, so its context is that sum over the calls.
+- `/missed-savings`: the tokens the engine was shown and left alone, over time,
+  by reason and by build. *Within reach* is what was declined, too small, or
+  kept because the model asked for it or read it again; the frozen prefix is
+  left alone on purpose. A client re-sends its history on every turn, so the
+  totals count a message once per turn; *distinct tokens* takes the most any one
+  run of each conversation left for a reason, which is close to counting it once.
+- `/tool-overhead`: what tool definitions take of each request — bytes, tools
+  per request and share over time, by model, by number of tools and by
+  conversation — with an estimate of their tokens (billed input split by share
+  of bytes) and cost (as the start of the prompt, so mostly cache reads).
+
+These three open on the last seven days.
+
 ## Statistics JSON API for automation
 
 Every dashboard is backed by a JSON route, and a client that sends no `Accept`
@@ -155,6 +174,9 @@ statistics listener (`server.stats_listen`) as well.
 | `GET /v1/stats/cohorts?window=7d` | conversations bucketed by client turns, each with its billed input, cost share, net saving and median length, and the share of conversations that carries half the cost |
 | `GET /v1/stats/prefix?window=24h` | compared requests and how many moved nothing; per prompt segment the turns the client changed it and the turns only the proxy did, with the prefix-change losses, tokens and cost put down to each; losses the observations cannot explain; request composition per model; volatile values in instructions; predicted-cold precision and recall per lifetime and margin |
 | `GET /v1/stats/advisor?window=24h` | one `advice` row per opt-in setting: `verdict` (`turn_on`, `not_worth_it`, `not_enough_data`), `value` to set, `enabled` now, `built`, the `measure` and `threshold` with what they are a share of, a `saving` ceiling in input-equivalent tokens, `why`, and the `facts` behind it; plus `effects`, what the settings that are on did in the window |
+| `GET /v1/stats/context-growth?window=7d` | context per turn: median and largest, input and cost by size band and by each conversation's largest context, context by turn of the conversation, a timeline split at 200K tokens, the 50 costliest conversations |
+| `GET /v1/stats/missed-savings?window=7d` | tokens left alone by reason (per turn and distinct, share of the tokens shown in each half of the window), by kind over time, and by build |
+| `GET /v1/stats/tool-overhead?window=7d` | tool-definition bytes, count and share per request with estimated tokens and cost: over time, by model, by number of tools, and the 50 conversations with the costliest lists |
 | `GET /v1/stats/summary`, `histogram`, `by_type`, `retrievals`, `requests?request_id=`, `store` | the aggregate reports `kompressor stats` prints |
 
 `from`/`to` are epoch milliseconds (`to` exclusive, at most 90 days apart).

@@ -21,6 +21,10 @@ ExecStart=/usr/bin/kompressor serve --proxy --api --config /etc/kompressor/confi
 Restart=on-failure
 RestartSec=3
 
+# Two descriptors a proxied connection. The process raises its own soft limit
+# to this as well; naming it here holds where the hard limit is set lower.
+LimitNOFILE=65536
+
 # /var/lib/kompressor, created and chowned by systemd. The fragment store lives
 # here so a handle minted before a restart still resolves after one.
 #

@@ -49,7 +49,7 @@ sees.
 TcpListener (proxy.intercept.listen)
   └─ read request line
        ├─ not CONNECT ......................... 405, close
-       ├─ CONNECT, host not allow-listed ...... 200, tunnel.rs, copy_bidirectional
+       ├─ CONNECT, host not allow-listed ...... 200, tunnel.rs, bytes copied both ways
        └─ CONNECT, host allow-listed .......... 200, then:
             ca.rs mints a leaf for the SNI (cached)
             tokio_rustls::TlsAcceptor handshake
@@ -63,6 +63,16 @@ mount that serves it is an ordinary `[[proxy.upstreams]]` entry with
 `path_prefix = "/v1"` — the same one a wrapped CLI uses. A path-rewriting
 mount such as `/anthropic` is never matched on this route and should not be
 configured for it.
+
+A tunnel ends when both sides have closed, or when one has and the other has
+sent nothing for 60 seconds. It used to wait for both without a bound, so an
+origin that never answered the close, as after a VPN change, kept two
+descriptors until the process ran out (`Too many open files`). TCP keepalive on
+both sockets finds a peer that vanished without closing; a quiet tunnel with a
+live peer is never cut. The handshake is bounded at 15 seconds like the
+`CONNECT` before it. When `accept` itself fails for want of descriptors, the
+loop waits a second and logs once in 30, since retrying at once only fails
+again. `serve` raises its soft open-file limit towards 65,536 at startup.
 
 ### Where it hooks in
 

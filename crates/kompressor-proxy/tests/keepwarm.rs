@@ -728,3 +728,53 @@ async fn a_ping_reply_that_cannot_be_read_is_recorded_as_a_failure() {
     );
     assert_eq!(warm[0].cache_read_tokens, None, "no usage invented");
 }
+
+#[tokio::test]
+async fn a_ping_the_edge_refused_on_a_stale_connection_goes_again_on_a_new_one() {
+    // A client that can be replaced at once, rather than ten seconds after it
+    // was built: see `kompressor_proxy::client`.
+    let client = kompressor_proxy::UpstreamClient::rebuilding_with_floor(
+        || reqwest::Client::builder().build(),
+        None,
+        Duration::ZERO,
+    )
+    .unwrap();
+    let harness = Harness::with_client(
+        |config| {
+            config.proxy.cache_keep_warm = true;
+            config.proxy.cache_keep_warm_interval = INTERVAL;
+            config.proxy.cache_keep_warm_max_pings = 3;
+        },
+        client,
+    )
+    .await;
+    // The first ping lands on a connection the VPN left behind.
+    Mock::given(method("POST"))
+        .and(path("/v1/messages"))
+        .and(body_partial_json(json!({"max_tokens": 1})))
+        .respond_with(ResponseTemplate::new(403).set_body_json(json!({
+            "error": {"type": "forbidden", "message": "Request not allowed"}
+        })))
+        .up_to_n_times(1)
+        // Same priority as the ping answer, mounted first, so it is tried first.
+        .with_priority(1)
+        .mount(&harness.server)
+        .await;
+    answering(&harness, "tool_use", 4000).await;
+    harness.post("/v1/messages", &conversation(1)).await;
+
+    tokio::time::sleep(INTERVAL * 6).await;
+    assert_eq!(
+        pings(&harness).await.len(),
+        4,
+        "the refused ping went again, and keep-warm went on to its cap"
+    );
+    let rows = proxy_rows(&harness.events);
+    let warm: Vec<_> = rows.iter().filter(|row| row.keep_warm).collect();
+    assert_eq!(
+        warm.len(),
+        3,
+        "one row per ping: the retry's answer is the ping's"
+    );
+    assert!(warm.iter().all(|row| row.status == Some(200)));
+}

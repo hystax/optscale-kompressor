@@ -745,14 +745,35 @@ async fn send(state: &ProxyState, ping: &Ping, sent: u32) -> Outcome {
         .map(|d| d.as_millis() as i64)
         .unwrap_or(0);
     let began = Instant::now();
-    let result = state
-        .client
-        .post(&ping.url)
-        .headers(headers)
-        .body(ping.body.clone())
-        .timeout(PING_TIMEOUT)
-        .send()
-        .await;
+    let post = |lease: &crate::client::Lease| {
+        lease
+            .client
+            .post(&ping.url)
+            .headers(headers.clone())
+            .body(ping.body.clone())
+            .timeout(PING_TIMEOUT)
+            .send()
+    };
+    // A ping refused by the provider's edge on a connection the network has
+    // left behind goes again on a new one, as a request would: refused, it
+    // would end keep-warm for this conversation. The edge refused it before
+    // the API saw it, so only the second is billed.
+    let lease = state.upstream.get();
+    let mut result = post(&lease).await;
+    if let Ok(response) = result {
+        let path = ping
+            .url
+            .parse::<http::Uri>()
+            .map(|uri| uri.path().to_string())
+            .unwrap_or_default();
+        result = match crate::upstream::after_edge_refusal(&state.upstream, &lease, response, &path)
+            .await
+        {
+            Ok(crate::upstream::EdgeRefusal::Relay(response)) => Ok(response),
+            Ok(crate::upstream::EdgeRefusal::Retry(fresh)) => post(&fresh).await,
+            Err(error) => Err(error),
+        };
+    }
     let waited = began.elapsed();
 
     let mut event = ProxyRequestEvent {

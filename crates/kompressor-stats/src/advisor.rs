@@ -301,10 +301,11 @@ impl StatsReader {
         from_ms: i64,
         to_ms: i64,
     ) -> Result<AdvisorReport, StatsError> {
-        // No snapshot of its own: the prefix report takes one, and SQLite has
-        // no nested read transactions. The reads after it may see a few rows
-        // more, which moves an estimate by less than its own error.
-        let prefix = self.prefix(tenant, from_ms, to_ms)?;
+        // Everything here comes from the rows the prefix report reads. Asking
+        // for that report, the cache report and the losses one after another
+        // read the window's requests three times and its observations twice.
+        let _snapshot = self.conn.unchecked_transaction()?;
+        let (prefix, source) = self.prefix_with_rows(tenant, from_ms, to_ms)?;
         let mut report = AdvisorReport {
             tenant: tenant.to_string(),
             from_ms,
@@ -318,20 +319,23 @@ impl StatsReader {
             advice: Vec::new(),
             effects: Effects::default(),
         };
-        if !prefix.available {
+        let Some(source) = source else {
             return Ok(report);
-        }
-        let cache = self.cache(tenant, from_ms, to_ms, 0, None)?;
+        };
+        let cache = source.cache.report(tenant, from_ms, to_ms, 0, None);
         let input_cost = cache.clients.cost;
         report.input_cost = input_cost;
         report.truncated |= cache.truncated;
 
-        let (losses, _) = self.cache_losses(tenant, from_ms, to_ms)?;
         let mut lapse_cost = 0.0;
         let mut lapse_tokens = 0i64;
         let mut lapses = 0u64;
         let mut lapsed: HashSet<&str> = HashSet::new();
-        for loss in losses.iter().filter(|loss| loss.cause == Cause::TtlExpiry) {
+        for loss in source
+            .losses
+            .iter()
+            .filter(|loss| loss.cause == Cause::TtlExpiry)
+        {
             lapses += 1;
             lapse_cost += loss.cost;
             lapse_tokens += loss.lost_tokens;
@@ -340,9 +344,8 @@ impl StatsReader {
             }
         }
 
-        let (rows, _) = self.prefix_rows(tenant, from_ms, to_ms)?;
         let mut sums = Sums::default();
-        for row in &rows {
+        for row in &source.observed {
             let seen = &row.observation;
             if let (Some(keyed), Some(read)) = (seen.client_cache_key, row.read) {
                 let side = if keyed {

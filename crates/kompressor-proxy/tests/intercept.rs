@@ -217,3 +217,41 @@ async fn a_request_that_is_not_connect_is_refused_in_http() {
     let _ = stop_tx.send(());
     let _ = std::fs::remove_dir_all(&ca_dir);
 }
+
+#[tokio::test]
+async fn a_client_that_stalls_in_the_handshake_is_let_go() {
+    let ca_dir = temp_dir("stalled");
+    let intercept = Intercept::bind(
+        "127.0.0.1:0",
+        &["api.anthropic.com".to_string()],
+        &ca_dir,
+        &["http/1.1".to_string()],
+        8,
+    )
+    .await
+    .expect("bind");
+    let proxy = intercept.address();
+    tokio::spawn(intercept.serve(router(), std::future::pending()));
+
+    let mut client = TcpStream::connect(proxy).await.unwrap();
+    client
+        .write_all(b"CONNECT api.anthropic.com:443 HTTP/1.1\r\n\r\n")
+        .await
+        .unwrap();
+    let mut reply = Vec::new();
+    while !reply.ends_with(b"\r\n\r\n") {
+        reply.push(client.read_u8().await.expect("a reply to CONNECT"));
+    }
+    assert!(reply.starts_with(b"HTTP/1.1 200"));
+
+    // The client says nothing more and keeps its socket open.
+    tokio::time::pause();
+    let closed = tokio::time::timeout(
+        std::time::Duration::from_secs(300),
+        client.read(&mut [0u8; 1]),
+    )
+    .await
+    .expect("the listener closed the connection");
+    assert_eq!(closed.unwrap(), 0);
+    let _ = std::fs::remove_dir_all(&ca_dir);
+}

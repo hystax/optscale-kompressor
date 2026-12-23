@@ -22,6 +22,7 @@ pub(crate) fn context(config: &Config) -> RunContext {
             "prompt_cache_key":p.prompt_cache_key,
             "tools_order":p.tools_order,
             "sticky_beta":p.sticky_beta,
+            "retrieve_replay":p.retrieve_replay,
             "tools_compact":p.tools_compact,
             "reasoning_elide_models":p.reasoning_elide_models,
             "cold_recompact":p.cold_recompact,
