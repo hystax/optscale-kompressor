@@ -626,11 +626,6 @@ impl AppCore {
         if refs.is_empty() {
             return true;
         }
-        let pairs: Vec<_> = refs
-            .pairs()
-            .iter()
-            .map(|(id, fragment)| (*id, fragment.clone()))
-            .collect();
         let base = PutMeta::new(Kind::Text)
             .with_ttl(options.ref_ttl_seconds)
             // Saturating, as `with_ttl` already is. `validate()` accepts any
@@ -647,11 +642,12 @@ impl AppCore {
         // One batch per kind: the store records a kind per `PutMeta`, and a
         // request's fragments come out of payloads of different types.
         let mut by_kind: Vec<(Kind, Vec<_>)> = Vec::new();
-        for pair in &pairs {
-            let kind = refs.kind_of(&pair.0);
+        for (id, fragment) in refs.pairs() {
+            let kind = refs.kind_of(id);
+            let pair = (*id, fragment.clone());
             match by_kind.iter_mut().find(|(k, _)| *k == kind) {
-                Some((_, group)) => group.push(pair.clone()),
-                None => by_kind.push((kind, vec![pair.clone()])),
+                Some((_, group)) => group.push(pair),
+                None => by_kind.push((kind, vec![pair])),
             }
         }
         for (kind, group) in &by_kind {
@@ -673,11 +669,15 @@ impl AppCore {
         // Comparing the bytes as well would mean an equality pass over every
         // fragment on every request — up to `max_ref_bytes` each, now a
         // mebibyte — for a difference the id already excludes.
-        for (id, fragment) in &pairs {
-            match self.refs.verify(&identity.tenant, id) {
-                Ok(Lookup::Hit(record)) if record.fragment.len() == fragment.len() => {}
-                other => {
-                    tracing::warn!(handle = %id, ?other, "newly emitted fragment is not retrievable");
+        for (_, group) in &by_kind {
+            match self.refs.first_unretained(&identity.tenant, group) {
+                Ok(None) => {}
+                Ok(Some(id)) => {
+                    tracing::warn!(handle = %id, "newly emitted fragment is not retrievable");
+                    return false;
+                }
+                Err(error) => {
+                    tracing::warn!(%error, "could not verify newly emitted fragments");
                     return false;
                 }
             }

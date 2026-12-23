@@ -33,7 +33,7 @@ use std::collections::{BTreeMap, HashMap};
 
 use serde::{Deserialize, Serialize};
 
-use super::{Cause, TurnKind, Walk, loss_cost, step};
+use super::{CacheRows, Cause, TurnKind, Walk, loss_cost, step};
 use crate::live::bucket_for;
 use crate::{StatsError, StatsReader};
 
@@ -232,7 +232,7 @@ impl StatsReader {
         conversations: usize,
     ) -> Result<CompressionCacheReport, StatsError> {
         let _snapshot = self.conn.unchecked_transaction()?;
-        let (rows, truncated) = self.cache_rows(tenant, from_ms, to_ms)?;
+        let CacheRows { rows, truncated } = self.cache_rows(tenant, from_ms, to_ms)?;
         // A run is filed when the engine finishes, a little before the
         // request it belongs to; widen the window by a minute to catch it.
         let runs = self.runs(tenant, from_ms - 60_000, to_ms)?;

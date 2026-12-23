@@ -346,6 +346,14 @@ impl<S: RefStore> RefStore for CachedRefStore<S> {
         self.inner.verify(tenant, id)
     }
 
+    fn first_unretained(
+        &self,
+        tenant: &Tenant,
+        refs: &[(RefId, String)],
+    ) -> Result<Option<RefId>, StoreError> {
+        self.inner.first_unretained(tenant, refs)
+    }
+
     fn touch_many(&self, tenant: &Tenant, ids: &[RefId]) -> Result<usize, StoreError> {
         let mut cached_hits = 0;
         {

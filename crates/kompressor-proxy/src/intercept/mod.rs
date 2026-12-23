@@ -151,6 +151,7 @@ impl Intercept {
         }
 
         tokio::pin!(shutdown);
+        let mut refused = AcceptErrors::default();
         loop {
             let accepted = tokio::select! {
                 _ = &mut shutdown => break,
@@ -159,7 +160,12 @@ impl Intercept {
             let (stream, peer) = match accepted {
                 Ok(pair) => pair,
                 Err(error) => {
-                    tracing::warn!(%error, "intercept accept failed");
+                    if let Some(pause) = refused.pause_after(&error) {
+                        tokio::select! {
+                            _ = &mut shutdown => break,
+                            _ = tokio::time::sleep(pause) => {}
+                        }
+                    }
                     continue;
                 }
             };
@@ -175,6 +181,55 @@ impl Intercept {
     }
 }
 
+/// How long the accept loop waits after an error that is the process's own.
+const ACCEPT_PAUSE: std::time::Duration = std::time::Duration::from_secs(1);
+
+/// How often such an error is logged while it lasts.
+const ACCEPT_WARN_EVERY: std::time::Duration = std::time::Duration::from_secs(30);
+
+/// What the accept loop does about errors.
+///
+/// Out of descriptors, `accept` fails at once and leaves the connection
+/// queued, so retrying at once fails again: measured at half a million
+/// warnings and 110 MB of log a second, on a full core, until something closed.
+#[derive(Default)]
+struct AcceptErrors {
+    warned: Option<tokio::time::Instant>,
+    unlogged: u64,
+}
+
+impl AcceptErrors {
+    /// Log `error` if it is due, and say how long to wait before accepting
+    /// again. `None` where only the one connection failed.
+    fn pause_after(&mut self, error: &std::io::Error) -> Option<std::time::Duration> {
+        use std::io::ErrorKind;
+        if matches!(
+            error.kind(),
+            ErrorKind::ConnectionRefused
+                | ErrorKind::ConnectionAborted
+                | ErrorKind::ConnectionReset
+        ) {
+            tracing::debug!(%error, "a connection was gone before it was accepted");
+            return None;
+        }
+        if self
+            .warned
+            .is_none_or(|at| at.elapsed() >= ACCEPT_WARN_EVERY)
+        {
+            tracing::warn!(%error, unlogged = self.unlogged, "intercept accept failed");
+            self.warned = Some(tokio::time::Instant::now());
+            self.unlogged = 0;
+        } else {
+            self.unlogged += 1;
+        }
+        Some(ACCEPT_PAUSE)
+    }
+}
+
+/// How long a client has to finish the TLS handshake. Like the `CONNECT`
+/// before it, a client that stops half way must not hold a socket for ever.
+const TLS_HANDSHAKE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(15);
+
 /// How long a client has to send its `CONNECT` request line and headers.
 const CONNECT_READ_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(15);
 
@@ -186,6 +241,7 @@ async fn handle(
     authority: Arc<Authority>,
     router: Router,
 ) -> std::io::Result<()> {
+    tunnel::keep_alive(&stream);
     // A client that connects and says nothing must not hold a task and a
     // socket for ever: nothing has been authenticated yet, so the wait is
     // bounded. Dropping the future closes the connection.
@@ -212,6 +268,7 @@ async fn handle(
                 return Ok(());
             }
         };
+        tunnel::keep_alive(&upstream);
         connect::accept(reader.get_mut()).await?;
         let copied = tunnel::relay(&mut reader, &mut upstream).await?;
         tracing::debug!(host = %target.host, sent = copied.0, received = copied.1, "tunnelled");
@@ -236,9 +293,14 @@ async fn handle(
         .iter()
         .map(|p| String::from_utf8_lossy(p).into_owned())
         .collect();
-    let tls = match TlsAcceptor::from(config).accept(reader).await {
-        Ok(tls) => tls,
-        Err(error) => {
+    let handshake = TlsAcceptor::from(config).accept(reader);
+    let tls = match tokio::time::timeout(TLS_HANDSHAKE_TIMEOUT, handshake).await {
+        Ok(Ok(tls)) => tls,
+        Err(_) => {
+            tracing::debug!(host = %target.host, "the client did not finish its TLS handshake");
+            return Ok(());
+        }
+        Ok(Err(error)) => {
             // Two causes, and they are indistinguishable from this side: the
             // client rejected the certificate, or it offered an ALPN protocol
             // this listener does not advertise. Both end as a handshake EOF.
@@ -273,4 +335,31 @@ async fn handle(
         tracing::debug!(host = %target.host, %error, "intercepted connection ended");
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::{Error, ErrorKind};
+
+    #[tokio::test(start_paused = true)]
+    async fn running_out_of_descriptors_pauses_the_loop_and_is_logged_now_and_then() {
+        let mut errors = AcceptErrors::default();
+        let full = Error::other("Too many open files");
+        for _ in 0..10 {
+            assert_eq!(errors.pause_after(&full), Some(ACCEPT_PAUSE));
+            tokio::time::advance(ACCEPT_PAUSE).await;
+        }
+        assert_eq!(errors.unlogged, 9, "one line for the lot");
+        tokio::time::advance(ACCEPT_WARN_EVERY).await;
+        errors.pause_after(&full);
+        assert_eq!(errors.unlogged, 0, "and another once it is due");
+    }
+
+    #[test]
+    fn one_client_giving_up_does_not_hold_the_others() {
+        let mut errors = AcceptErrors::default();
+        let gone = Error::from(ErrorKind::ConnectionAborted);
+        assert_eq!(errors.pause_after(&gone), None);
+    }
 }

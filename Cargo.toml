@@ -7,7 +7,7 @@ resolver = "3"
 members = ["crates/*"]
 
 [workspace.package]
-version = "2.7.3"
+version = "2.7.4"
 edition = "2024"
 rust-version = "1.95"
 license = "MIT"
@@ -51,6 +51,10 @@ tower = "0.5"
 tower-http = { version = "0.7", features = ["trace", "limit", "timeout", "request-id", "util"] }
 hyper-util = { version = "0.1", features = ["server", "server-auto", "service", "tokio"] }
 ring = "0.17"
+# Both already in the tree, through tokio and fs4: keepalive on tunnelled
+# sockets, and the open-file limit, without `unsafe` here.
+socket2 = "0.6"
+rustix = { version = "1", features = ["process"] }
 pem = "4"
 time = { version = "0.3", default-features = false, features = ["std"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }

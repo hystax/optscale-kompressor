@@ -208,6 +208,11 @@ but it leaves the proxy and CA variables alone, and honours them.
 already trusted through a certificate store the client uses. Do not disable TLS
 certificate verification.
 
+`~/.claude/settings.json` is read by **every** Claude Code client, not just
+Desktop: the CLI, editor extensions and other front ends such as T3 Code pick up
+the same `env` and go through the intercept listener too. That is usually what
+you want, but it means a problem on this listener shows up in all of them.
+
 **Fully quit and reopen Claude Desktop, then start a new local Code session.**
 
 ### Why disable Message Threads?
@@ -258,6 +263,7 @@ statistics; join `optimization_events` and `proxy_requests` by `request_id`.
 | `intercept is listening with no intercept_hosts` | `intercept_hosts` is empty, so every connection is tunnelled. Traffic passes through unread, so none of it is compressed. |
 | Claude works but old tool results stay full | Check `CLAUDE_CODE_TETHER_LIVE=0`, restart Desktop, and use a fresh session. |
 | Requests still bypass the listener | Check other environment/settings overrides, lowercase proxy variables, and `NO_PROXY` bypasses. |
+| HTTP 403 "Request blocked before it reached Anthropic's API" right after a VPN (re)connect, while `curl` without the proxy gets 401 | A pooled upstream connection opened before the VPN came up still leaves on the old route, and Anthropic's edge refuses that network (`{"error":{"type":"forbidden"}}`). Kompressor replaces its upstream client on such a refusal and sends the request once more on a new connection, and every `proxy.upstream_reconnect_interval` (default `5m`) regardless. If it persists, the new connection is refused too: check the VPN's routing. `RUST_LOG=kompressor_proxy=debug` logs the address each upstream answer came from. Restarting Kompressor also drops every pooled connection. |
 
 **Two things decide whether such a test can show you anything.**
 

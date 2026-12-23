@@ -371,6 +371,30 @@ impl StatsWriter {
                     )?
                     .execute(params![tenant, request_id])?;
                 }
+                Event::Replayed {
+                    tenant,
+                    request_id,
+                    tokens,
+                    chars,
+                } => {
+                    // The newest row, because a client may reuse a request id.
+                    // One already archived is left alone: the event is queued
+                    // right behind its row, so that takes a row stamped past
+                    // the retention window as it was written.
+                    tx.prepare_cached(
+                        "UPDATE optimization_events
+                         SET tokens_out = tokens_out + ?3, chars_out = chars_out + ?4
+                         WHERE id = (SELECT MAX(id) FROM optimization_events
+                                     WHERE tenant = ?1 AND request_id = ?2)
+                           AND rolled_up = 0 AND analysis_archived = 0",
+                    )?
+                    .execute(params![
+                        tenant,
+                        request_id,
+                        i64::from(*tokens),
+                        *chars as i64
+                    ])?;
+                }
                 Event::Backup(e) => insert_backup(&tx, e)?,
                 Event::Maintenance(e) => insert_maintenance(&tx, e)?,
                 Event::StoreSample {
@@ -499,8 +523,8 @@ fn insert_context(
     context: Option<&crate::context::RunContext>,
 ) -> Result<(), StatsError> {
     let json = context.map(serde_json::to_string).transpose()?;
-    conn.execute("INSERT INTO request_context(tenant,request_id,time_ms,model,mode,context) VALUES (?1,?2,?3,?4,?5,?6)
-    ON CONFLICT(tenant,request_id) DO UPDATE SET model=coalesce(excluded.model,request_context.model),mode=coalesce(excluded.mode,request_context.mode),context=coalesce(request_context.context,excluded.context)",params![tenant,request_id,time,model,mode,json])?;
+    conn.prepare_cached("INSERT INTO request_context(tenant,request_id,time_ms,model,mode,context) VALUES (?1,?2,?3,?4,?5,?6)
+    ON CONFLICT(tenant,request_id) DO UPDATE SET model=coalesce(excluded.model,request_context.model),mode=coalesce(excluded.mode,request_context.mode),context=coalesce(request_context.context,excluded.context)")?.execute(params![tenant,request_id,time,model,mode,json])?;
     Ok(())
 }
 

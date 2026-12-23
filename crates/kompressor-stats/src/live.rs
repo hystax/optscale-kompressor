@@ -11,10 +11,12 @@
 //! [`crate::DEFAULT_FLUSH_INTERVAL`] (100 ms), so a request is visible here a
 //! fraction of a second after it finishes.
 
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+
 use serde::{Deserialize, Serialize};
 
 use crate::StatsError;
-use crate::reader::{ProviderCoverage, RetrievalSummary, StatsReader, TypeCoverage, ratio};
+use crate::reader::{ProviderCoverage, RetrievalSummary, StatsReader, TypeCoverage, ratio, text};
 
 /// The trailing windows [`LiveSnapshot::rates`] reports, widest last.
 pub const RATE_WINDOWS: &[(&str, i64)] = &[("1m", 60_000), ("5m", 300_000), ("15m", 900_000)];
@@ -203,6 +205,98 @@ pub fn bucket_for(window_ms: i64) -> i64 {
     }
 }
 
+/// What one live snapshot covers.
+struct Window<'a> {
+    tenant: &'a str,
+    from_ms: i64,
+    to_ms: i64,
+    /// The window's start or the widest rate window's, whichever is earlier.
+    scan_from: i64,
+    bucket_ms: i64,
+}
+
+impl Window<'_> {
+    /// Buckets are aligned to the window's start, so the first point is the
+    /// start of the window and the last one holds "now".
+    fn bucket(&self, time_ms: i64) -> i64 {
+        self.from_ms + ((time_ms - self.from_ms) / self.bucket_ms) * self.bucket_ms
+    }
+}
+
+#[derive(Clone, Copy, Default)]
+struct Sums {
+    requests: u64,
+    tokens_in: i64,
+    tokens_out: i64,
+}
+
+impl Sums {
+    fn add(&mut self, tokens_in: i64, tokens_out: i64) {
+        self.requests += 1;
+        self.tokens_in += tokens_in;
+        self.tokens_out += tokens_out;
+    }
+
+    fn saved(&self) -> i64 {
+        self.tokens_in - self.tokens_out
+    }
+}
+
+/// Counts kept in a JSON object per row (`{"json":2,"log":1}`), added up. Few
+/// distinct objects cover a window, so rows are counted by their text and each
+/// text is parsed once.
+#[derive(Default)]
+struct JsonCounts(HashMap<String, i64>);
+
+impl JsonCounts {
+    fn count(&mut self, object: Option<&str>) {
+        let Some(object) = object else { return };
+        match self.0.get_mut(object) {
+            Some(rows) => *rows += 1,
+            None => {
+                self.0.insert(object.to_owned(), 1);
+            }
+        }
+    }
+
+    /// The total per key, largest first and then by name.
+    fn unfold(self) -> Vec<(String, i64)> {
+        let mut totals: BTreeMap<String, i64> = BTreeMap::new();
+        for (object, rows) in self.0 {
+            let counts: BTreeMap<String, i64> = serde_json::from_str(&object).unwrap_or_default();
+            for (key, n) in counts {
+                *totals.entry(key).or_default() += n * rows;
+            }
+        }
+        let mut totals: Vec<_> = totals.into_iter().collect();
+        totals.sort_by_key(|(_, n)| std::cmp::Reverse(*n));
+        totals
+    }
+}
+
+/// Everything one pass over the compressions fills.
+#[derive(Default)]
+struct Runs {
+    totals: LiveTotals,
+    rates: Vec<Sums>,
+    timeline: BTreeMap<i64, TimelinePoint>,
+    /// Per provider: its sums, and the hosts its requests went to.
+    providers: Vec<(String, Sums, BTreeSet<String>)>,
+    models: Vec<(String, Sums)>,
+    content_types: JsonCounts,
+    skipped: JsonCounts,
+    /// Whether any compression came from a surface other than the proxy.
+    other_surfaces: bool,
+    /// The providers each request id was compressed for, by position.
+    requests: HashMap<Box<str>, Vec<usize>>,
+}
+
+/// Everything one pass over the proxy rows fills.
+struct LiveProxy {
+    stats: UpstreamStats,
+    rates: Vec<u64>,
+}
+
 impl StatsReader {
     /// Snapshot `[from_ms, to_ms)` for `tenant`, with the `recent` latest
     /// requests and trailing rates measured back from `to_ms`.
@@ -219,73 +313,103 @@ impl StatsReader {
         // timeline or recent list from the next, which do not add up.
         let tx = self.conn.unchecked_transaction()?;
 
-        // The totals and the trailing rates come from one pass over the wider
-        // of the window and the longest rate window, with each figure a
-        // conditional sum, rather than one scan per figure.
         let widest = RATE_WINDOWS.iter().map(|(_, w)| *w).max().unwrap_or(0);
-        let scan_from = from_ms.min(to_ms - widest);
-        let rate_from: Vec<i64> = RATE_WINDOWS.iter().map(|(_, w)| to_ms - w).collect();
-        let (totals_row, rate_rows) =
-            self.live_compressions(tenant, from_ms, to_ms, scan_from, &rate_from)?;
-        let (proxy_requests, rate_proxy) =
-            self.live_proxy_counts(tenant, from_ms, to_ms, scan_from, &rate_from)?;
-        let (_, _, retrieved_tokens) = self.retrieval_totals(
-            "tenant = ?1 AND time_ms >= ?2 AND time_ms < ?3",
-            (tenant, from_ms, to_ms),
-        )?;
-        let [
-            requests,
-            tokens_in,
-            tokens_out,
-            messages_total,
-            messages_compressed,
-            refs_emitted,
-        ] = totals_row.0;
-        let engine_ms_total = totals_row.1;
-        let requests = requests.max(0) as u64;
-        let saved_gross = tokens_in - tokens_out;
-        let totals = LiveTotals {
-            compressions: requests,
-            proxy_requests,
-            messages_total,
-            messages_compressed,
-            tokens_in,
-            tokens_out,
-            saved_gross,
-            retrieved_tokens,
-            saved_net: saved_gross - retrieved_tokens,
-            ratio: ratio(saved_gross, tokens_in),
-            refs_emitted,
-            engine_ms_total,
-            engine_ms_avg: if requests > 0 {
-                engine_ms_total / requests as f64
-            } else {
-                0.0
-            },
+        let window = Window {
+            tenant,
+            from_ms,
+            to_ms,
+            scan_from: from_ms.min(to_ms - widest),
+            bucket_ms,
         };
+        // Each table is read once and every panel filled as its rows pass. A
+        // statement per panel read the window's compressions seven times and
+        // its proxy rows four times, on a page that polls every two seconds.
+        let mut runs = self.live_runs(&window)?;
+        let upstream = self.live_proxy(&window, &mut runs)?;
+        let retrievals = self.retrievals(tenant, from_ms, to_ms)?;
+
+        let retrieved_tokens = retrievals.retrieved_tokens;
+        let mut totals = runs.totals;
+        totals.proxy_requests = upstream.stats.requests;
+        totals.saved_gross = totals.tokens_in - totals.tokens_out;
+        totals.retrieved_tokens = retrieved_tokens;
+        totals.saved_net = totals.saved_gross - retrieved_tokens;
+        totals.ratio = ratio(totals.saved_gross, totals.tokens_in);
+        if totals.compressions > 0 {
+            totals.engine_ms_avg = totals.engine_ms_total / totals.compressions as f64;
+        }
 
         let rates = RATE_WINDOWS
             .iter()
-            .zip(rate_rows)
-            .zip(rate_proxy)
-            .map(
-                |(((label, width), (compressions, tokens_in, saved_gross)), proxy_requests)| {
-                    let minutes = *width as f64 / 60_000.0;
-                    let compressions = compressions.max(0) as u64;
-                    // A proxy-only deployment counts its traffic in proxy rows; an
-                    // API-only one has none. Whichever is larger is the request rate.
-                    let requests = proxy_requests.max(compressions);
-                    RateWindow {
-                        window: label.to_string(),
-                        compressions,
-                        proxy_requests,
-                        tokens_in,
-                        saved_gross,
-                        requests_per_min: requests as f64 / minutes,
-                        saved_per_min: saved_gross as f64 / minutes,
-                    }
-                },
-            )
+            .zip(&runs.rates)
+            .zip(&upstream.rates)
+            .map(|(((label, width), run), proxy_requests)| {
+                let minutes = *width as f64 / 60_000.0;
+                // A proxy-only deployment counts its traffic in proxy rows; an
+                // API-only one has none. Whichever is larger is the request rate.
+                let requests = (*proxy_requests).max(run.requests);
+                RateWindow {
+                    window: label.to_string(),
+                    compressions: run.requests,
+                    proxy_requests: *proxy_requests,
+                    tokens_in: run.tokens_in,
+                    saved_gross: run.saved(),
+                    requests_per_min: requests as f64 / minutes,
+                    saved_per_min: run.saved() as f64 / minutes,
+                }
+            })
+            .collect();
+
+        let mut by_provider: Vec<ProviderCoverage> = runs
+            .providers
+            .into_iter()
+            .map(|(provider, run, hosts)| ProviderCoverage {
+                provider,
+                requests: run.requests as i64,
+                tokens_in: run.tokens_in,
+                tokens_out: run.tokens_out,
+                saved: run.saved(),
+                ratio: ratio(run.saved(), run.tokens_in),
+                hosts: hosts.into_iter().collect(),
+            })
+            .collect();
+        by_provider.sort_by(|a, b| {
+            b.tokens_in
+                .cmp(&a.tokens_in)
+                .then_with(|| a.provider.cmp(&b.provider))
+        });
+        let mut by_model: Vec<ModelCoverage> = runs
+            .models
+            .into_iter()
+            .map(|(model, run)| ModelCoverage {
+                model,
+                compressions: run.requests,
+                tokens_in: run.tokens_in,
+                tokens_out: run.tokens_out,
+                saved: run.saved(),
+                ratio: ratio(run.saved(), run.tokens_in),
+            })
+            .collect();
+        by_model.sort_by(|a, b| {
+            b.tokens_in
+                .cmp(&a.tokens_in)
+                .then_with(|| a.model.cmp(&b.model))
+        });
+        let types = runs.content_types.unfold();
+        let messages: i64 = types.iter().map(|(_, n)| n).sum();
+        let by_type = types
+            .into_iter()
+            .map(|(content_type, n)| TypeCoverage {
+                content_type,
+                messages: n,
+                share: ratio(n, messages),
+            })
+            .collect();
+        let skipped_by_reason = runs
+            .skipped
+            .unfold()
+            .into_iter()
+            .map(|(reason, messages)| SkipReason { reason, messages })
             .collect();
 
         let snapshot = LiveSnapshot {
@@ -295,320 +419,190 @@ impl StatsReader {
             bucket_ms,
             totals,
             rates,
-            timeline: self.timeline(tenant, from_ms, to_ms, bucket_ms)?,
-            upstream: self.upstream(tenant, from_ms, to_ms)?,
-            by_provider: self.by_provider(tenant, from_ms, to_ms)?,
-            by_model: self.by_model(tenant, from_ms, to_ms)?,
-            by_type: self.by_type(tenant, from_ms, to_ms)?,
-            skipped_by_reason: self.skipped(tenant, from_ms, to_ms)?,
-            retrievals: self.retrievals(tenant, from_ms, to_ms)?,
-            recent: self.recent(tenant, from_ms, to_ms, recent)?,
+            timeline: runs
+                .timeline
+                .into_iter()
+                .map(|(bucket_ms, point)| TimelinePoint {
+                    bucket_ms,
+                    saved_gross: point.tokens_in - point.tokens_out,
+                    ..point
+                })
+                .collect(),
+            upstream: upstream.stats,
+            by_provider,
+            by_model,
+            by_type,
+            skipped_by_reason,
+            retrievals,
+            recent: self.recent(tenant, from_ms, to_ms, recent, runs.other_surfaces)?,
         };
         tx.commit()?;
         Ok(snapshot)
     }
 
-    /// Window totals of `optimization_events` (count, tokens in/out, messages
-    /// total/compressed, refs, engine ms) and, per trailing rate window
-    /// starting at `rate_from[i]`, (count, tokens in, saved) — one pass over
-    /// `[scan_from, to_ms)`.
-    #[allow(clippy::type_complexity)]
-    fn live_compressions(
-        &self,
-        tenant: &str,
-        from_ms: i64,
-        to_ms: i64,
-        scan_from: i64,
-        rate_from: &[i64],
-    ) -> Result<(([i64; 6], f64), Vec<(i64, i64, i64)>), StatsError> {
-        let mut columns = String::from(
-            "COALESCE(SUM(time_ms >= ?2), 0),
-             COALESCE(SUM(CASE WHEN time_ms >= ?2 THEN tokens_in END), 0),
-             COALESCE(SUM(CASE WHEN time_ms >= ?2 THEN (CASE WHEN coalesce(outcome,'') = 'discarded' THEN tokens_in ELSE tokens_out END) END), 0),
-             COALESCE(SUM(CASE WHEN time_ms >= ?2 THEN messages_total END), 0),
-             COALESCE(SUM(CASE WHEN time_ms >= ?2 THEN messages_compressed END), 0),
-             COALESCE(SUM(CASE WHEN time_ms >= ?2 THEN refs_emitted END), 0),
-             COALESCE(SUM(CASE WHEN time_ms >= ?2 THEN engine_ms END), 0.0)",
-        );
-        let mut values: Vec<rusqlite::types::Value> = vec![
-            tenant.to_string().into(),
-            from_ms.into(),
-            to_ms.into(),
-            scan_from.into(),
-        ];
-        for start in rate_from {
-            values.push((*start).into());
-            let n = values.len();
-            columns.push_str(&format!(
-                ", COALESCE(SUM(time_ms >= ?{n}), 0),
-                   COALESCE(SUM(CASE WHEN time_ms >= ?{n} THEN tokens_in END), 0),
-                   COALESCE(SUM(CASE WHEN time_ms >= ?{n} THEN tokens_in - (CASE WHEN coalesce(outcome,'') = 'discarded' THEN tokens_in ELSE tokens_out END) END), 0)"
-            ));
-        }
-        let sql = format!(
-            "SELECT {columns} FROM optimization_events
-             WHERE tenant = ?1 AND time_ms >= ?4 AND time_ms < ?3"
-        );
-        Ok(self.conn.prepare_cached(&sql)?.query_row(
-            rusqlite::params_from_iter(values),
-            |row| {
-                let mut totals = [0i64; 6];
-                for (i, slot) in totals.iter_mut().enumerate() {
-                    *slot = row.get(i)?;
-                }
-                let engine: f64 = row.get(6)?;
-                let mut rates = Vec::with_capacity(rate_from.len());
-                for i in 0..rate_from.len() {
-                    let at = 7 + 3 * i;
-                    rates.push((row.get(at)?, row.get(at + 1)?, row.get(at + 2)?));
-                }
-                Ok(((totals, engine), rates))
-            },
-        )?)
-    }
-
-    /// Proxy rows in the window and in each trailing rate window, from one
-    /// pass that the `(tenant, time_ms)` index answers on its own.
-    fn live_proxy_counts(
-        &self,
-        tenant: &str,
-        from_ms: i64,
-        to_ms: i64,
-        scan_from: i64,
-        rate_from: &[i64],
-    ) -> Result<(u64, Vec<u64>), StatsError> {
-        let mut columns = String::from("COALESCE(SUM(time_ms >= ?2), 0)");
-        let mut values: Vec<rusqlite::types::Value> = vec![
-            tenant.to_string().into(),
-            from_ms.into(),
-            to_ms.into(),
-            scan_from.into(),
-        ];
-        for start in rate_from {
-            values.push((*start).into());
-            columns.push_str(&format!(", COALESCE(SUM(time_ms >= ?{}), 0)", values.len()));
-        }
-        let sql = format!(
-            "SELECT {columns} FROM proxy_requests
-             WHERE tenant = ?1 AND time_ms >= ?4 AND time_ms < ?3"
-        );
-        Ok(self.conn.prepare_cached(&sql)?.query_row(
-            rusqlite::params_from_iter(values),
-            |row| {
-                let count = |i: usize| row.get::<_, i64>(i).map(|v| v.max(0) as u64);
-                let total = count(0)?;
-                let mut rates = Vec::with_capacity(rate_from.len());
-                for i in 0..rate_from.len() {
-                    rates.push(count(1 + i)?);
-                }
-                Ok((total, rates))
-            },
-        )?)
-    }
-
-    fn timeline(
-        &self,
-        tenant: &str,
-        from_ms: i64,
-        to_ms: i64,
-        bucket_ms: i64,
-    ) -> Result<Vec<TimelinePoint>, StatsError> {
-        // Buckets are aligned to the window's start, so the first point is
-        // the start of the window and the last one holds "now".
-        let mut points: std::collections::BTreeMap<i64, TimelinePoint> =
-            std::collections::BTreeMap::new();
+    /// One pass over the window's compressions, for every panel made of them.
+    fn live_runs(&self, window: &Window<'_>) -> Result<Runs, StatsError> {
+        let mut runs = Runs {
+            rates: vec![Sums::default(); RATE_WINDOWS.len()],
+            ..Runs::default()
+        };
+        let mut models: HashMap<String, Sums> = HashMap::new();
         let mut stmt = self.conn.prepare_cached(
-            "SELECT ?2 + ((time_ms - ?2) / ?4) * ?4 AS bucket,
-                    COUNT(*), SUM(tokens_in), SUM((CASE WHEN coalesce(outcome,'') = 'discarded' THEN tokens_in ELSE tokens_out END))
+            "SELECT time_ms, tokens_in,
+                    CASE WHEN outcome = 'discarded' THEN tokens_in ELSE tokens_out END,
+                    messages_total, messages_compressed, refs_emitted, engine_ms,
+                    coalesce(model, ''), coalesce(provider, ''), content_types,
+                    skipped_by_reason, surface <> 'proxy', request_id
              FROM optimization_events
-             WHERE tenant = ?1 AND time_ms >= ?2 AND time_ms < ?3
-             GROUP BY bucket",
+             WHERE tenant = ?1 AND time_ms >= ?2 AND time_ms < ?3",
         )?;
-        let rows = stmt.query_map((tenant, from_ms, to_ms, bucket_ms), |row| {
-            Ok((
-                row.get::<_, i64>(0)?,
-                row.get::<_, i64>(1)?,
-                row.get::<_, i64>(2)?,
-                row.get::<_, i64>(3)?,
-            ))
-        })?;
-        for row in rows {
-            let (bucket, count, tokens_in, tokens_out) = row?;
-            let point = points.entry(bucket).or_default();
-            point.compressions = count.max(0) as u64;
-            point.tokens_in = tokens_in;
-            point.tokens_out = tokens_out;
-            point.saved_gross = tokens_in - tokens_out;
+        let mut rows = stmt.query((window.tenant, window.scan_from, window.to_ms))?;
+        while let Some(row) = rows.next()? {
+            let time_ms: i64 = row.get(0)?;
+            let (tokens_in, tokens_out) = (row.get(1)?, row.get(2)?);
+            for (rate, (_, width)) in runs.rates.iter_mut().zip(RATE_WINDOWS) {
+                if time_ms >= window.to_ms - width {
+                    rate.add(tokens_in, tokens_out);
+                }
+            }
+            if time_ms < window.from_ms {
+                continue;
+            }
+            let totals = &mut runs.totals;
+            totals.compressions += 1;
+            totals.tokens_in += tokens_in;
+            totals.tokens_out += tokens_out;
+            totals.messages_total += row.get::<_, i64>(3)?;
+            totals.messages_compressed += row.get::<_, i64>(4)?;
+            totals.refs_emitted += row.get::<_, i64>(5)?;
+            totals.engine_ms_total += row.get::<_, f64>(6)?;
+
+            let point = runs.timeline.entry(window.bucket(time_ms)).or_default();
+            point.compressions += 1;
+            point.tokens_in += tokens_in;
+            point.tokens_out += tokens_out;
+
+            let model = text(row, 7)?.unwrap_or_default();
+            match models.get_mut(model) {
+                Some(sums) => sums.add(tokens_in, tokens_out),
+                None => models
+                    .entry(model.to_owned())
+                    .or_default()
+                    .add(tokens_in, tokens_out),
+            }
+            let provider = text(row, 8)?.unwrap_or_default();
+            // A handful of providers at most: a scan beats hashing the name.
+            let at = match runs.providers.iter().position(|p| p.0 == provider) {
+                Some(at) => at,
+                None => {
+                    runs.providers
+                        .push((provider.to_owned(), Sums::default(), BTreeSet::new()));
+                    runs.providers.len() - 1
+                }
+            };
+            runs.providers[at].1.add(tokens_in, tokens_out);
+            runs.content_types.count(text(row, 9)?);
+            runs.skipped.count(text(row, 10)?);
+            runs.other_surfaces |= row.get::<_, bool>(11)?;
+            let request = text(row, 12)?.unwrap_or_default();
+            match runs.requests.get_mut(request) {
+                Some(providers) if !providers.contains(&at) => providers.push(at),
+                Some(_) => {}
+                None => {
+                    runs.requests.insert(request.into(), vec![at]);
+                }
+            }
         }
-        let mut stmt = self.conn.prepare_cached(
-            "SELECT ?2 + ((time_ms - ?2) / ?4) * ?4 AS bucket, COUNT(*)
-             FROM proxy_requests
-             WHERE tenant = ?1 AND time_ms >= ?2 AND time_ms < ?3
-             GROUP BY bucket",
-        )?;
-        let rows = stmt.query_map((tenant, from_ms, to_ms, bucket_ms), |row| {
-            Ok((row.get::<_, i64>(0)?, row.get::<_, i64>(1)?))
-        })?;
-        for row in rows {
-            let (bucket, count) = row?;
-            points.entry(bucket).or_default().proxy_requests = count.max(0) as u64;
-        }
-        Ok(points
-            .into_iter()
-            .map(|(bucket_ms, mut point)| {
-                point.bucket_ms = bucket_ms;
-                point
-            })
-            .collect())
+        runs.models = models.into_iter().collect();
+        Ok(runs)
     }
 
-    fn upstream(
-        &self,
-        tenant: &str,
-        from_ms: i64,
-        to_ms: i64,
-    ) -> Result<UpstreamStats, StatsError> {
-        let (mut stats, billed_input) = self.conn.query_row(
-            "SELECT COUNT(*),
-                    COALESCE(SUM(status BETWEEN 200 AND 299), 0),
-                    COALESCE(SUM(status BETWEEN 300 AND 399), 0),
-                    COALESCE(SUM(status BETWEEN 400 AND 499), 0),
-                    COALESCE(SUM(status >= 500), 0),
-                    COALESCE(SUM(status IS NULL), 0),
-                    COALESCE(SUM(error IS NOT NULL AND error <> ''), 0),
-                    COALESCE(SUM(stream), 0),
-                    COALESCE(SUM(prompt_tokens IS NOT NULL), 0),
-                    COALESCE(SUM(prompt_tokens), 0),
-                    COALESCE(SUM(completion_tokens), 0),
-                    COALESCE(SUM(cache_read_tokens), 0),
-                    COALESCE(SUM(cache_write_tokens), 0),
-                    COALESCE(SUM(retrieve_rounds), 0),
-                    COALESCE(SUM(retrieve_tokens_injected), 0),
-                    COALESCE(SUM(CASE WHEN api_family = 'anthropic_messages'
-                                      THEN max(coalesce(prompt_tokens, 0), 0)
-                                           + max(coalesce(cache_read_tokens, 0), 0)
-                                           + max(coalesce(cache_write_tokens, 0), 0)
-                                      ELSE max(coalesce(prompt_tokens, 0),
-                                               coalesce(cache_read_tokens, 0), 0) END), 0)
-             FROM proxy_requests WHERE tenant = ?1 AND time_ms >= ?2 AND time_ms < ?3",
-            (tenant, from_ms, to_ms),
-            |row| {
-                let count = |i: usize| row.get::<_, i64>(i).map(|v| v.max(0) as u64);
-                let billed_input: i64 = row.get(15)?;
-                Ok((
-                    UpstreamStats {
-                        requests: count(0)?,
-                        status_2xx: count(1)?,
-                        status_3xx: count(2)?,
-                        status_4xx: count(3)?,
-                        status_5xx: count(4)?,
-                        no_status: count(5)?,
-                        errors: count(6)?,
-                        streamed: count(7)?,
-                        with_usage: count(8)?,
-                        prompt_tokens: row.get(9)?,
-                        completion_tokens: row.get(10)?,
-                        cache_read_tokens: row.get(11)?,
-                        cache_write_tokens: row.get(12)?,
-                        retrieve_rounds: row.get(13)?,
-                        retrieve_tokens_injected: row.get(14)?,
-                        ..Default::default()
-                    },
-                    billed_input,
-                ))
-            },
-        )?;
+    /// One pass over the window's proxy rows. Adds each to the timeline, and
+    /// its upstream to the provider its request was compressed for.
+    fn live_proxy(&self, window: &Window<'_>, runs: &mut Runs) -> Result<LiveProxy, StatsError> {
+        let mut out = LiveProxy {
+            stats: UpstreamStats::default(),
+            rates: vec![0; RATE_WINDOWS.len()],
+        };
+        let (mut upstream_ms, mut total_ms) = (Vec::new(), Vec::new());
         // Billed input, per row and per family. Anthropic reports fresh input,
         // cache reads and cache writes as three disjoint counts, and their sum
         // is the input; OpenAI's prompt count already contains its cached
         // part. Adding the three for every family put OpenAI's reads in the
         // denominator twice and understated the share — 44% for a prompt that
         // was 80% cached.
-        stats.cache_read_share = ratio(stats.cache_read_tokens, billed_input);
-        (stats.upstream_ms, stats.total_ms) = self.latencies(tenant, from_ms, to_ms)?;
-        Ok(stats)
-    }
-
-    /// Percentiles of `upstream_ms` and `total_ms` by rank.
-    ///
-    /// Neither column is indexed, so each "ORDER BY col LIMIT 1 OFFSET k" the
-    /// earlier version ran was a sort of the whole window — four sorts and a
-    /// count per column, ten statements per snapshot. Reading both columns in
-    /// one pass and ranking them here costs one scan and two in-memory sorts.
-    fn latencies(
-        &self,
-        tenant: &str,
-        from_ms: i64,
-        to_ms: i64,
-    ) -> Result<(Latency, Latency), StatsError> {
-        let mut upstream = Vec::new();
-        let mut total = Vec::new();
+        let mut billed_input = 0;
         let mut stmt = self.conn.prepare_cached(
-            "SELECT upstream_ms, total_ms FROM proxy_requests
-             WHERE tenant = ?1 AND time_ms >= ?2 AND time_ms < ?3
-               AND (upstream_ms IS NOT NULL OR total_ms IS NOT NULL)",
+            "SELECT time_ms, status, error IS NOT NULL AND error <> '', stream, prompt_tokens,
+                    completion_tokens, cache_read_tokens, cache_write_tokens, retrieve_rounds,
+                    retrieve_tokens_injected, api_family = 'anthropic_messages', upstream_ms,
+                    total_ms, request_id, upstream
+             FROM proxy_requests
+             WHERE tenant = ?1 AND time_ms >= ?2 AND time_ms < ?3",
         )?;
-        let mut rows = stmt.query((tenant, from_ms, to_ms))?;
+        let mut rows = stmt.query((window.tenant, window.scan_from, window.to_ms))?;
         while let Some(row) = rows.next()? {
-            if let Some(v) = row.get::<_, Option<f64>>(0)? {
-                upstream.push(v);
+            let time_ms: i64 = row.get(0)?;
+            for (rate, (_, width)) in out.rates.iter_mut().zip(RATE_WINDOWS) {
+                if time_ms >= window.to_ms - width {
+                    *rate += 1;
+                }
             }
-            if let Some(v) = row.get::<_, Option<f64>>(1)? {
-                total.push(v);
+            if time_ms < window.from_ms {
+                continue;
+            }
+            runs.timeline
+                .entry(window.bucket(time_ms))
+                .or_default()
+                .proxy_requests += 1;
+
+            let stats = &mut out.stats;
+            stats.requests += 1;
+            match row.get::<_, Option<i64>>(1)? {
+                None => stats.no_status += 1,
+                Some(200..=299) => stats.status_2xx += 1,
+                Some(300..=399) => stats.status_3xx += 1,
+                Some(400..=499) => stats.status_4xx += 1,
+                Some(500..) => stats.status_5xx += 1,
+                Some(_) => {}
+            }
+            stats.errors += u64::from(row.get::<_, bool>(2)?);
+            stats.streamed += u64::from(row.get::<_, bool>(3)?);
+            let prompt: Option<i64> = row.get(4)?;
+            let read = row.get::<_, Option<i64>>(6)?.unwrap_or(0);
+            let write = row.get::<_, Option<i64>>(7)?.unwrap_or(0);
+            stats.with_usage += u64::from(prompt.is_some());
+            let prompt = prompt.unwrap_or(0);
+            stats.prompt_tokens += prompt;
+            stats.completion_tokens += row.get::<_, Option<i64>>(5)?.unwrap_or(0);
+            stats.cache_read_tokens += read;
+            stats.cache_write_tokens += write;
+            stats.retrieve_rounds += row.get::<_, i64>(8)?;
+            stats.retrieve_tokens_injected += row.get::<_, i64>(9)?;
+            billed_input += if row.get::<_, bool>(10)? {
+                prompt.max(0) + read.max(0) + write.max(0)
+            } else {
+                prompt.max(read).max(0)
+            };
+            upstream_ms.extend(row.get::<_, Option<f64>>(11)?);
+            total_ms.extend(row.get::<_, Option<f64>>(12)?);
+
+            let upstream = text(row, 14)?.unwrap_or_default();
+            if !upstream.is_empty()
+                && let Some(providers) = runs.requests.get(text(row, 13)?.unwrap_or_default())
+            {
+                for at in providers {
+                    let hosts = &mut runs.providers[*at].2;
+                    if !hosts.contains(upstream) {
+                        hosts.insert(upstream.to_owned());
+                    }
+                }
             }
         }
-        Ok((percentiles(upstream), percentiles(total)))
-    }
-
-    fn by_model(
-        &self,
-        tenant: &str,
-        from_ms: i64,
-        to_ms: i64,
-    ) -> Result<Vec<ModelCoverage>, StatsError> {
-        let mut stmt = self.conn.prepare_cached(
-            "SELECT COALESCE(model, ''), COUNT(*), SUM(tokens_in), SUM((CASE WHEN coalesce(outcome,'') = 'discarded' THEN tokens_in ELSE tokens_out END))
-             FROM optimization_events
-             WHERE tenant = ?1 AND time_ms >= ?2 AND time_ms < ?3
-             GROUP BY 1 ORDER BY 3 DESC, 1",
-        )?;
-        let rows = stmt.query_map((tenant, from_ms, to_ms), |row| {
-            let tokens_in: i64 = row.get(2)?;
-            let tokens_out: i64 = row.get(3)?;
-            Ok(ModelCoverage {
-                model: row.get(0)?,
-                compressions: row.get::<_, i64>(1)?.max(0) as u64,
-                tokens_in,
-                tokens_out,
-                saved: tokens_in - tokens_out,
-                ratio: ratio(tokens_in - tokens_out, tokens_in),
-            })
-        })?;
-        rows.map(|row| row.map_err(StatsError::from)).collect()
-    }
-
-    /// Why messages were left alone. The column arrived in a later schema
-    /// version; rows written before it have none and are skipped.
-    fn skipped(
-        &self,
-        tenant: &str,
-        from_ms: i64,
-        to_ms: i64,
-    ) -> Result<Vec<SkipReason>, StatsError> {
-        let mut stmt = self.conn.prepare_cached(
-            "SELECT j.key, SUM(j.value)
-             FROM optimization_events o, json_each(o.skipped_by_reason) AS j
-             WHERE o.tenant = ?1 AND o.time_ms >= ?2 AND o.time_ms < ?3
-               AND o.skipped_by_reason IS NOT NULL AND json_valid(o.skipped_by_reason)
-             GROUP BY j.key ORDER BY 2 DESC, 1",
-        )?;
-        let rows = stmt.query_map((tenant, from_ms, to_ms), |row| {
-            Ok(SkipReason {
-                reason: row.get(0)?,
-                messages: row.get(1)?,
-            })
-        })?;
-        rows.map(|row| row.map_err(StatsError::from)).collect()
+        out.stats.cache_read_share = ratio(out.stats.cache_read_tokens, billed_input);
+        out.stats.upstream_ms = percentiles(upstream_ms);
+        out.stats.total_ms = percentiles(total_ms);
+        Ok(out)
     }
 
     /// The latest `limit` requests: proxy rows, each with the compressions
@@ -620,6 +614,7 @@ impl StatsReader {
         from_ms: i64,
         to_ms: i64,
         limit: usize,
+        other_surfaces: bool,
     ) -> Result<Vec<RecentRequest>, StatsError> {
         if limit == 0 {
             return Ok(Vec::new());
@@ -628,24 +623,28 @@ impl StatsReader {
         let mut out = Vec::new();
 
         // Joined on the request id rather than `compression_event_id`, which
-        // is not set on every path that records a compression.
+        // is not set on every path that records a compression. The rows to
+        // list are picked first and only their compressions looked up; grouping
+        // the whole window's compressions to list 25 requests cost the same
+        // however few were asked for. `+o.tenant` keeps that lookup on the
+        // request-id index.
         let mut stmt = self.conn.prepare_cached(
-            "SELECT p.time_ms, p.request_id, p.api_family, p.model, p.upstream, p.status,
+            "WITH p AS MATERIALIZED (
+                 SELECT id, time_ms, request_id, api_family, model, upstream, status,
+                        prompt_tokens, cache_read_tokens, retrieve_rounds, total_ms, error
+                 FROM proxy_requests
+                 WHERE tenant = ?1 AND time_ms >= ?2 AND time_ms < ?3
+                 ORDER BY time_ms DESC, id DESC LIMIT ?4
+             )
+             SELECT p.time_ms, p.request_id, p.api_family, p.model, p.upstream, p.status,
                     p.prompt_tokens, p.cache_read_tokens, p.retrieve_rounds, p.total_ms, p.error,
-                    o.provider, COALESCE(o.tokens_in, 0), COALESCE(o.tokens_out, 0),
-                    COALESCE(o.messages_compressed, 0), COALESCE(o.refs_emitted, 0)
-             FROM proxy_requests p
-             LEFT JOIN (
-                 SELECT request_id, MAX(provider) AS provider, SUM(tokens_in) AS tokens_in,
-                        SUM((CASE WHEN coalesce(outcome,'') = 'discarded' THEN tokens_in ELSE tokens_out END)) AS tokens_out,
-                        SUM(messages_compressed) AS messages_compressed,
-                        SUM(refs_emitted) AS refs_emitted
-                 FROM optimization_events
-                 WHERE tenant = ?1 AND time_ms >= ?2 AND time_ms < ?3 AND surface = 'proxy'
-                 GROUP BY request_id
-             ) o ON o.request_id = p.request_id
-             WHERE p.tenant = ?1 AND p.time_ms >= ?2 AND p.time_ms < ?3
-             ORDER BY p.time_ms DESC, p.id DESC LIMIT ?4",
+                    MAX(o.provider), COALESCE(SUM(o.tokens_in), 0),
+                    COALESCE(SUM(CASE WHEN o.outcome = 'discarded' THEN o.tokens_in ELSE o.tokens_out END), 0),
+                    COALESCE(SUM(o.messages_compressed), 0), COALESCE(SUM(o.refs_emitted), 0)
+             FROM p LEFT JOIN optimization_events o
+               ON o.request_id = p.request_id AND +o.tenant = ?1 AND o.surface = 'proxy'
+              AND o.time_ms >= ?2 AND o.time_ms < ?3
+             GROUP BY p.id ORDER BY p.time_ms DESC, p.id DESC",
         )?;
         let rows = stmt.query_map((tenant, from_ms, to_ms, limit_sql), |row| {
             let tokens_in: i64 = row.get(12)?;
@@ -675,6 +674,11 @@ impl StatsReader {
             out.push(row?);
         }
 
+        // Nothing but proxied work in the window, which is most deployments:
+        // looking for another surface's rows would read all of it again.
+        if !other_surfaces {
+            return Ok(out);
+        }
         let mut stmt = self.conn.prepare_cached(
             "SELECT time_ms, request_id, surface, provider, api_family, model,
                     tokens_in, tokens_out, messages_compressed, refs_emitted
