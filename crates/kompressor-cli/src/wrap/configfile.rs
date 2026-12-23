@@ -577,6 +577,10 @@ pub fn claim(target: &Target) -> Result<Claimed, CliError> {
     claim.holders.retain(|h| h.pid != std::process::id());
     claim.holders.push(Holder::me(&target.path));
 
+    // The record first: an edit nothing recorded is one nothing can undo.
+    owners.keys.insert(CLAIM_KEY.to_string(), claim);
+    write_owners(&owners_path, &owners)?;
+
     let changed = next != current;
     if changed {
         if let Some(dir) = target.path.parent() {
@@ -584,12 +588,10 @@ pub fn claim(target: &Target) -> Result<Claimed, CliError> {
                 CliError::runtime(&format!("could not create {}", dir.display()), e)
             })?;
         }
-        std::fs::write(&target.path, &next).map_err(|e| {
+        super::paths::replace(&target.path, &next).map_err(|e| {
             CliError::runtime(&format!("could not write {}", target.path.display()), e)
         })?;
     }
-    owners.keys.insert(CLAIM_KEY.to_string(), claim);
-    write_owners(&owners_path, &owners)?;
     Ok(if changed {
         Claimed::Injected
     } else {
@@ -730,7 +732,7 @@ fn restore(target: &Target, claim: &Claim) -> Result<(), CliError> {
         std::fs::remove_file(&target.path)
             .map_err(|e| CliError::runtime("could not remove managed configuration", e))
     } else {
-        std::fs::write(&target.path, cleaned)
+        super::paths::replace(&target.path, &cleaned)
             .map_err(|e| CliError::runtime("could not clean managed configuration", e))
     }
 }
@@ -747,7 +749,7 @@ fn strip_orphan(target: &Target, orphans: bool) -> Result<Released, CliError> {
         return Ok(Released::NotOurs);
     }
     let stripped = reinstate(&strip_blocks(&current));
-    std::fs::write(&target.path, &stripped)
+    super::paths::replace(&target.path, &stripped)
         .map_err(|e| CliError::runtime(&format!("could not write {}", target.path.display()), e))?;
     Ok(Released::Restored)
 }

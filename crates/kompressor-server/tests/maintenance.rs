@@ -879,6 +879,8 @@ async fn a_backup_older_than_expected_is_stale_and_a_health_warning() {
 
     // Three days old.
     std::fs::write(dir.join(archive_name(now - 72 * hour)), b"archive").unwrap();
+    // One a wrong clock dated far ahead does not hide that.
+    std::fs::write(dir.join(archive_name(now + 9_000 * hour)), b"archive").unwrap();
     let status = send(&deployment, "GET", "/v1/maintenance?format=json", &[])
         .await
         .json();
@@ -1978,4 +1980,92 @@ async fn a_scheduled_archive_is_uploaded_by_name_and_only_by_its_name() {
         .await;
         assert_eq!(answer.status, StatusCode::NOT_FOUND, "{refused}");
     }
+}
+
+/// With no authentication, the only thing between a page of another site and
+/// an erase is who the browser says sent it.
+#[tokio::test]
+async fn a_page_of_another_site_cannot_erase_or_vacuum() {
+    let deployment = deployment(
+        |config| {
+            acting(config);
+            erasing(config);
+        },
+        kompressor_server::router,
+    );
+    for _ in 0..3 {
+        send(&deployment, "POST", "/v1/compress", &[]).await;
+    }
+    flushed(&deployment);
+    let recorded = rows(&deployment, "optimization_events");
+    assert!(recorded >= 3);
+
+    let erase = "/v1/maintenance/statistics/erase";
+    let vacuum = "/v1/maintenance/databases/stats.db/vacuum";
+    let post = async |path: &str, headers: &[(&str, &str)]| {
+        let mut request = Request::builder()
+            .method("POST")
+            .uri(path)
+            .header("host", "127.0.0.1:8817");
+        for (name, value) in headers {
+            request = request.header(*name, *value);
+        }
+        let body = Body::from(json!({"confirm": "nuke all stats"}).to_string());
+        dispatch(&deployment, request.body(body).expect("a request")).await
+    };
+    for headers in [
+        &[
+            ("sec-fetch-site", "cross-site"),
+            ("content-type", "text/plain"),
+        ][..],
+        // Another port of this machine is another origin.
+        &[("sec-fetch-site", "same-site")],
+        &[("origin", "https://evil.example")],
+        &[("origin", "http://127.0.0.1:9999")],
+        &[("origin", "null")],
+    ] {
+        for path in [erase, vacuum] {
+            let answer = post(path, headers).await;
+            assert_eq!(answer.status, StatusCode::FORBIDDEN, "{path} {headers:?}");
+            assert_eq!(answer.json()["error"]["code"], "cross_site");
+        }
+    }
+    assert_eq!(rows(&deployment, "optimization_events"), recorded);
+
+    // The page itself, over HTTPS or plain HTTP, and a client that is no browser.
+    for headers in [
+        &[("sec-fetch-site", "same-origin")][..],
+        &[("origin", "http://127.0.0.1:8817")],
+        &[],
+    ] {
+        let answer = post(vacuum, headers).await;
+        assert_eq!(answer.status, StatusCode::OK, "{headers:?}");
+    }
+    let answer = post(erase, &[("sec-fetch-site", "same-origin")]).await;
+    assert_eq!(answer.status, StatusCode::OK, "{}", answer.json());
+    assert_eq!(rows(&deployment, "optimization_events"), 0);
+}
+
+/// A vacuum holds the writer for as long as it takes; the service is as ready
+/// as it was.
+#[tokio::test]
+async fn the_service_stays_ready_while_a_job_holds_the_statistics_writer() {
+    let deployment = deployment(|_| {}, kompressor_server::router);
+    let (started_tx, started) = std::sync::mpsc::channel();
+    let (release, released) = std::sync::mpsc::channel::<()>();
+    let sink = deployment.sink.clone();
+    let job = std::thread::spawn(move || {
+        sink.exclusive(move || {
+            started_tx.send(()).unwrap();
+            let _ = released.recv();
+        })
+    });
+    started.recv().unwrap();
+    let during = send(&deployment, "GET", "/readyz", &[]).await;
+    release.send(()).unwrap();
+    job.join().unwrap().unwrap();
+    assert_eq!(during.status, StatusCode::OK, "{}", during.json());
+    assert!(!deployment.sink.is_held());
+    let after = send(&deployment, "GET", "/readyz", &[]).await;
+    assert_eq!(after.status, StatusCode::OK);
 }

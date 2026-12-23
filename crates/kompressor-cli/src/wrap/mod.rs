@@ -217,7 +217,7 @@ pub fn wrap(args: WrapArgs) -> CliResult {
     runtime.block_on(run(args, agent, config))
 }
 
-async fn run(args: WrapArgs, agent: Option<&'static Agent>, config: Config) -> CliResult {
+async fn run(args: WrapArgs, agent: Option<&'static Agent>, mut config: Config) -> CliResult {
     let client = reqwest::Client::new();
     let paths = Paths::from_env();
     let preferred = resolve_port(&args, &config)?;
@@ -280,6 +280,22 @@ async fn run(args: WrapArgs, agent: Option<&'static Agent>, config: Config) -> C
     proxy::register_client(&paths, port)
         .map_err(|e| CliError::runtime("could not record this session", e))?;
 
+    // Which databases, settled before the proxy or the tool server is told.
+    let certain = !already || proxy::adopt_stores(&paths, port, &mut config);
+    if let Err(e) = proxy::anchor_stores(&mut config) {
+        proxy::unregister_client(&paths, port);
+        return Err(e);
+    }
+    if !certain {
+        say!(
+            "kompressor: the proxy on 127.0.0.1:{port} may keep its data elsewhere — refs.path or \
+             stats.path is relative, and this session reads {} and {}. If handles do not \
+             resolve, make both absolute in the configuration.",
+            config.refs.path.display(),
+            config.stats.path.display()
+        );
+    }
+
     let started = if already {
         say!("kompressor: using the proxy already listening on 127.0.0.1:{port}");
         Some(proxy::Proxy {
@@ -300,7 +316,7 @@ async fn run(args: WrapArgs, agent: Option<&'static Agent>, config: Config) -> C
         let config_path = proxy::write_config(&paths, &config, upstreams, port)?;
         // Giving up on the start stops the proxy it spawned; see `proxy::start`.
         let proxy = tokio::select! {
-            proxy = proxy::start(&paths, &client, port, &config_path) => proxy,
+            proxy = proxy::start(&paths, &client, port, &config, &config_path) => proxy,
             _ = stopping.recv() => Err(CliError::Runtime(
                 "stopped while the proxy was starting".into(),
             )),

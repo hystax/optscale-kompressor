@@ -16,7 +16,7 @@ use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::Duration;
 
-use kompressor_core::config::{Config, Upstream};
+use kompressor_core::config::{Config, EnvEffect, Upstream};
 
 use super::paths::Paths;
 use crate::error::CliError;
@@ -129,6 +129,16 @@ pub fn write_config(
         .upstreams
         .sort_by_key(|u| std::cmp::Reverse(u.path_prefix.len()));
 
+    // One listener, on the port given with `--listen`. The configuration may
+    // name others for the service that runs from it, and beside that service
+    // every one of them is taken: the proxy exited before serving anything.
+    // The statistics pages are on the API listener as well.
+    config.server.api_listen.clear();
+    config.server.mcp_listen.clear();
+    config.server.proxy_listen.clear();
+    config.server.stats_listen.clear();
+    config.proxy.intercept.listen = None;
+
     let dir = paths.run_dir();
     super::paths::ensure_dir(&dir)
         .map_err(|e| CliError::runtime(&format!("could not create {}", dir.display()), e))?;
@@ -141,6 +151,57 @@ pub fn write_config(
     Ok(path)
 }
 
+/// Make the paths of the two databases absolute.
+///
+/// They are relative by default, and a proxy outlives the directory it was
+/// started from: a session elsewhere that shares it has to open the same files.
+pub fn anchor_stores(config: &mut Config) -> Result<(), CliError> {
+    for path in [&mut config.refs.path, &mut config.stats.path] {
+        *path = std::path::absolute(&*path)
+            .map_err(|e| CliError::runtime("could not read the working directory", e))?;
+    }
+    Ok(())
+}
+
+/// Point `config` at the databases of the proxy already serving on `port`.
+///
+/// Only a relative path is in doubt: that proxy resolved it against a working
+/// directory of its own. One a wrap session started wrote down where its files
+/// are, and is known to be that proxy by another session still using it.
+/// Returns whether the paths are certain.
+pub fn adopt_stores(paths: &Paths, port: u16, config: &mut Config) -> bool {
+    if config.refs.path.is_absolute() && config.stats.path.is_absolute() {
+        return true;
+    }
+    if other_live_clients(paths, port) == 0 {
+        return false;
+    }
+    let theirs = std::fs::read_to_string(paths.proxy_config(port))
+        .ok()
+        .and_then(|text| toml::from_str::<Config>(&text).ok());
+    match theirs {
+        Some(theirs) if theirs.refs.path.is_absolute() && theirs.stats.path.is_absolute() => {
+            config.refs.path = theirs.refs.path;
+            config.stats.path = theirs.stats.path;
+            true
+        }
+        _ => false,
+    }
+}
+
+/// The environment variables the generated configuration already accounts for.
+///
+/// The proxy reads its environment over its file, so left in place they undid
+/// what this command decided: `KOMPRESSOR_MODE` won over `--mode`, and
+/// `KOMPRESSOR__SERVER__STATS_LISTEN` put back a listener that is taken.
+fn settled_variables(config: &Config) -> impl Iterator<Item = &str> {
+    config
+        .env
+        .iter()
+        .filter(|variable| variable.effect != EnvEffect::Elsewhere)
+        .map(|variable| variable.name.as_str())
+}
+
 /// Start a proxy on `port` and wait until it answers.
 ///
 /// Spawned into its own process group so that a Ctrl-C meant for the wrapped
@@ -150,6 +211,7 @@ pub async fn start(
     paths: &Paths,
     client: &reqwest::Client,
     port: u16,
+    config: &Config,
     config_path: &std::path::Path,
 ) -> Result<Proxy, CliError> {
     let log_dir = paths.log_dir();
@@ -192,6 +254,9 @@ pub async fn start(
         .stdin(Stdio::piped())
         .stdout(Stdio::from(log))
         .stderr(Stdio::from(log_err));
+    for name in settled_variables(config) {
+        command.env_remove(name);
+    }
     // Out of reach of the terminal's interrupt keys: the proxy may serve other
     // sessions, and it is stopped through its stdin, not by whoever pressed
     // Ctrl-C here. A process group of its own does that on Unix. On Windows a
@@ -457,6 +522,73 @@ mod tests {
         ));
         let _ = std::fs::remove_dir_all(&dir);
         (Paths::at(&dir), dir)
+    }
+
+    /// Beside the service these come from, every one of them is taken.
+    #[test]
+    fn the_generated_proxy_configuration_names_no_listener_of_the_services() {
+        let (paths, dir) = scratch("listeners");
+        let mut config = Config::default();
+        config.server.stats_listen = "127.0.0.1:8818".into();
+        config.server.api_listen = "127.0.0.1:8819".into();
+        config.server.mcp_listen = "127.0.0.1:8820".into();
+        config.server.proxy_listen = "127.0.0.1:8821".into();
+        config.proxy.intercept.listen = Some("127.0.0.1:8840".into());
+        let path = write_config(&paths, &config, Vec::new(), 8818).unwrap();
+        let written: Config = toml::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+        assert_eq!(written.server.stats_listen, "");
+        assert_eq!(written.server.api_listen, "");
+        assert_eq!(written.server.mcp_listen, "");
+        assert_eq!(written.server.proxy_listen, "");
+        assert_eq!(written.proxy.intercept.listen, None);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// `--mode` and the cleared listeners are in the file, and the proxy reads
+    /// the environment over it.
+    #[test]
+    fn the_proxy_is_not_given_the_settings_already_in_its_file() {
+        let mut config = Config::default();
+        config.apply_env(&[
+            ("KOMPRESSOR_MODE".into(), "lossless".into()),
+            (
+                "KOMPRESSOR__SERVER__STATS_LISTEN".into(),
+                "127.0.0.1:1".into(),
+            ),
+            ("KOMPRESSOR_SECRET".into(), "s".into()),
+            ("KOMPRESSOR_BODY_CAPTURE".into(), "/tmp/x".into()),
+        ]);
+        assert_eq!(
+            settled_variables(&config).collect::<Vec<_>>(),
+            ["KOMPRESSOR_MODE", "KOMPRESSOR__SERVER__STATS_LISTEN"]
+        );
+    }
+
+    #[test]
+    fn a_shared_proxys_stores_are_the_ones_it_opened() {
+        let (paths, dir) = scratch("stores");
+        let mut theirs = Config::default();
+        theirs.refs.path = std::env::temp_dir().join("a/refs.db");
+        theirs.stats.path = std::env::temp_dir().join("a/stats.db");
+        write_config(&paths, &theirs, Vec::new(), 9105).unwrap();
+
+        let mut ours = Config::default();
+        assert!(ours.refs.path.is_relative(), "the premise");
+        assert!(
+            !adopt_stores(&paths, 9105, &mut ours),
+            "a file no live session vouches for may be an older proxy's"
+        );
+        let clients = paths.clients(9105);
+        super::super::paths::ensure_dir(&clients).unwrap();
+        std::fs::write(clients.join("1"), "1\n").unwrap();
+        assert!(adopt_stores(&paths, 9105, &mut ours));
+        assert_eq!(ours.refs.path, theirs.refs.path);
+        assert_eq!(ours.stats.path, theirs.stats.path);
+
+        let mut here = Config::default();
+        anchor_stores(&mut here).unwrap();
+        assert!(here.refs.path.is_absolute() && here.stats.path.is_absolute());
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

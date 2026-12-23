@@ -1380,6 +1380,15 @@ prefix answers 404 rather than an empty report — an empty report would read as
 | `GET /v1/maintenance/s3`, `POST …/s3/test`, `POST …/s3/upload` | the off-site copy (`kompressor_core::s3`, `[maintenance.s3]`): the archives in the bucket, newest first; a connection check (list, then write and remove a probe object); and an upload — `{"name": "<scheduled archive>"}` for one in `backup_dir`, no body for a fresh backup taken and uploaded. All need what a backup needs (`maintenance.backup`, and the shared secret under API keys) because the archive leaves the host; 404 with how to turn it on when `maintenance.s3.enabled` is false, 422 when its settings cannot work, 502 `storage_unavailable` with the store's own reason when it refuses or cannot be reached. No SDK: requests are signed with Signature Version 4 over `reqwest` and `ring`, carry the real SHA-256 of their payload (not `UNSIGNED-PAYLOAD`), and an archive over 1 GiB goes as a multipart upload in 128 MiB parts, aborted on failure. The checksum is uploaded after the archive. With `backup_dir` set, `serve` uploads the newest archive after each scheduled backup and, on later ticks, whenever the bucket lacks it — so a failed upload is retried every 15 minutes without a new backup, and a restart or turning the bucket on catches up. Each upload is on record as a backup (`origin` `schedule` or `http`, `destination` `s3://bucket/prefix/name`), so a failed one shows on Health. `keep` removes older archives (and their checksums) from the bucket after a successful upload, and only names this writes. The secret key is redacted in the effective configuration and absent from every response and error |
 | `GET /metrics` | Prometheus (§15) |
 
+**A page of another site cannot call these.** Without `auth`, being able to reach
+the listener is the only check, and a browser on the same machine can: a form on
+any page could have erased the statistics. A maintenance request that changes
+something, like a deletion of a stored fragment, is refused with 403
+`cross_site` when its `Sec-Fetch-Site` or `Origin` names another site. A client
+that sends neither header, `curl` for one, is unaffected. This does not stop DNS
+rebinding, where the attacker's own name resolves here and the two agree: turn
+`auth` on where that matters.
+
 Responses are JSON; `?format=csv` on the tabular ones. The same queries back `kompressor stats …` on the CLI (direct SQLite, no server needed).
 
 `/v1/stats/live` reads the same database as the rest, so it is as current as
@@ -1435,7 +1444,7 @@ deleted handle gets the miss it already handles.
 | POST | `/v1/detect` | `{ content, role? }` → `{ content_type, confidence, strategy, kind, meta }` (debugging aid) |
 | GET | `/v1/stats/*` | §9.5 |
 | GET | `/healthz` | `{status:"ok"}` — no dependencies |
-| GET | `/readyz` | checks: stats writer alive, ref store open, upstreams configured (proxy) |
+| GET | `/readyz` | checks: stats writer alive (one held by a vacuum or an erase is), ref store open, upstreams configured (proxy) |
 | GET | `/metrics` | Prometheus text |
 | GET | `/v1/config` | effective non-secret config (auth required) |
 

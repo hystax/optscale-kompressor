@@ -416,6 +416,10 @@ pub(crate) fn maintenance_routes() -> Router<Arc<ServerState>> {
         .route("/maintenance/databases/{name}/space", get(space))
         .route("/maintenance/statistics/erase", post(erase))
         .route("/maintenance/statistics/delete", post(delete))
+        .route_layer(axum::middleware::from_fn(
+            crate::middleware::finish_regardless,
+        ))
+        .route_layer(axum::middleware::from_fn(crate::middleware::same_site_only))
 }
 
 /// The page at `/maintenance` on the statistics listener.
@@ -984,7 +988,12 @@ fn last_backup(
 ) -> LastBackup {
     let recorded = history.iter().find(|backup| backup.ok).map(|b| b.time_ms);
     let on_disk = schedule
-        .and_then(|schedule| schedule.archives.first())
+        // One dated in the future, by a clock that was wrong, says nothing about
+        // when the last backup was, and would hide an overdue one.
+        .and_then(|schedule| {
+            let mut archives = schedule.archives.iter();
+            archives.find(|archive| archive.created_at_ms <= now_ms)
+        })
         .map(|archive| archive.created_at_ms);
     let ok_ms = recorded.max(on_disk);
     let failed_ms = history

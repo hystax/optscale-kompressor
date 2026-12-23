@@ -112,6 +112,58 @@ pub fn with_request_middleware(
         ))
 }
 
+/// Refuse a request that changes something when a browser sent it on behalf of
+/// another site.
+///
+/// With `auth.mode = "none"` there is no credential to withhold, and the
+/// listener is one any page the operator visits can post to: a `text/plain`
+/// body needs no preflight, and the phrase an erase asks for is public.
+/// `Sec-Fetch-Site` settles it where the browser sends it. Over plain HTTP to
+/// another host it does not, and `Origin` is compared with the host asked for.
+/// A client that is not a browser sends neither, and is let through.
+pub(crate) async fn same_site_only(request: Request, next: Next) -> Response {
+    if !request.method().is_safe() && is_cross_site(request.headers()) {
+        tracing::warn!(path = %request.uri().path(), "refused a request from another site's page");
+        return crate::error::ApiError::CrossSite.into_response();
+    }
+    next.run(request).await
+}
+
+fn is_cross_site(headers: &HeaderMap) -> bool {
+    let text = |name: &str| headers.get(name).map(|value| value.to_str().unwrap_or(""));
+    if let Some(site) = text("sec-fetch-site") {
+        return !matches!(site, "same-origin" | "none");
+    }
+    let Some(origin) = text("origin") else {
+        return false;
+    };
+    // `null`, and anything else without an authority, is no page of ours.
+    let Some((_, authority)) = origin.split_once("://") else {
+        return true;
+    };
+    // The second is what a reverse proxy that rewrites `Host` leaves; a page
+    // cannot set it without a preflight, which nothing here answers.
+    !["host", "x-forwarded-host"]
+        .into_iter()
+        .filter_map(text)
+        .any(|host| host.eq_ignore_ascii_case(authority))
+}
+
+/// Run the handler to its end whatever becomes of the caller.
+///
+/// A vacuum or an erase of a large database outlives [`REQUEST_TIMEOUT`], and
+/// its blocking half cannot be stopped. Dropped with the request, the handler
+/// never put the finished work on record.
+pub(crate) async fn finish_regardless(request: Request, next: Next) -> Response {
+    if request.method().is_safe() {
+        return next.run(request).await;
+    }
+    match tokio::spawn(next.run(request).in_current_span()).await {
+        Ok(response) => response,
+        Err(error) => crate::error::ApiError::Internal(error.to_string()).into_response(),
+    }
+}
+
 /// Assign the request identifier and open the span every log line hangs off.
 async fn request_context(surface: &'static str, mut request: Request, next: Next) -> Response {
     let id = match request.extensions().get::<RequestId>() {
@@ -268,6 +320,27 @@ pub(crate) fn json_response<T: serde::Serialize>(value: &T) -> Response {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn a_handler_whose_caller_went_away_still_finishes() {
+        use tower::ServiceExt;
+        let (done, mut finished) = tokio::sync::mpsc::channel::<()>(1);
+        let router: Router = Router::new()
+            .route(
+                "/",
+                axum::routing::post(move || async move {
+                    tokio::time::sleep(Duration::from_millis(50)).await;
+                    done.send(()).await.unwrap();
+                }),
+            )
+            .route_layer(axum::middleware::from_fn(finish_regardless));
+        let request = Request::post("/").body(Body::empty()).unwrap();
+        let answered =
+            tokio::time::timeout(Duration::from_millis(5), router.oneshot(request)).await;
+        assert!(answered.is_err(), "the caller gave up first");
+        let ended = tokio::time::timeout(Duration::from_secs(5), finished.recv()).await;
+        assert_eq!(ended.unwrap(), Some(()));
+    }
 
     fn headers(pairs: &[(&str, &str)]) -> HeaderMap {
         let mut headers = HeaderMap::new();

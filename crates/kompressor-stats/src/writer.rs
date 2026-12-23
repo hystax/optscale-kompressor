@@ -24,7 +24,7 @@ use crate::events::{
 };
 use crate::schema;
 use rusqlite::{Connection, params};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, SyncSender, TrySendError};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
@@ -51,6 +51,24 @@ struct SinkInner {
     dropped: Arc<AtomicU64>,
     // what the writer thread's last retention pass did
     upkeep: Arc<Mutex<Option<Upkeep>>>,
+    // an `exclusive` job is running on the writer thread
+    held: Arc<AtomicBool>,
+}
+
+/// Marks the writer as held for as long as it lives, a panicking job included.
+struct Held(Arc<AtomicBool>);
+
+impl Held {
+    fn mark(flag: Arc<AtomicBool>) -> Held {
+        flag.store(true, Ordering::Release);
+        Held(flag)
+    }
+}
+
+impl Drop for Held {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::Release);
+    }
 }
 
 /// A cloneable handle for recording events. Cheap to clone, safe to share.
@@ -155,13 +173,26 @@ impl StatsSink {
             return Ok(job());
         };
         let (done_tx, done_rx) = mpsc::channel();
+        let held = inner.held.clone();
         inner
             .tx
             .send(Msg::Exclusive(Box::new(move || {
-                let _ = done_tx.send(job());
+                let done = {
+                    let _held = Held::mark(held);
+                    job()
+                };
+                let _ = done_tx.send(done);
             })))
             .map_err(|_| StatsError::WriterGone)?;
         done_rx.recv().map_err(|_| StatsError::WriterGone)
+    }
+
+    /// Whether an [`StatsSink::exclusive`] job holds the writer right now: it is
+    /// alive and at work, and a [`StatsSink::flush`] would wait for the job.
+    pub fn is_held(&self) -> bool {
+        self.inner
+            .as_ref()
+            .is_some_and(|inner| inner.held.load(Ordering::Acquire))
     }
 
     /// What the last retention pass did, or `None` when none has run: with
@@ -224,6 +255,7 @@ pub fn capturing_sink(capacity: usize) -> (StatsSink, CapturedEvents) {
                 tx,
                 dropped: Arc::new(AtomicU64::new(0)),
                 upkeep: Arc::default(),
+                held: Arc::default(),
             })),
         },
         CapturedEvents { rx },
@@ -262,6 +294,7 @@ pub(crate) fn detached_sink(capacity: usize) -> (StatsSink, Receiver<Msg>) {
                 tx,
                 dropped: Arc::new(AtomicU64::new(0)),
                 upkeep: Arc::default(),
+                held: Arc::default(),
             })),
         },
         rx,
@@ -655,6 +688,7 @@ pub fn spawn(config: &StatsConfig) -> Result<(StatsSink, StatsHandle), StatsErro
             tx: tx.clone(),
             dropped,
             upkeep,
+            held: Arc::default(),
         })),
     };
     Ok((

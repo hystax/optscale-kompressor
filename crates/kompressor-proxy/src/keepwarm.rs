@@ -132,8 +132,8 @@ pub(crate) struct Ping {
     pub(crate) model: Option<String>,
     pub(crate) upstream: String,
     pub(crate) conversation: u64,
-    /// Messages in the request this pings, which a later request must reach
-    /// to be this conversation coming back.
+    /// Messages in the request this pings, as the client counts them, which a
+    /// later request must reach to be this conversation coming back.
     pub(crate) messages: usize,
 }
 

@@ -226,6 +226,7 @@ pub(crate) fn refs_routes() -> Router<Arc<ServerState>> {
     Router::new()
         .route("/refs", get(list))
         .route("/refs/{handle}", get(detail).delete(remove))
+        .route_layer(axum::middleware::from_fn(crate::middleware::same_site_only))
 }
 
 /// The page at `/refs` on the statistics listener, polling `/v1/refs`.

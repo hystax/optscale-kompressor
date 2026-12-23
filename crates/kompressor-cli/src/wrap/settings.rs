@@ -269,7 +269,7 @@ pub(crate) fn write_json(path: &Path, object: &Map<String, Value>) -> Result<(),
     }
     let text = serde_json::to_string_pretty(&Value::Object(object.clone()))
         .map_err(|e| CliError::runtime("could not render the settings", e))?;
-    std::fs::write(path, text + "\n")
+    paths::replace(path, &(text + "\n"))
         .map_err(|e| CliError::runtime(&format!("could not write {}", path.display()), e))
 }
 
@@ -363,6 +363,8 @@ pub fn claim(target: &Target, key: &str, value: &str) -> Result<bool, CliError> 
     claim.holders.retain(|h| h.pid != std::process::id());
     claim.holders.push(Holder::me(&target.settings));
     owners.keys.insert(key.to_string(), claim);
+    // Before the settings: an edit nothing recorded is one nothing can undo.
+    write_owners(&owners_path, &owners)?;
 
     let changed = current.as_deref() != Some(value);
     if changed {
@@ -372,7 +374,6 @@ pub fn claim(target: &Target, key: &str, value: &str) -> Result<bool, CliError> 
             .insert(key.to_string(), Value::String(value.to_string()));
         write_json(&target.settings, &settings)?;
     }
-    write_owners(&owners_path, &owners)?;
     Ok(changed)
 }
 

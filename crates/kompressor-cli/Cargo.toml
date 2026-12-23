@@ -82,7 +82,7 @@ getent group kompressor >/dev/null || groupadd --system kompressor
 getent passwd kompressor >/dev/null || \
   useradd --system --gid kompressor --no-create-home \
           --home-dir /var/lib/kompressor --shell /sbin/nologin kompressor
-if [ -d /var/lib/kompressor ]; then
+if [ -d /var/lib/kompressor ] && [ "$(stat -c %a /var/lib/kompressor)" = 700 ]; then
   chmod 0755 /var/lib/kompressor
   find /var/lib/kompressor -maxdepth 1 -type f -name '*.db*' -exec chmod 0644 {} + 2>/dev/null || :
 fi

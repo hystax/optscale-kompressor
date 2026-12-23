@@ -82,6 +82,10 @@ from the same `JoinSet`, sharing `shutdown_rx`, so `shutdown_grace` already
 covers it. It is not a `selected` surface: it serves no routes of its own, it
 only produces connections that the proxy surface's router then handles.
 
+On shutdown the listener stops accepting, lets the intercepted requests under
+way finish — `shutdown_grace` is the bound — and cuts the tunnels, since it
+cannot tell an idle one from a busy one.
+
 ## Config surface
 
 A new table, defaulting to off, following `RefsConfig` in shape: `#[serde(default,
@@ -144,6 +148,11 @@ Exact hostname equality, lowercased, with the port implied by CONNECT, has no
 such failure — `api.anthropic.com.evil.test` shares a prefix with an allowed
 host and is not one, which a `starts_with` would get wrong in the dangerous
 direction. There is a test for exactly that.
+
+**Loopback only.** A `CONNECT` carries no credential, and every host off the
+allow list is dialled from this machine, its own loopback services included. On
+any other address the listener is an open proxy for whoever can reach it; it
+logs a warning at startup and serves.
 
 **The CA is a trust anchor on the user's machine.** Create it 0600, print its
 path and fingerprint on creation, and document removal in the same breath as

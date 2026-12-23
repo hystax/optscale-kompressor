@@ -256,8 +256,30 @@ mod imp {
     /// mid-construct — a chunk starting at an `elif`, say — which the grammar
     /// does refuse. Every edit is re-validated the same way regardless, which is
     /// what bounds the risk of trusting a tolerant parse.
+    ///
+    /// The parse is given up at its first certain error. A tree with one is
+    /// refused whatever the rest holds, and recovering from text that is not
+    /// Python is what the grammar is slow at: compiler output mixed with
+    /// source took up to 35 ms a kilobyte, several times over as the prefix
+    /// was searched for, and one such tool result spent the whole request's
+    /// `compress_timeout`.
     fn parse_python_clean(text: &str) -> Option<Tree> {
-        let tree = parse(text, Language::Python)?;
+        let mut parser = Parser::new();
+        parser.set_language(grammar(Language::Python)).ok()?;
+        // Set only once every reading still open is in error.
+        let mut stop = |state: &tree_sitter::ParseState| {
+            if state.has_error() {
+                std::ops::ControlFlow::Break(())
+            } else {
+                std::ops::ControlFlow::Continue(())
+            }
+        };
+        let bytes = text.as_bytes();
+        let tree = parser.parse_with_options(
+            &mut |at, _| bytes.get(at..).unwrap_or_default(),
+            None,
+            Some(tree_sitter::ParseOptions::new().progress_callback(&mut stop)),
+        )?;
         (!has_syntax_error(tree.root_node())).then_some(tree)
     }
 
@@ -782,6 +804,12 @@ mod imp {
         Some(result)
     }
 
+    /// Whether [`parse_python_clean`] accepts `text`, for the tests.
+    #[cfg(test)]
+    pub fn probe_python_clean(text: &str) -> bool {
+        parse_python_clean(text).is_some()
+    }
+
     /// Error nodes in `text` under `language`, for tests that need to assert
     /// what the grammar makes of a payload. `usize::MAX` stands for "would not
     /// parse at all", which no caller can confuse with an error count.
@@ -796,7 +824,7 @@ mod imp {
 
 #[cfg(all(test, feature = "code-aware"))]
 mod tests {
-    use super::imp::probe_error_count;
+    use super::imp::{probe_error_count, probe_python_clean};
     use super::*;
     use crate::options::EngineOptions;
     use crate::text::chars_len;
@@ -809,6 +837,43 @@ mod tests {
 
     fn options() -> EngineOptions {
         EngineOptions::default()
+    }
+
+    /// Giving a parse up early must not change which text is accepted: that is
+    /// what decides the output, and so whether a cached prefix still matches.
+    #[test]
+    fn an_abandoned_python_parse_is_one_that_would_have_been_refused() {
+        #[derive(serde::Deserialize)]
+        struct Golden {
+            records: Vec<Record>,
+        }
+        #[derive(serde::Deserialize)]
+        struct Record {
+            content: String,
+        }
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../fixtures/golden.json.gz");
+        let file = std::io::BufReader::new(std::fs::File::open(path).unwrap());
+        let golden: Golden = serde_json::from_reader(flate2::read::GzDecoder::new(file)).unwrap();
+        // The middle of every payload, and each spliced onto the one before:
+        // truncated, mid-body and mixed text, as tool output is. And prefixes
+        // by the line, which is what the search for a valid one parses.
+        let (mut accepted, mut refused) = (0, 0);
+        let mut previous = String::new();
+        for record in &golden.records {
+            let middle: String = record.content.chars().skip(300).take(1_500).collect();
+            let lines = |n: usize| {
+                let head: Vec<&str> = record.content.lines().take(n).collect();
+                head.join("\n")
+            };
+            let spliced = format!("{previous}\n{middle}");
+            for text in [spliced, middle.clone(), lines(4), lines(16), lines(40)] {
+                let clean = parses(&text, Language::Python);
+                assert_eq!(probe_python_clean(&text), clean, "{text}");
+                *(if clean { &mut accepted } else { &mut refused }) += 1;
+            }
+            previous = middle;
+        }
+        assert!(accepted > 20 && refused > 20, "{accepted} and {refused}");
     }
 
     fn run(content: &str, language: Language) -> Option<String> {

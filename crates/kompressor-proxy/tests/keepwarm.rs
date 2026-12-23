@@ -14,7 +14,7 @@ use serde_json::{Value, json};
 use wiremock::matchers::{body_partial_json, method, path};
 use wiremock::{Mock, ResponseTemplate};
 
-use support::{Harness, proxy_rows};
+use support::{Harness, anthropic_body, first_handle, log_payload, proxy_rows};
 
 const INTERVAL: Duration = Duration::from_millis(150);
 
@@ -777,4 +777,84 @@ async fn a_ping_the_edge_refused_on_a_stale_connection_goes_again_on_a_new_one()
         "one row per ping: the retry's answer is the ping's"
     );
     assert!(warm.iter().all(|row| row.status == Some(200)));
+}
+
+/// Replayed retrieve exchanges make the body sent longer than the client's own
+/// conversation. Counted by that body, the client's next request looked like a
+/// shorter, unrelated one, and the pings went on after the conversation ended.
+#[tokio::test]
+async fn a_conversation_with_replayed_retrieves_still_stops_its_own_pings() {
+    const ROUNDS: usize = 2;
+    let interval = Duration::from_millis(400);
+    let harness = Harness::with(|config| {
+        config.proxy.retrieve_replay = true;
+        config.proxy.cache_keep_warm = true;
+        config.proxy.cache_keep_warm_interval = interval;
+        config.proxy.cache_keep_warm_max_pings = 3;
+    })
+    .await;
+    Mock::given(method("POST"))
+        .respond_with(|request: &wiremock::Request| {
+            let text = String::from_utf8_lossy(&request.body).into_owned();
+            let body: Value = serde_json::from_str(&text).unwrap();
+            let reply = |content: Value, stop: &str| {
+                ResponseTemplate::new(200).set_body_json(json!({
+                    "id": "m", "type": "message", "role": "assistant",
+                    "content": [content], "stop_reason": stop,
+                    "usage": {"input_tokens": 3, "cache_read_input_tokens": 4000,
+                              "cache_creation_input_tokens": 200, "output_tokens": 4}
+                }))
+            };
+            let call = |id: &str, name: &str, input: Value| {
+                reply(
+                    json!({"type": "tool_use", "id": id, "name": name, "input": input}),
+                    "tool_use",
+                )
+            };
+            if body["max_tokens"] == 1 || text.contains("LAST") {
+                return reply(json!({"type": "text", "text": "done"}), "end_turn");
+            }
+            if text.contains("toolu_b0") {
+                return call("toolu_b1", "bash", json!({}));
+            }
+            let answered = (0..ROUNDS)
+                .filter(|n| text.contains(&format!("\"tool_use_id\":\"toolu_r{n}\"")))
+                .count();
+            if answered == ROUNDS {
+                return call("toolu_b0", "bash", json!({}));
+            }
+            let handle = first_handle(&body["messages"].to_string()).expect("a handle");
+            call(
+                &format!("toolu_r{answered}"),
+                "optscale_kompressor_retrieve",
+                json!({ "ref": handle }),
+            )
+        })
+        .mount(&harness.server)
+        .await;
+
+    let mut body = anthropic_body(&log_payload(400));
+    body["max_tokens"] = json!(32000);
+    body["system"] = json!([{"type": "text", "text": "You are an agent.",
+                             "cache_control": {"type": "ephemeral"}}]);
+    harness.post("/v1/messages", &body).await;
+    for (id, result) in [("toolu_b0", "ok"), ("toolu_b1", "LAST")] {
+        let messages = body["messages"].as_array_mut().unwrap();
+        messages.push(json!({"role": "assistant", "content": [
+            {"type": "tool_use", "id": id, "name": "bash", "input": {}}]}));
+        messages.push(json!({"role": "user", "content": [
+            {"type": "tool_result", "tool_use_id": id, "content": result}]}));
+        harness.post("/v1/messages", &body).await;
+    }
+    let longest = harness
+        .upstream_json()
+        .await
+        .iter()
+        .map(|sent| sent["messages"].as_array().unwrap().len())
+        .max();
+    assert!(
+        longest > body["messages"].as_array().map(Vec::len),
+        "the exchanges were replayed, or this shows nothing"
+    );
+    assert_eq!(harness.state.keepwarm().armed(), 0, "the turn is over");
 }

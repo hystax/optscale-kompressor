@@ -109,7 +109,7 @@ pub fn run(config: Option<&Path>, out: Option<&Path>, json: bool, keep: Option<u
     // directory: an archive named outright is nobody's rotation.
     let removed = match (keep, archive.parent()) {
         (Some(keep), Some(dir)) if out.is_some_and(Path::is_dir) => {
-            backup::prune_archives(dir, keep)
+            backup::prune_archives(dir, keep, now_ms)
         }
         _ => Vec::new(),
     };

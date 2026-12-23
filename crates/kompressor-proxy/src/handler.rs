@@ -596,7 +596,7 @@ fn keep_warm_for(
     if !crate::cachettl::marks_cache(sent) {
         return None;
     }
-    let ping = crate::keepwarm::Ping::for_request(
+    let mut ping = crate::keepwarm::Ping::for_request(
         sent,
         url,
         upstream_headers,
@@ -606,6 +606,13 @@ fn keep_warm_for(
         upstream,
         conversation,
     )?;
+    // In the client's own numbering, which is what `cancel` compares it with.
+    // The body sent can hold replayed retrieve exchanges, two messages each,
+    // and counted from it the client's next request looked shorter than the
+    // one being pinged and never stopped the pings.
+    if let Some(messages) = prepared.messages {
+        ping.messages = messages;
+    }
     // Read from what the client sent, not what compression made of it: see
     // `client_background_wait`. Parsed again only when the two differ.
     let rewritten = (prepared.body != *client).then_some(client.as_ref());

@@ -304,7 +304,14 @@ async fn upload_if_needed(
     let (for_task, known) = (core.clone(), synced.clone());
     let attempt = tokio::task::spawn_blocking(move || {
         let config = for_task.config();
-        let newest = kompressor_core::backup::list_archives(&config.maintenance.backup_dir)
+        // As `sync_newest` picks it, or one dated in the future would never
+        // equal `known` and the bucket would be asked on every tick.
+        let now_ms = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|since| since.as_millis() as i64)
+            .unwrap_or(0);
+        let dir = &config.maintenance.backup_dir;
+        let newest = kompressor_core::backup::archives_until(dir, now_ms)
             .into_iter()
             .next()
             .map(|archive| archive.name);

@@ -121,7 +121,7 @@ pub(crate) fn civil(now_ms: i64) -> (i64, i64, i64, i64, i64, i64) {
     )
 }
 
-fn now_ms() -> i64 {
+pub(crate) fn now_ms() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|since| since.as_millis() as i64)
@@ -303,13 +303,27 @@ pub fn list_archives(dir: &Path) -> Vec<Archive> {
     archives
 }
 
-/// Remove all but the `keep` newest archives in `dir`, and return the names
-/// removed. Zero keeps them all. Nothing but an archive is ever touched.
-pub fn prune_archives(dir: &Path, keep: u32) -> Vec<String> {
+/// The archives in `dir` taken no later than `now_ms`, newest first.
+///
+/// A name dated in the future was written while the clock ran ahead. It is a
+/// good archive with a wrong name, so it is left where it is, but it says
+/// nothing about when the last backup was: taken for the newest, it made one
+/// due on every tick and held a `backup_keep` slot, and the genuine archives
+/// were pruned within minutes.
+pub fn archives_until(dir: &Path, now_ms: i64) -> Vec<Archive> {
+    let mut archives = list_archives(dir);
+    archives.retain(|archive| archive.created_at_ms <= now_ms);
+    archives
+}
+
+/// Remove all but the `keep` newest archives in `dir` as of `now_ms`, and
+/// return the names removed. Zero keeps them all. Nothing but an archive is
+/// ever touched, and one dated in the future is neither counted nor removed.
+pub fn prune_archives(dir: &Path, keep: u32, now_ms: i64) -> Vec<String> {
     if keep == 0 {
         return Vec::new();
     }
-    list_archives(dir)
+    archives_until(dir, now_ms)
         .into_iter()
         .skip(keep as usize)
         .filter(|archive| std::fs::remove_file(dir.join(&archive.name)).is_ok())
@@ -324,14 +338,13 @@ pub fn prune_archives(dir: &Path, keep: u32) -> Vec<String> {
 /// `dir`, or now when there is none. Read from the directory, so the schedule
 /// is the same after a restart.
 pub fn next_due_ms(dir: &Path, every: std::time::Duration, now_ms: i64) -> i64 {
-    match list_archives(dir).first() {
-        // An archive dated in the future — a clock that was wrong — must not
-        // put the next one off for ever.
-        Some(newest) if newest.created_at_ms <= now_ms => {
+    // An archive dated in the future — a clock that was wrong — must neither
+    // put the next one off for ever nor make one due on every tick.
+    archives_until(dir, now_ms)
+        .first()
+        .map_or(now_ms, |newest| {
             newest.created_at_ms + i64::try_from(every.as_millis()).unwrap_or(i64::MAX / 2)
-        }
-        _ => now_ms,
-    }
+        })
 }
 
 /// What a scheduled backup did.
@@ -378,7 +391,7 @@ pub fn run_scheduled(config: &Config, now_ms: i64) -> Result<Option<Scheduled>, 
     let sha256 = write_checksum(&archive)
         .map_err(|error| tracing::warn!(%error, "the archive's checksum was not written"))
         .ok();
-    let removed = prune_archives(dir, config.maintenance.backup_keep);
+    let removed = prune_archives(dir, config.maintenance.backup_keep, now_ms);
     Ok(Some(Scheduled {
         archive,
         bytes,
@@ -1478,13 +1491,13 @@ mod tests {
             .collect();
         assert_eq!(listed, [9, 5, 3, 1], "newest first, archives only");
         assert_eq!(
-            prune_archives(&backups, 0),
+            prune_archives(&backups, 0, 10 * HOUR),
             Vec::<String>::new(),
             "zero keeps all"
         );
         assert_eq!(list_archives(&backups).len(), 4);
 
-        let removed = prune_archives(&backups, 2);
+        let removed = prune_archives(&backups, 2, 10 * HOUR);
         assert_eq!(removed, [archive_name(3 * HOUR), archive_name(HOUR)]);
         let left: Vec<i64> = list_archives(&backups)
             .iter()
@@ -1508,9 +1521,32 @@ mod tests {
         );
         let backups = backup_dir(dir.path(), &[10, 4]);
         assert_eq!(next_due_ms(&backups, every, 11 * HOUR), 16 * HOUR);
-        // Taken by a clock that ran ahead: not a reason to wait a year.
+        // Taken by a clock that ran ahead: not a reason to wait a year, nor to
+        // take another now. The schedule goes on from the newest real one.
         std::fs::write(backups.join(archive_name(9_000 * HOUR)), b"archive").unwrap();
-        assert_eq!(next_due_ms(&backups, every, 20 * HOUR), 20 * HOUR);
+        assert_eq!(next_due_ms(&backups, every, 11 * HOUR), 16 * HOUR);
+        assert!(next_due_ms(&backups, every, 20 * HOUR) <= 20 * HOUR, "due");
+    }
+
+    #[test]
+    fn an_archive_dated_in_the_future_costs_no_genuine_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut config = deployment(dir.path());
+        let backups = backup_dir(dir.path(), &[70, 80, 90, 9_000]);
+        config.maintenance.backup_dir = backups.clone();
+        config.maintenance.backup_every = std::time::Duration::from_secs(6 * 3_600);
+        config.maintenance.backup_keep = 3;
+        for minute in 0..3 {
+            let now = 91 * HOUR + minute * 60_000;
+            assert!(run_scheduled(&config, now).unwrap().is_none(), "not due");
+        }
+        let taken = run_scheduled(&config, 96 * HOUR).unwrap().expect("due");
+        assert_eq!(taken.removed, [archive_name(70 * HOUR)]);
+        let kept: Vec<i64> = list_archives(&backups)
+            .iter()
+            .map(|archive| archive.created_at_ms / HOUR)
+            .collect();
+        assert_eq!(kept, [9_000, 96, 90, 80]);
     }
 
     #[test]

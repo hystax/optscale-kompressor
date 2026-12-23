@@ -565,7 +565,6 @@ fn restart(service: &Service, overlay_dir: &Path, listen: &str) -> Result<(), Cl
     }
 }
 
-/// `kompressor setup`.
 /// The statistics dashboard the configured service serves, if it serves one:
 /// statistics on and `server.stats_listen` naming an address. The profile
 /// names one wherever the base does not, so this is `None` only when the
@@ -576,6 +575,28 @@ fn dashboard_url(config: &Config) -> Option<String> {
     (config.stats.enabled && !listen.is_empty()).then(|| format!("http://{listen}/"))
 }
 
+/// What setting up `agent` would write, or `None` for a name setup does not know.
+fn plan_agent(
+    agent: &str,
+    args: &SetupArgs,
+    endpoints: &Endpoints,
+    previous: Option<&Record>,
+) -> Option<Result<Plan, CliError>> {
+    match agent {
+        "claude" => Some(agents::plan_claude(
+            args.claude_mode,
+            args.with_mcp,
+            args.force,
+            endpoints,
+            previous,
+        )),
+        "codex" => Some(agents::plan_codex(endpoints, previous)),
+        "opencode" => Some(agents::plan_opencode(endpoints, previous)),
+        _ => None,
+    }
+}
+
+/// `kompressor setup`.
 pub fn run(args: SetupArgs) -> CliResult {
     let mut manifest = Manifest::load()?;
     let base = resolve_base(args.config.as_deref(), &manifest)?;
@@ -625,17 +646,8 @@ pub fn run(args: SetupArgs) -> CliResult {
     let mut skipped: Vec<(&str, String)> = Vec::new();
     for agent in &chosen {
         let previous = manifest.agents.get(*agent);
-        let planned = match *agent {
-            "claude" => agents::plan_claude(
-                args.claude_mode,
-                args.with_mcp,
-                args.force,
-                &endpoints,
-                previous,
-            ),
-            "codex" => agents::plan_codex(&endpoints, previous),
-            "opencode" => agents::plan_opencode(&endpoints, previous),
-            _ => continue,
+        let Some(planned) = plan_agent(agent, &args, &endpoints, previous) else {
+            continue;
         };
         match planned {
             // The record holds the originals of one file. An agent whose
@@ -860,7 +872,23 @@ pub fn run(args: SetupArgs) -> CliResult {
     }
 
     // 2. The agents.
-    for plan in &plans {
+    for mut plan in plans {
+        // An agent saves to its own configuration, an "always allow" for one,
+        // and the prompt, `sudo` and the restart above can take minutes. The
+        // plan holds the whole file, so it is made again from what is there.
+        if !agents::is_current(&plan)? {
+            let previous = manifest.agents.get(plan.agent);
+            match plan_agent(plan.agent, &args, &endpoints, previous) {
+                Some(Ok(fresh)) => plan = fresh,
+                Some(Err(CliError::Usage(why) | CliError::Runtime(why))) => {
+                    say!("  {:<9} SKIPPED: {why}", plan.agent);
+                    skipped.push((plan.agent, why));
+                    continue;
+                }
+                Some(Err(other)) => return Err(other),
+                None => {}
+            }
+        }
         let had_mcp = manifest
             .agents
             .get(plan.agent)
@@ -876,7 +904,7 @@ pub fn run(args: SetupArgs) -> CliResult {
             .insert(plan.agent.to_string(), record.clone());
         manifest.save()?;
         if plan.changes() {
-            agents::write(plan)?;
+            agents::write(&plan)?;
         }
         match plan.post {
             Post::None => {}
@@ -894,10 +922,14 @@ pub fn run(args: SetupArgs) -> CliResult {
                     say!("  claude: MCP registration failed: {why}");
                 }
             },
-            Post::RemoveClaudeMcp => {
-                agents::unregister_claude_mcp().map_err(CliError::Runtime)?;
-                record.mcp = false;
-            }
+            Post::RemoveClaudeMcp => match agents::unregister_claude_mcp() {
+                Ok(()) => record.mcp = false,
+                // Still recorded, so the next run or `remove` tries again.
+                Err(why) => {
+                    say!("  claude: the MCP server is still registered: {why}");
+                    skipped.push(("claude", why));
+                }
+            },
         }
         manifest.agents.insert(plan.agent.to_string(), record);
         manifest.save()?;
@@ -1193,9 +1225,13 @@ pub fn remove(args: RemoveArgs) -> CliResult {
     }
 
     // Agents first: none is left pointing at a proxy whose settings are going.
-    for (agent, record, undo, _) in undos {
+    let mut stuck: Vec<String> = Vec::new();
+    for (agent, record, _, _) in undos {
+        // Worked out again: the agent may have saved to the file while the
+        // question was on screen.
+        let (undo, _) = agents::undo(&record)?;
         match undo {
-            Undo::Write(text) => std::fs::write(&record.file, text).map_err(|e| {
+            Undo::Write(text) => crate::wrap::paths::replace(&record.file, &text).map_err(|e| {
                 CliError::runtime(&format!("could not write {}", record.file.display()), e)
             })?,
             Undo::Delete => {
@@ -1203,9 +1239,14 @@ pub fn remove(args: RemoveArgs) -> CliResult {
             }
             Undo::Nothing => {}
         }
-        if record.mcp {
-            // Keep the manifest entry on failure so removal can be retried.
-            agents::unregister_claude_mcp().map_err(CliError::Runtime)?;
+        if record.mcp
+            && let Err(why) = agents::unregister_claude_mcp()
+        {
+            // Keep the manifest entry so removal can be retried, and go on:
+            // the other agents must not stay on the proxy because of it.
+            say!("  {agent:<9} the MCP server is still registered: {why}");
+            stuck.push(agent);
+            continue;
         }
         if agent == "opencode"
             && let Err(why) = crate::wrap::opencode::reload()
@@ -1239,6 +1280,12 @@ pub fn remove(args: RemoveArgs) -> CliResult {
         }
         manifest.kompressor = None;
         manifest.save()?;
+    }
+    if !stuck.is_empty() {
+        return Err(CliError::Runtime(format!(
+            "not finished for {}; run `kompressor setup remove` again to retry",
+            stuck.join(", ")
+        )));
     }
     say!("\ndone. Restart open agent sessions; Claude Desktop needs a full quit.");
     Ok(())

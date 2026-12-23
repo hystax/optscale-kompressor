@@ -69,14 +69,21 @@ async fn readyz(State(state): State<Arc<ServerState>>) -> Response {
         // `flush` is the only liveness question the sink can answer: it fails
         // when the writer thread is gone, which is exactly the state in which
         // this instance is silently recording nothing.
-        matches!(
-            tokio::time::timeout(
-                READY_TIMEOUT,
-                tokio::task::spawn_blocking(move || sink.flush()),
+        // A vacuum or an erase holds the writer for as long as it takes, and a
+        // flush waits behind it. That writer is alive and events queue for it,
+        // so it is ready: asked first, to leave no thread waiting out the job,
+        // and again after, for a job that began while the flush was queued.
+        let flushing = sink.clone();
+        sink.is_held()
+            || matches!(
+                tokio::time::timeout(
+                    READY_TIMEOUT,
+                    tokio::task::spawn_blocking(move || flushing.flush()),
+                )
+                .await,
+                Ok(Ok(Ok(())))
             )
-            .await,
-            Ok(Ok(Ok(())))
-        )
+            || sink.is_held()
     } else {
         true
     };

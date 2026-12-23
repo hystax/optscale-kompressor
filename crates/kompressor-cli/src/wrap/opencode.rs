@@ -539,7 +539,7 @@ pub(crate) fn write_map(path: &Path, map: &Map<String, Value>) -> Result<(), Cli
     }
     let text = serde_json::to_string_pretty(&Value::Object(map.clone()))
         .map_err(|e| CliError::runtime("could not render the opencode config", e))?;
-    std::fs::write(path, text + "\n")
+    super::paths::replace(path, &(text + "\n"))
         .map_err(|e| CliError::runtime(&format!("could not write {}", path.display()), e))
 }
 
@@ -619,11 +619,12 @@ pub fn claim(target: &Target, port: u16) -> Result<Routing, CliError> {
 
     let before = map.clone();
     let routing = apply_overlay(&mut map, port, &taken);
+    // The record first: an edit nothing recorded is one nothing can undo.
+    owners.keys.insert(FILE_KEY.to_string(), file);
+    write_owners(&owners_path, &owners)?;
     if map != before {
         write_map(&target.path, &map)?;
     }
-    owners.keys.insert(FILE_KEY.to_string(), file);
-    write_owners(&owners_path, &owners)?;
     Ok(routing)
 }
 
@@ -691,7 +692,7 @@ pub fn release(target: &Target, force: bool) -> Result<Released, CliError> {
             // Back to exactly what was there, comments of a jsonc file and the
             // user's own indentation included.
             Some((text, Some(parsed))) if parsed == map => {
-                std::fs::write(&target.path, text).map_err(|e| {
+                super::paths::replace(&target.path, text).map_err(|e| {
                     CliError::runtime(&format!("could not write {}", target.path.display()), e)
                 })?;
             }

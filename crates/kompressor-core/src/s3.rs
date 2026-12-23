@@ -612,7 +612,14 @@ pub fn upload_archive(config: &Config, archive: &Path, name: &str) -> Result<Upl
         // backup because an older one could not be removed.
         match s3.list() {
             Ok(remote) => {
-                for old in remote.iter().skip(config.maintenance.s3.keep as usize) {
+                // One dated in the future takes no slot; see
+                // `backup::archives_until`.
+                let now_ms = backup::now_ms();
+                for old in remote
+                    .iter()
+                    .filter(|remote| remote.created_at_ms <= now_ms)
+                    .skip(config.maintenance.s3.keep as usize)
+                {
                     if s3.delete(&old.name).is_ok() {
                         let _ = s3.delete(&format!("{}.sha256", old.name));
                         removed.push(old.name.clone());
@@ -642,7 +649,10 @@ pub fn sync_newest(config: &Config) -> Result<Option<(String, Option<Uploaded>)>
     if dir.as_os_str().is_empty() {
         return Ok(None);
     }
-    let Some(newest) = backup::list_archives(dir).into_iter().next() else {
+    let Some(newest) = backup::archives_until(dir, backup::now_ms())
+        .into_iter()
+        .next()
+    else {
         return Ok(None);
     };
     let s3 = S3::new(&config.maintenance.s3)?;
@@ -1034,5 +1044,11 @@ mod tests {
             .filter(|r| r.starts_with("PUT"))
             .count();
         assert_eq!(puts, 2, "the archive and its checksum, once");
+
+        // One a wrong clock dated far ahead does not stand in for the newest.
+        let ahead = backup::archive_name(4_000_000_000_000);
+        std::fs::write(dir.path().join(&ahead), b"ahead").expect("write");
+        let (still, _) = sync_newest(&config).expect("synced").expect("one");
+        assert_eq!(still, name);
     }
 }

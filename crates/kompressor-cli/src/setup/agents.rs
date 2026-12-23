@@ -477,14 +477,42 @@ pub fn register_claude_mcp(config: &Path) -> Result<(), String> {
     ])
 }
 
+/// Take the retrieval tools back out of Claude Code's user configuration.
+///
+/// One that is not there any more is what was asked for. Claude Code fails the
+/// removal, and taken as a failure it stopped every later `setup remove` too:
+/// the entry the retry was waiting on could never go.
 pub fn unregister_claude_mcp() -> Result<(), String> {
-    claude(&[
+    let removed = claude(&[
         "mcp",
         "remove",
         "--scope",
         "user",
         crate::wrap::mcp::SERVER_NAME,
-    ])
+    ]);
+    match removed {
+        Err(_) if claude_mcp_registered() == Some(false) => Ok(()),
+        // The file may be somewhere this does not know to look.
+        Err(why) if why.contains("No MCP server named") => Ok(()),
+        other => other,
+    }
+}
+
+/// Whether Claude Code's user configuration names our server, or `None` when
+/// it cannot be read. Read from the file, so an uninstalled `claude` answers
+/// too.
+fn claude_mcp_registered() -> Option<bool> {
+    let dir = std::env::var_os("CLAUDE_CONFIG_DIR")
+        .filter(|dir| !dir.is_empty())
+        .map_or_else(super::service::home, PathBuf::from);
+    let text = std::fs::read_to_string(dir.join(".claude.json")).ok()?;
+    let config: Value = serde_json::from_str(&text).ok()?;
+    Some(
+        config
+            .get("mcpServers")
+            .and_then(|servers| servers.get(crate::wrap::mcp::SERVER_NAME))
+            .is_some(),
+    )
 }
 
 fn claude(args: &[&str]) -> Result<(), String> {
@@ -704,13 +732,26 @@ fn older_than(text: &str, floor: (u32, u32, u32)) -> bool {
 
 // --- Writing and undoing -----------------------------------------------------
 
-/// Write a planned file, creating its directory.
+/// Whether the file still reads as it did when `plan` was made.
+pub fn is_current(plan: &Plan) -> Result<bool, CliError> {
+    Ok(read_text(&plan.file)? == plan.before)
+}
+
+/// Write a planned file, creating its directory. Refused when the file has
+/// changed since the plan was made: `after` is the whole file, and would take
+/// the change with it.
 pub fn write(plan: &Plan) -> Result<(), CliError> {
+    if !is_current(plan)? {
+        return Err(CliError::Runtime(format!(
+            "{} changed while setup was running; left alone, run setup again",
+            plan.file.display()
+        )));
+    }
     if let Some(dir) = plan.file.parent() {
         std::fs::create_dir_all(dir)
             .map_err(|e| CliError::runtime(&format!("could not create {}", dir.display()), e))?;
     }
-    std::fs::write(&plan.file, &plan.after)
+    crate::wrap::paths::replace(&plan.file, &plan.after)
         .map_err(|e| CliError::runtime(&format!("could not write {}", plan.file.display()), e))
 }
 
@@ -854,6 +895,31 @@ mod tests {
             .as_object()
             .unwrap()
             .clone()
+    }
+
+    /// The plan holds the whole file, and the prompt can wait for minutes while
+    /// the agent goes on saving to it.
+    #[test]
+    fn a_file_changed_since_the_plan_is_not_overwritten() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("settings.json");
+        std::fs::write(&file, "{}").unwrap();
+        let plan = Plan {
+            agent: "claude",
+            file: file.clone(),
+            before: Some("{}".into()),
+            after: "{\"env\":{}}".into(),
+            notes: Vec::new(),
+            record: Record::default(),
+            post: Post::None,
+        };
+        let edited = "{\"permissions\":{\"allow\":[\"Bash(ls)\"]}}";
+        std::fs::write(&file, edited).unwrap();
+        assert!(write(&plan).is_err());
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), edited);
+        std::fs::write(&file, "{}").unwrap();
+        write(&plan).unwrap();
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), plan.after);
     }
 
     #[test]

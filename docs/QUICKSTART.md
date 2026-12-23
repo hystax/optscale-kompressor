@@ -792,6 +792,8 @@ sudo chown root:kompressor /etc/kompressor/config.toml
 sudo chmod 0640 /etc/kompressor/config.toml
 ```
 
+An upgrade keeps the owner and mode you set.
+
 The state directory is world-readable too (`0755`, with `UMask=0022` giving
 `0644` databases), so `kompressor stats` against the system deployment needs no
 `sudo`. That is a deliberate trade and worth knowing: **`refs.db` holds the

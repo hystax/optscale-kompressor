@@ -24,7 +24,9 @@ use crate::types::{
 use kompressor_engine::refs::RefId;
 use parking_lot::{Mutex, MutexGuard};
 use rusqlite::types::Value;
-use rusqlite::{Connection, OpenFlags, OptionalExtension, params, params_from_iter};
+use rusqlite::{
+    Connection, OpenFlags, OptionalExtension, TransactionBehavior, params, params_from_iter,
+};
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -432,7 +434,8 @@ impl SqliteRefStore {
         let target = cap / 10 * 9;
         let before = remaining;
         while remaining > target {
-            let tx = conn.transaction()?;
+            // The write lock first, for the reason in `put_many_created`.
+            let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
             // Candidates are collected before anything is deleted: stepping a
             // SELECT while DELETEing from the same table leaves which rows the
             // cursor still sees up to SQLite.
@@ -571,7 +574,13 @@ impl RefStore for SqliteRefStore {
             // One transaction for the batch: a request's elisions become
             // retrievable together, and fsync cost is paid once rather than per
             // fragment.
-            let tx = conn.transaction()?;
+            //
+            // The write lock is taken at the start. This reads before it
+            // writes, and a transaction that began as a read cannot wait to
+            // become a write: with another process on the file it failed at
+            // once, `busy_timeout` or not, and the request went out
+            // uncompressed.
+            let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
             {
                 let mut stmt = tx.prepare_cached(SQL_UPSERT)?;
                 let mut sized = tx.prepare_cached(SQL_BYTES_OF)?;
@@ -612,7 +621,11 @@ impl RefStore for SqliteRefStore {
         } else {
             self.release(-added);
         }
-        self.enforce_byte_cap(&mut conn, now)?;
+        // The batch is committed and retrievable, so a cap that could not be
+        // enforced now is the next write's to enforce, not this one's failure.
+        if let Err(error) = self.enforce_byte_cap(&mut conn, now) {
+            tracing::warn!(%error, "could not evict fragments to fit refs.max_bytes");
+        }
         Ok(Some(created))
     }
 
@@ -1547,6 +1560,32 @@ mod tests {
 
     fn meta() -> PutMeta {
         PutMeta::new(Kind::Log)
+    }
+
+    /// `serve` and `mcp serve` share the file. A store of a fragment waits for
+    /// the other's write rather than failing, which sent the request whole.
+    #[test]
+    fn a_put_waits_for_another_process_to_finish_writing() {
+        let dir = TempDir::new().unwrap();
+        let path = dir.path().join("refs.db");
+        let store = SqliteRefStore::open(&path).unwrap();
+        let batch = |n: usize| {
+            let text = format!("{n} {}", "x".repeat(600));
+            vec![(ref_for(&text), text)]
+        };
+        store
+            .put_many(&Tenant::anonymous(), &batch(0), &meta())
+            .unwrap();
+        let other = Connection::open(&path).unwrap();
+        other
+            .execute_batch("BEGIN IMMEDIATE; UPDATE refs SET last_accessed = last_accessed;")
+            .unwrap();
+        std::thread::scope(|scope| {
+            let put = scope.spawn(|| store.put_many(&Tenant::anonymous(), &batch(1), &meta()));
+            std::thread::sleep(std::time::Duration::from_millis(200));
+            other.execute_batch("COMMIT").unwrap();
+            put.join().unwrap().expect("waited for the lock");
+        });
     }
 
     #[test]

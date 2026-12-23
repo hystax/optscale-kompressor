@@ -29,14 +29,14 @@
 //! satisfied, and a client that never saw the call it is expected to answer
 //! cannot continue the conversation.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use std::time::Duration;
 
 use bytes::Bytes;
 use futures_util::StreamExt;
 use futures_util::stream::BoxStream;
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 use tokio::sync::mpsc::Sender;
 
 use kompressor_wire::ApiFamily;
@@ -450,9 +450,9 @@ impl StreamRelay {
         let mut elided: Option<bool> = None;
         // Item ids of our own call, collected as its frames go by so the
         // argument deltas — which name no tool, only an `item_id` — can be
-        // dropped with it.
-        let mut our_items: Vec<String> = Vec::new();
-        // A Chat call of the client's seen after hand-over; see passthrough.
+        // dropped with it, and the places it leaves empty.
+        let mut our_items = OurCalls::default();
+        // A call of the client's seen after hand-over; see passthrough.
         let mut foreign_seen = false;
         let held_since = std::time::Instant::now();
         let mut first_byte: Option<std::time::Instant> = None;
@@ -618,25 +618,45 @@ impl StreamRelay {
                                     }
                                     ChatFilter::Rewritten(bytes) => {
                                         elided = Some(others);
-                                        if !self.emit_rewritten(tx, bytes, rounds, hidden).await {
+                                        if !self
+                                            .emit_kept(
+                                                tx,
+                                                &frame,
+                                                Some(bytes),
+                                                &our_items,
+                                                rounds,
+                                                hidden,
+                                            )
+                                            .await
+                                        {
                                             return RoundEnd::ClientGone;
                                         }
                                         continue;
                                     }
                                     ChatFilter::Untouched => {}
                                 }
-                            } else if belongs_to_our_call(self.family, &frame, &mut our_items) {
-                                elided = Some(turn.has_foreign_call());
-                                continue;
+                            } else {
+                                // As for Chat above: the turn no longer
+                                // observes, so the client's call that starts
+                                // here is noted here. Missed, a turn holding
+                                // both was told `end_turn` and the client never
+                                // ran its own tool.
+                                foreign_seen |= opens_client_call(self.family, &frame);
+                                if let Some(remain) = elided.as_mut() {
+                                    *remain |= foreign_seen;
+                                }
+                                if belongs_to_our_call(self.family, &frame, &mut our_items) {
+                                    elided = Some(turn.has_foreign_call() || foreign_seen);
+                                    continue;
+                                }
                             }
                         }
                         let rewritten =
                             elided.and_then(|others| scrub(self.family, &frame, others));
-                        let sent = match rewritten {
-                            Some(bytes) => self.emit_rewritten(tx, bytes, rounds, hidden).await,
-                            None => self.emit(tx, &frame, rounds, hidden).await,
-                        };
-                        if !sent {
+                        if !self
+                            .emit_kept(tx, &frame, rewritten, &our_items, rounds, hidden)
+                            .await
+                        {
                             return RoundEnd::ClientGone;
                         }
                         continue;
@@ -832,7 +852,11 @@ impl StreamRelay {
             }
             match state {
                 State::Passthrough => {
-                    if !self.emit(tx, &frame, rounds, hidden).await {
+                    let rewritten = elided.and_then(|others| scrub(self.family, &frame, others));
+                    if !self
+                        .emit_kept(tx, &frame, rewritten, &our_items, rounds, hidden)
+                        .await
+                    {
                         return RoundEnd::ClientGone;
                     }
                 }
@@ -997,7 +1021,7 @@ impl StreamRelay {
         turn: &StreamTurn,
         rounds: u32,
         hidden: &Value,
-        ours_seen: &mut Vec<String>,
+        ours_seen: &mut OurCalls,
     ) -> HandOver {
         // No retriever, no call of ours. This request never offered the tool —
         // execution is the client's, or the client declares it itself — so a
@@ -1029,7 +1053,10 @@ impl StreamRelay {
                     }
                     ChatFilter::Rewritten(bytes) => {
                         removed_ours = true;
-                        if !self.emit_rewritten(tx, bytes, rounds, hidden).await {
+                        if !self
+                            .emit_kept(tx, &h.frame, Some(bytes), ours_seen, rounds, hidden)
+                            .await
+                        {
                             return HandOver::ClientGone;
                         }
                     }
@@ -1040,11 +1067,10 @@ impl StreamRelay {
                         let rewritten = removed_ours
                             .then(|| scrub(self.family, &h.frame, others))
                             .flatten();
-                        let sent = match rewritten {
-                            Some(bytes) => self.emit_rewritten(tx, bytes, rounds, hidden).await,
-                            None => self.emit(tx, &h.frame, rounds, hidden).await,
-                        };
-                        if !sent {
+                        if !self
+                            .emit_kept(tx, &h.frame, rewritten, ours_seen, rounds, hidden)
+                            .await
+                        {
                             return HandOver::ClientGone;
                         }
                     }
@@ -1081,23 +1107,36 @@ impl StreamRelay {
                 note_our_item(self.family, &h.frame, ours_seen);
                 continue;
             }
-            match scrub(self.family, &h.frame, others_remain) {
-                Some(rewritten) => {
-                    if !self.emit_rewritten(tx, rewritten, rounds, hidden).await {
-                        return HandOver::ClientGone;
-                    }
-                }
-                None => {
-                    if !self.emit(tx, &h.frame, rounds, hidden).await {
-                        return HandOver::ClientGone;
-                    }
-                }
+            let rewritten = scrub(self.family, &h.frame, others_remain);
+            if !self
+                .emit_kept(tx, &h.frame, rewritten, ours_seen, rounds, hidden)
+                .await
+            {
+                return HandOver::ClientGone;
             }
         }
         HandOver::Sent { elided: true }
     }
 
-    /// Write one frame to the client, rewriting only what §12.9 allows.
+    /// Send a frame of a turn our call may have been taken out of: as it came,
+    /// or as `rewritten`, with what follows our call moved up into its place.
+    async fn emit_kept(
+        &self,
+        tx: &Sender<ClientChunk>,
+        frame: &SseFrame,
+        rewritten: Option<Bytes>,
+        ours: &OurCalls,
+        rounds: u32,
+        hidden: &Value,
+    ) -> bool {
+        let scrubbed = rewritten.map(parse_frame);
+        let frame = scrubbed.as_ref().unwrap_or(frame);
+        match close_gaps(self.family, frame, ours) {
+            Some(bytes) => self.emit_rewritten(tx, bytes, rounds, hidden).await,
+            None => self.emit(tx, frame, rounds, hidden).await,
+        }
+    }
+
     /// Send a frame this relay rewrote, with the usage treatment still applied.
     ///
     /// Rewritten bytes used to go straight to `send`, which skips everything
@@ -1119,6 +1158,7 @@ impl StreamRelay {
         self.emit(tx, &reparsed, rounds, hidden).await
     }
 
+    /// Write one frame to the client, rewriting only what §12.9 allows.
     async fn emit(
         &self,
         tx: &Sender<ClientChunk>,
@@ -1143,6 +1183,89 @@ impl StreamRelay {
         }
         send(tx, frame.raw().clone()).await
     }
+}
+
+/// What the relay has taken out of a turn.
+#[derive(Default)]
+struct OurCalls {
+    /// What the frames of our calls are recognised by: an item id (Responses),
+    /// a block index (Anthropic), a call index or id (Chat).
+    keys: Vec<String>,
+    /// The positions they held, by Chat choice (0 for the other families).
+    gone: BTreeSet<(u64, u64)>,
+}
+
+impl OurCalls {
+    fn has(&self, key: &str) -> bool {
+        self.keys.iter().any(|known| known == key)
+    }
+
+    fn add(&mut self, key: &str) {
+        if !self.has(key) {
+            self.keys.push(key.to_string());
+        }
+    }
+
+    /// Where the part at `index` belongs once ours before it are gone.
+    fn closed_up(&self, choice: u64, index: u64) -> u64 {
+        index - self.gone.range((choice, 0)..(choice, index)).count() as u64
+    }
+}
+
+/// Renumber the parts of a turn that came after a call of ours.
+///
+/// Every family numbers the parts of a turn, and an accumulating client keeps
+/// them in a list at that number. With ours removed and the rest as they were,
+/// `[ours, Read]` reached the client as a lone block at index 1, and the
+/// providers' own SDKs raise on it (`IndexError: list index out of range`).
+///
+/// `None` when nothing was removed, or nothing in the frame moves.
+fn close_gaps(family: ApiFamily, frame: &SseFrame, ours: &OurCalls) -> Option<Bytes> {
+    if ours.gone.is_empty() {
+        return None;
+    }
+    let mut value = frame.json()?;
+    let mut moved = false;
+    let mut close = |choice: u64, holder: &mut Value, field: &str| {
+        if let Some(index) = holder.get(field).and_then(Value::as_u64) {
+            let closed = ours.closed_up(choice, index);
+            if closed != index {
+                holder[field] = json!(closed);
+                moved = true;
+            }
+        }
+    };
+    match family {
+        ApiFamily::AnthropicMessages => close(0, &mut value, "index"),
+        ApiFamily::OpenAiResponses => close(0, &mut value, "output_index"),
+        ApiFamily::OpenAiChat => {
+            for choice in value.get_mut("choices")?.as_array_mut()? {
+                let at = choice.get("index").and_then(Value::as_u64).unwrap_or(0);
+                let calls = choice
+                    .get_mut("delta")
+                    .and_then(|delta| delta.get_mut("tool_calls"))
+                    .and_then(Value::as_array_mut);
+                for call in calls.into_iter().flatten() {
+                    close(at, call, "index");
+                }
+            }
+        }
+    }
+    moved.then(|| reframe(frame, &value))
+}
+
+/// Whether an Anthropic frame opens a call the client has to answer.
+///
+/// The other families need no asking: Chat's calls are read by
+/// `filter_our_chat_calls`, and a Responses ending does not say a tool was
+/// called.
+fn opens_client_call(family: ApiFamily, frame: &SseFrame) -> bool {
+    family == ApiFamily::AnthropicMessages
+        && frame.json().is_some_and(|value| {
+            value["type"] == "content_block_start"
+                && value["content_block"]["type"] == "tool_use"
+                && value["content_block"]["name"] != RETRIEVE_TOOL_NAME
+        })
 }
 
 /// Take our own call out of a frame that names the whole turn.
@@ -1183,7 +1306,7 @@ enum ChatFilter {
 /// ended the session mid-sweep.
 fn filter_our_chat_calls(
     frame: &SseFrame,
-    ours: &mut Vec<String>,
+    ours: &mut OurCalls,
     others_remain: &mut bool,
 ) -> ChatFilter {
     let Some(mut value) = frame.json() else {
@@ -1195,6 +1318,7 @@ fn filter_our_chat_calls(
     let mut removed = false;
     let mut anything_left = false;
     for choice in choices.iter_mut() {
+        let at = choice.get("index").and_then(Value::as_u64).unwrap_or(0);
         let Some(delta) = choice.get_mut("delta") else {
             continue;
         };
@@ -1210,10 +1334,13 @@ fn filter_our_chat_calls(
                     .and_then(|function| function.get("name"))
                     .and_then(Value::as_str)
                     == Some(RETRIEVE_TOOL_NAME);
-                if named_ours && !ours.contains(&key) {
-                    ours.push(key.clone());
+                if named_ours {
+                    ours.add(&key);
                 }
-                if named_ours || ours.contains(&key) {
+                if ours.has(&key) {
+                    if let Some(index) = call.get("index").and_then(Value::as_u64) {
+                        ours.gone.insert((at, index));
+                    }
                     removed = true;
                     return false;
                 }
@@ -1275,7 +1402,7 @@ fn filter_our_chat_calls(
 /// before hand-over therefore has to leave its id behind, or a delta arriving
 /// after hand-over is unrecognisable and reaches a client that never saw the
 /// call it belongs to.
-fn note_our_item(family: ApiFamily, frame: &SseFrame, ours: &mut Vec<String>) {
+fn note_our_item(family: ApiFamily, frame: &SseFrame, ours: &mut OurCalls) {
     if family == ApiFamily::AnthropicMessages {
         // The opening block may be buffered while its deltas arrive after
         // hand-over. Preserve its index before dropping that opening frame.
@@ -1292,9 +1419,16 @@ fn note_our_item(family: ApiFamily, frame: &SseFrame, ours: &mut Vec<String>) {
         .get("item")
         .and_then(|item| item.get("id"))
         .and_then(Value::as_str)
-        && !ours.iter().any(|known| known == id)
     {
-        ours.push(id.to_string());
+        ours.add(id);
+    }
+    note_output_index(&value, ours);
+}
+
+/// Remember the place in the output list a Responses item of ours held.
+fn note_output_index(value: &Value, ours: &mut OurCalls) {
+    if let Some(index) = value.get("output_index").and_then(Value::as_u64) {
+        ours.gone.insert((0, index));
     }
 }
 
@@ -1309,7 +1443,7 @@ fn note_our_item(family: ApiFamily, frame: &SseFrame, ours: &mut Vec<String>) {
 ///
 /// Responses and Anthropic. Chat reports calls alongside text in the same
 /// delta frames, so `filter_our_chat_calls` filters their entries instead.
-fn belongs_to_our_call(family: ApiFamily, frame: &SseFrame, ours: &mut Vec<String>) -> bool {
+fn belongs_to_our_call(family: ApiFamily, frame: &SseFrame, ours: &mut OurCalls) -> bool {
     let Some(value) = frame.json() else {
         return false;
     };
@@ -1332,15 +1466,13 @@ fn belongs_to_our_call(family: ApiFamily, frame: &SseFrame, ours: &mut Vec<Strin
                     .and_then(Value::as_str)
                     == Some(RETRIEVE_TOOL_NAME);
                 if named_ours && let Some(index) = index {
-                    let key = index.to_string();
-                    if !ours.contains(&key) {
-                        ours.push(key);
-                    }
+                    ours.add(&index.to_string());
+                    ours.gone.insert((0, index));
                 }
                 named_ours
             }
             "content_block_delta" | "content_block_stop" => {
-                index.is_some_and(|index| ours.iter().any(|known| *known == index.to_string()))
+                index.is_some_and(|index| ours.has(&index.to_string()))
             }
             _ => false,
         };
@@ -1361,11 +1493,10 @@ fn belongs_to_our_call(family: ApiFamily, frame: &SseFrame, ours: &mut Vec<Strin
     match kind {
         "response.output_item.added" | "response.output_item.done" => {
             if named_ours {
-                if let Some(id) = item.and_then(|item| item.get("id")).and_then(Value::as_str)
-                    && !ours.iter().any(|known| known == id)
-                {
-                    ours.push(id.to_string());
+                if let Some(id) = item.and_then(|item| item.get("id")).and_then(Value::as_str) {
+                    ours.add(id);
                 }
+                note_output_index(&value, ours);
                 return true;
             }
             false
@@ -1373,7 +1504,7 @@ fn belongs_to_our_call(family: ApiFamily, frame: &SseFrame, ours: &mut Vec<Strin
         "response.function_call_arguments.delta" | "response.function_call_arguments.done" => value
             .get("item_id")
             .and_then(Value::as_str)
-            .is_some_and(|id| ours.iter().any(|known| known == id)),
+            .is_some_and(|id| ours.has(id)),
         _ => false,
     }
 }
@@ -1653,6 +1784,9 @@ struct PartialCall {
     id: String,
     name: String,
     arguments: String,
+    /// What else a Chat dialect put on the call, sent back as it came: a
+    /// provider that signs its calls refuses one returned unsigned.
+    extra: Map<String, Value>,
 }
 
 /// Accumulates a streamed assistant turn well enough to replay it as a
@@ -1670,6 +1804,12 @@ struct StreamTurn {
     /// sent back with it, in place, or the next round is refused or the model
     /// starts over without what it had just worked out.
     blocks: BTreeMap<u64, Value>,
+    /// The input of an Anthropic block that streams one and is not a call of
+    /// ours or the client's: a tool the provider runs itself.
+    block_inputs: BTreeMap<u64, String>,
+    /// What a Chat turn said beside its calls: text, a refusal, reasoning in
+    /// whichever field the dialect uses.
+    said: Map<String, Value>,
     /// The call slot the frame currently being observed belongs to.
     ///
     /// Set by `entry`, read once by `observe`. A frame has to be attributable
@@ -1688,6 +1828,8 @@ impl StreamTurn {
             index: BTreeMap::new(),
             items: Vec::new(),
             blocks: BTreeMap::new(),
+            block_inputs: BTreeMap::new(),
+            said: Map::new(),
             touched: None,
         }
     }
@@ -1823,6 +1965,7 @@ impl StreamTurn {
         else {
             return Signal::None;
         };
+        self.keep_chat_prose(delta);
         // **Calls before text.** Text used to be checked first and returned
         // early, so a delta carrying both — glm-5.3-flash ends its narration
         // and opens the retrieve call in one frame, `{"content":" cat):",
@@ -1854,6 +1997,40 @@ impl StreamTurn {
         }
     }
 
+    /// Fold what a Chat delta says beside its calls into [`StreamTurn::said`].
+    ///
+    /// The buffered path sends the provider's message back whole. This one sent
+    /// the calls alone, so a model that must be given its reasoning back with
+    /// them was refused, and any other answered without what it had just said.
+    fn keep_chat_prose(&mut self, delta: &Value) {
+        for key in ["content", "refusal", "reasoning", "reasoning_content"] {
+            let Some(piece) = delta.get(key).and_then(Value::as_str) else {
+                continue;
+            };
+            if piece.is_empty() {
+                continue;
+            }
+            match self.said.get_mut(key) {
+                Some(Value::String(text)) => text.push_str(piece),
+                _ => {
+                    self.said.insert(key.to_string(), json!(piece));
+                }
+            }
+        }
+        let Some(details) = delta.get("reasoning_details").and_then(Value::as_array) else {
+            return;
+        };
+        let held = self
+            .said
+            .entry("reasoning_details")
+            .or_insert_with(|| json!([]));
+        if let Some(held) = held.as_array_mut() {
+            for detail in details {
+                merge_reasoning_detail(held, detail);
+            }
+        }
+    }
+
     /// Record a Chat delta's calls, and say whether one of them started.
     fn observe_chat_calls(&mut self, calls: &[Value]) -> Signal {
         // **Foreign-call precedence, not last-one-wins.** A Chat delta may carry
@@ -1876,12 +2053,24 @@ impl StreamTurn {
                 .or_else(|| call.get("id").and_then(Value::as_str).map(str::to_string))
                 .unwrap_or_else(|| "0".to_string());
             let entry = self.entry(key);
-            if let Some(id) = call.get("id").and_then(Value::as_str) {
+            // Some dialects repeat `"id": ""` and `"name": ""` on every
+            // continuation delta. An empty id would leave the next round
+            // answering a call by no id at all.
+            if let Some(id) = call
+                .get("id")
+                .and_then(Value::as_str)
+                .filter(|id| !id.is_empty())
+            {
                 entry.id = id.to_string();
             }
+            for (key, value) in call.as_object().into_iter().flatten() {
+                if !matches!(key.as_str(), "index" | "id" | "type" | "function") && !value.is_null()
+                {
+                    entry.extra.insert(key.clone(), value.clone());
+                }
+            }
             let function = call.get("function");
-            // Some dialects repeat `"name": ""` on every continuation delta. An
-            // empty name names nothing: letting it overwrite the recorded one
+            // An empty name names nothing: letting it overwrite the recorded one
             // made the call anonymous — no longer ours, no longer foreign.
             if let Some(name) = function
                 .and_then(|f| f.get("name"))
@@ -2048,7 +2237,17 @@ impl StreamTurn {
                     ),
                     Some("input_json_delta") => {
                         if let Some(partial) = delta.get("partial_json").and_then(Value::as_str) {
-                            self.entry(key).arguments.push_str(partial);
+                            // A tool the provider runs (`server_tool_use`)
+                            // streams its input the same way and is no call:
+                            // giving it a slot put a nameless one in the turn.
+                            if self.index.contains_key(&key) {
+                                self.entry(key).arguments.push_str(partial);
+                            } else if let Some(index) = value.get("index").and_then(Value::as_u64) {
+                                self.block_inputs
+                                    .entry(index)
+                                    .or_default()
+                                    .push_str(partial);
+                            }
                         }
                         Signal::None
                     }
@@ -2109,15 +2308,24 @@ impl StreamTurn {
                     .calls
                     .iter()
                     .map(|call| {
-                        json!({
+                        let mut value = json!({
                             "id": call.id,
                             "type": "function",
                             "function": {"name": call.name, "arguments": call.arguments},
-                        })
+                        });
+                        if let Some(object) = value.as_object_mut() {
+                            object.extend(call.extra.clone());
+                        }
+                        value
                     })
                     .collect();
+                let mut message = json!({"role": "assistant", "content": null});
+                if let Some(object) = message.as_object_mut() {
+                    object.extend(self.said.clone());
+                    object.insert("tool_calls".to_string(), Value::Array(calls));
+                }
                 json!({"choices": [{
-                    "message": {"role": "assistant", "content": null, "tool_calls": calls},
+                    "message": message,
                     "finish_reason": "tool_calls",
                 }]})
             }
@@ -2156,7 +2364,7 @@ impl StreamTurn {
                 // an extended-thinking turn must begin with.
                 let mut used = vec![false; self.calls.len()];
                 let mut blocks: Vec<Value> = Vec::new();
-                for block in self.blocks.values() {
+                for (index, block) in &self.blocks {
                     match block.get("type").and_then(Value::as_str) {
                         Some("tool_use") => {
                             let id = block.get("id").and_then(Value::as_str);
@@ -2175,7 +2383,17 @@ impl StreamTurn {
                                 .get("text")
                                 .and_then(Value::as_str)
                                 .is_none_or(str::is_empty) => {}
-                        _ => blocks.push(block.clone()),
+                        _ => {
+                            let mut block = block.clone();
+                            if let Some(input) = self
+                                .block_inputs
+                                .get(index)
+                                .and_then(|input| serde_json::from_str::<Value>(input).ok())
+                            {
+                                block["input"] = input;
+                            }
+                            blocks.push(block);
+                        }
                     }
                 }
                 // A call whose opening frame carried no index still goes back.
@@ -2185,6 +2403,40 @@ impl StreamTurn {
                     }
                 }
                 json!({"content": blocks})
+            }
+        }
+    }
+}
+
+/// Add one streamed `reasoning_details` entry to those already held.
+///
+/// Entries of one `index` and `type` are pieces of one block: their text is
+/// joined, and any other field — a signature arrives on the last — is set.
+fn merge_reasoning_detail(held: &mut Vec<Value>, detail: &Value) {
+    let same = |other: &Value| {
+        detail.get("index").is_some_and(|index| !index.is_null())
+            && other.get("index") == detail.get("index")
+            && other.get("type") == detail.get("type")
+    };
+    let Some(open) = held
+        .iter_mut()
+        .rev()
+        .find(|other| same(other))
+        .and_then(Value::as_object_mut)
+    else {
+        held.push(detail.clone());
+        return;
+    };
+    for (key, value) in detail.as_object().into_iter().flatten() {
+        match (open.get_mut(key), value) {
+            (_, Value::Null) => {}
+            (Some(Value::String(text)), Value::String(piece))
+                if matches!(key.as_str(), "text" | "summary" | "data") =>
+            {
+                text.push_str(piece);
+            }
+            _ => {
+                open.insert(key.clone(), value.clone());
             }
         }
     }
@@ -3599,6 +3851,263 @@ mod completion_tests {
         assert!(!seen.contains("optscale_kompressor_retrieve"), "{seen}");
         assert!(seen.contains("\"bash\""), "{seen}");
         assert!(seen.contains("\"finish_reason\":\"tool_calls\""), "{seen}");
+    }
+
+    /// Relay `body` with a retriever and the shipped content grace, one frame
+    /// a chunk, and return the data of every frame the client was sent.
+    async fn seen_with(family: ApiFamily, body: &str, relay: StreamRelay) -> Vec<Value> {
+        let mut relay = relay;
+        relay.retriever = Some(crate::retrieve::tests::retriever());
+        let mut stream: BoxStream<'static, reqwest::Result<Bytes>> =
+            Box::pin(futures_util::stream::iter(per_frame(body)));
+        let (tx, mut rx) = tokio::sync::mpsc::channel(4096);
+        let _ = relay
+            .read_round(&mut stream, &tx, 0, &json!({}), true)
+            .await;
+        drop(tx);
+        let mut seen = Vec::new();
+        while let Some(chunk) = rx.recv().await {
+            let text = String::from_utf8(chunk.unwrap().to_vec()).unwrap();
+            assert!(!text.contains(RETRIEVE_TOOL_NAME), "{family:?}: {text}");
+            seen.extend(
+                text.lines()
+                    .filter_map(|line| line.strip_prefix("data: "))
+                    .filter_map(|data| serde_json::from_str(data).ok()),
+            );
+        }
+        seen
+    }
+
+    fn sse(events: &[Value]) -> String {
+        events
+            .iter()
+            .map(|event| match event["type"].as_str() {
+                Some(kind) => format!("event: {kind}\ndata: {event}\n\n"),
+                None => format!("data: {event}\n\n"),
+            })
+            .collect()
+    }
+
+    /// The frames of one Anthropic tool call.
+    fn anthropic_call(index: u64, name: &str) -> Vec<Value> {
+        vec![
+            json!({"type": "content_block_start", "index": index, "content_block":
+                {"type": "tool_use", "id": format!("toolu_{index}"), "name": name, "input": {}}}),
+            json!({"type": "content_block_delta", "index": index,
+                "delta": {"type": "input_json_delta", "partial_json": "{}"}}),
+            json!({"type": "content_block_stop", "index": index}),
+        ]
+    }
+
+    fn anthropic_turn(parts: &[Vec<Value>]) -> String {
+        let mut events =
+            vec![json!({"type": "message_start", "message": {"id": "m", "usage": {}}})];
+        events.extend(parts.iter().flatten().cloned());
+        events.push(
+            json!({"type": "message_delta", "delta": {"stop_reason": "tool_use"},
+            "usage": {"output_tokens": 5}}),
+        );
+        events.push(json!({"type": "message_stop"}));
+        sse(&events)
+    }
+
+    /// A call of the client's keeps the turn a tool turn wherever ours was
+    /// taken out, and the blocks left are numbered as if ours had never been.
+    #[tokio::test]
+    async fn an_anthropic_turn_without_our_call_is_whole_for_the_client() {
+        let text = |text: String| {
+            vec![
+                json!({"type": "content_block_start", "index": 0,
+                    "content_block": {"type": "text", "text": ""}}),
+                json!({"type": "content_block_delta", "index": 0,
+                    "delta": {"type": "text_delta", "text": text}}),
+                json!({"type": "content_block_stop", "index": 0}),
+            ]
+        };
+        let ours = |index| anthropic_call(index, RETRIEVE_TOOL_NAME);
+        let read = |index| anthropic_call(index, "Read");
+        let long = "x".repeat(8_200);
+        // (what it is, the turn, the interception limit, blocks the client sees)
+        let cases = [
+            ("held, ours first", vec![ours(0), read(1)], 1 << 20, 1),
+            (
+                "held, ours between",
+                vec![read(0), ours(1), read(2)],
+                1 << 20,
+                2,
+            ),
+            (
+                "handed over on text, ours first",
+                vec![text(long.clone()), ours(1), read(2)],
+                1 << 20,
+                2,
+            ),
+            (
+                "handed over on text, theirs first",
+                vec![text(long), read(1), ours(2)],
+                1 << 20,
+                2,
+            ),
+            ("handed over inside our call", vec![ours(0), read(1)], 1, 1),
+        ];
+        for (what, parts, limit, blocks) in cases {
+            let mut relay = relay(ApiFamily::AnthropicMessages);
+            relay.content_grace = 8_192;
+            relay.intercept_limit = limit;
+            let body = anthropic_turn(&parts);
+            let seen = seen_with(ApiFamily::AnthropicMessages, &body, relay).await;
+            for kind in ["content_block_start", "content_block_stop"] {
+                let indices: Vec<u64> = seen
+                    .iter()
+                    .filter(|event| event["type"] == kind)
+                    .map(|event| event["index"].as_u64().unwrap())
+                    .collect();
+                assert_eq!(indices, (0..blocks).collect::<Vec<_>>(), "{what}: {kind}");
+            }
+            let ending = seen
+                .iter()
+                .find(|event| event["type"] == "message_delta")
+                .unwrap();
+            assert_eq!(ending["delta"]["stop_reason"], "tool_use", "{what}");
+        }
+        // With nothing of the client's in it, the turn still ends as an answer.
+        let body = anthropic_turn(&[text("x".repeat(8_200)), ours(1)]);
+        let mut relay = relay(ApiFamily::AnthropicMessages);
+        relay.content_grace = 8_192;
+        let seen = seen_with(ApiFamily::AnthropicMessages, &body, relay).await;
+        let ending = seen
+            .iter()
+            .find(|event| event["type"] == "message_delta")
+            .unwrap();
+        assert_eq!(ending["delta"]["stop_reason"], "end_turn");
+    }
+
+    #[tokio::test]
+    async fn a_responses_turn_without_our_call_has_no_gap() {
+        let call = |index: u64, name: &str| {
+            let item = json!({"type": "function_call", "id": format!("fc_{index}"),
+                "call_id": format!("c{index}"), "name": name, "arguments": "{}"});
+            vec![
+                json!({"type": "response.output_item.added", "output_index": index, "item": item}),
+                json!({"type": "response.function_call_arguments.delta",
+                    "item_id": format!("fc_{index}"), "output_index": index, "delta": "{}"}),
+                json!({"type": "response.output_item.done", "output_index": index, "item": item}),
+            ]
+        };
+        let mut events = call(0, RETRIEVE_TOOL_NAME);
+        events.extend(call(1, "shell"));
+        let output: Vec<Value> = [&events[2], &events[5]].map(|e| e["item"].clone()).into();
+        events.push(json!({"type": "response.completed",
+            "response": {"id": "r", "status": "completed", "output": output}}));
+        let relay = relay(ApiFamily::OpenAiResponses);
+        let seen = seen_with(ApiFamily::OpenAiResponses, &sse(&events), relay).await;
+        assert_eq!(seen.len(), 4);
+        for event in &seen[..3] {
+            assert_eq!(event["output_index"], 0, "{event}");
+        }
+        assert_eq!(seen[3]["response"]["output"][0]["name"], "shell");
+    }
+
+    #[tokio::test]
+    async fn a_chat_turn_without_our_call_has_no_gap() {
+        let delta = |delta: Value, reason: Value| json!({"choices": [{"index": 0, "finish_reason": reason, "delta": delta}]});
+        let call = |index: u64, name: &str| {
+            json!({"index": index, "id": format!("call_{index}"), "type": "function",
+                "function": {"name": name, "arguments": ""}})
+        };
+        for coalesced in [false, true] {
+            let mut events = if coalesced {
+                vec![delta(
+                    json!({"tool_calls": [call(0, RETRIEVE_TOOL_NAME), call(1, "bash")]}),
+                    Value::Null,
+                )]
+            } else {
+                vec![
+                    delta(
+                        json!({"tool_calls": [call(0, RETRIEVE_TOOL_NAME)]}),
+                        Value::Null,
+                    ),
+                    delta(json!({"tool_calls": [call(1, "bash")]}), Value::Null),
+                ]
+            };
+            events.push(delta(
+                json!({"tool_calls": [{"index": 1, "function": {"arguments": "{}"}}]}),
+                Value::Null,
+            ));
+            events.push(delta(json!({}), json!("tool_calls")));
+            let body = sse(&events) + "data: [DONE]\n\n";
+            let relay = relay(ApiFamily::OpenAiChat);
+            let seen = seen_with(ApiFamily::OpenAiChat, &body, relay).await;
+            let indices: Vec<&Value> = seen
+                .iter()
+                .filter_map(|event| event.pointer("/choices/0/delta/tool_calls/0/index"))
+                .collect();
+            assert_eq!(indices, [&json!(0), &json!(0)], "coalesced={coalesced}");
+            assert_eq!(
+                seen.last().unwrap()["choices"][0]["finish_reason"],
+                "tool_calls"
+            );
+        }
+    }
+
+    /// The next round is sent the turn the provider streamed, not a summary.
+    #[test]
+    fn a_streamed_chat_turn_goes_back_with_all_it_said() {
+        let mut turn = StreamTurn::new(ApiFamily::OpenAiChat);
+        for delta in [
+            json!({"role": "assistant", "content": "Look", "reasoning_content": "hm",
+                "reasoning_details": [{"type": "reasoning.text", "index": 0, "text": "h"}]}),
+            json!({"content": "ing", "reasoning_content": "m",
+                "reasoning_details": [
+                    {"type": "reasoning.text", "index": 0, "text": "m", "signature": "sig"}]}),
+            json!({"tool_calls": [{"index": 0, "id": "call_1", "type": "function",
+                "extra_content": {"google": {"thought_signature": "s"}},
+                "function": {"name": RETRIEVE_TOOL_NAME, "arguments": "{"}}]}),
+            json!({"tool_calls": [{"index": 0, "id": "",
+                "function": {"name": "", "arguments": "}"}}]}),
+        ] {
+            turn.observe_value(&json!({"choices": [{"index": 0, "delta": delta}]}));
+        }
+        assert_eq!(turn.calls()[0].id, "call_1");
+        assert_eq!(
+            turn.as_response()["choices"][0]["message"],
+            json!({
+                "role": "assistant",
+                "content": "Looking",
+                "reasoning_content": "hmm",
+                "reasoning_details": [
+                    {"type": "reasoning.text", "index": 0, "text": "hm", "signature": "sig"}],
+                "tool_calls": [{"id": "call_1", "type": "function",
+                    "function": {"name": RETRIEVE_TOOL_NAME, "arguments": "{}"},
+                    "extra_content": {"google": {"thought_signature": "s"}}}],
+            })
+        );
+    }
+
+    /// A tool the provider runs streams its input as a call does, and is none.
+    #[test]
+    fn a_server_tool_beside_our_call_is_not_a_call() {
+        let mut turn = StreamTurn::new(ApiFamily::AnthropicMessages);
+        let search = json!({"type": "server_tool_use", "id": "srv_1", "name": "web_search",
+            "input": {}});
+        for event in [
+            json!({"type": "content_block_start", "index": 0, "content_block": search}),
+            json!({"type": "content_block_delta", "index": 0,
+                "delta": {"type": "input_json_delta", "partial_json": "{\"query\":"}}),
+            json!({"type": "content_block_delta", "index": 0,
+                "delta": {"type": "input_json_delta", "partial_json": "\"q\"}"}}),
+            json!({"type": "content_block_stop", "index": 0}),
+        ]
+        .iter()
+        .chain(&anthropic_call(1, RETRIEVE_TOOL_NAME))
+        {
+            turn.observe_value(event);
+        }
+        assert_eq!(turn.calls().len(), 1);
+        let content = turn.as_response()["content"].clone();
+        assert_eq!(content.as_array().unwrap().len(), 2, "{content}");
+        assert_eq!(content[0]["input"], json!({"query": "q"}));
+        assert_eq!(content[1]["name"], RETRIEVE_TOOL_NAME);
     }
 
     /// The frames glm-5.3-flash sent on a failed sweep, verbatim but for the

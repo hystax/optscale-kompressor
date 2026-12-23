@@ -706,7 +706,7 @@ fn backup_watch(config: &kompressor_core::Config) -> kompressor_stats::health::B
             .max_age()
             .map(|age| i64::try_from(age.as_millis()).unwrap_or(i64::MAX)),
         last_ok_ms: (!maintenance.backup_dir.as_os_str().is_empty())
-            .then(|| kompressor_core::backup::list_archives(&maintenance.backup_dir))
+            .then(|| kompressor_core::backup::archives_until(&maintenance.backup_dir, now_ms()))
             .and_then(|archives| archives.first().map(|archive| archive.created_at_ms)),
         last_failed_ms: None,
     }

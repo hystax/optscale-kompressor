@@ -91,9 +91,6 @@ impl Paths {
     }
 }
 
-/// Create a directory, reporting the path that failed rather than just the
-/// errno — a wrap that cannot write its state is usually a permissions problem
-/// on one specific directory and saying which one is the whole diagnosis.
 /// Write `text` to `path` readable by its owner alone.
 ///
 /// For the files this command generates that can hold a credential: the proxy
@@ -103,30 +100,139 @@ impl Paths {
 /// `std::fs::write` they were `0644` under the usual umask, whatever mode the
 /// file they were copied from had.
 ///
-/// The mode is set when the file is created and again afterwards, so a file
-/// left behind by an earlier version is tightened too. A no-op beyond the
-/// write on platforms without Unix permissions.
+/// The mode does not depend on the file replaced, so one left behind by an
+/// earlier version is tightened too. No more than [`replace`] on platforms
+/// without Unix permissions.
 pub fn write_private(path: &Path, text: &str) -> std::io::Result<()> {
+    replace_as(path, text, true)
+}
+
+/// Write `text` to `path`, or leave the file there exactly as it was.
+///
+/// For files the user owns. `std::fs::write` empties the file before it writes,
+/// so a full disk cut a 115 KB `config.toml` to what still fitted, and for a
+/// file being edited in place there was no other copy. Written beside it and
+/// renamed over it instead: through a symlink, and keeping the file's mode.
+pub fn replace(path: &Path, text: &str) -> std::io::Result<()> {
+    replace_as(path, text, false)
+}
+
+fn replace_as(path: &Path, text: &str, private: bool) -> std::io::Result<()> {
+    // The file itself, not a link to it: dotfiles are often linked in.
+    let target = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    let existing = match std::fs::OpenOptions::new().write(true).open(&target) {
+        Ok(file) => Some(file.metadata()?),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+        // A file that may not be written may not be replaced either.
+        Err(error) => return Err(error),
+    };
+    if existing.as_ref().is_none_or(renames_over)
+        && !target.is_symlink()
+        && let Some(staged) = stage(&target, text, existing.as_ref(), private)?
+    {
+        if std::fs::rename(&staged, &target).is_ok() {
+            return Ok(());
+        }
+        // A file mounted by itself into a container, or one held open on
+        // Windows, cannot be renamed over, only written.
+        let _ = std::fs::remove_file(&staged);
+    }
+    write_in_place(&target, text, private)
+}
+
+/// Whether a renamed file would stand in for this one: a second hard link
+/// would go on naming the old one.
+fn renames_over(meta: &std::fs::Metadata) -> bool {
     #[cfg(unix)]
     {
-        use std::io::Write;
-        use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
-        let mut file = std::fs::OpenOptions::new()
-            .write(true)
-            .create(true)
-            .truncate(true)
-            .mode(0o600)
-            .open(path)?;
-        file.set_permissions(std::fs::Permissions::from_mode(0o600))?;
-        file.write_all(text.as_bytes())?;
-        file.flush()
+        use std::os::unix::fs::MetadataExt;
+        meta.nlink() <= 1
     }
     #[cfg(not(unix))]
     {
-        std::fs::write(path, text)
+        let _ = meta;
+        true
     }
 }
 
+/// `text` in a file of its own beside `target`, on disk and ready to be renamed
+/// over it. `None` where the directory takes no new file, or the file's owner
+/// could not be kept; an error where the text could not be written, which it
+/// could not be in place either.
+fn stage(
+    target: &Path,
+    text: &str,
+    existing: Option<&std::fs::Metadata>,
+    private: bool,
+) -> std::io::Result<Option<PathBuf>> {
+    use std::io::Write;
+    let Some(name) = target.file_name() else {
+        return Ok(None);
+    };
+    let staged = target.with_file_name(format!(
+        ".{}.{}.kompressor-tmp",
+        name.to_string_lossy(),
+        std::process::id()
+    ));
+    // Left by a process of the same pid that was killed here.
+    let _ = std::fs::remove_file(&staged);
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    if private || existing.is_some() {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let Ok(mut file) = options.open(&staged) else {
+        return Ok(None);
+    };
+    let written = (|| {
+        file.write_all(text.as_bytes())?;
+        #[cfg(unix)]
+        if let Some(existing) = existing {
+            use std::os::unix::fs::MetadataExt;
+            let ours = file.metadata()?;
+            if (ours.uid(), ours.gid()) != (existing.uid(), existing.gid())
+                && std::os::unix::fs::fchown(&file, Some(existing.uid()), Some(existing.gid()))
+                    .is_err()
+            {
+                return Ok(false);
+            }
+        }
+        if let Some(existing) = existing.filter(|_| !private) {
+            file.set_permissions(existing.permissions())?;
+        }
+        file.sync_all()?;
+        Ok(true)
+    })();
+    if !matches!(written, Ok(true)) {
+        let _ = std::fs::remove_file(&staged);
+    }
+    written.map(|kept| kept.then_some(staged))
+}
+
+fn write_in_place(target: &Path, text: &str, private: bool) -> std::io::Result<()> {
+    use std::io::Write;
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    if private {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let mut file = options.open(target)?;
+    #[cfg(unix)]
+    if private {
+        use std::os::unix::fs::PermissionsExt;
+        file.set_permissions(std::fs::Permissions::from_mode(0o600))?;
+    }
+    file.write_all(text.as_bytes())?;
+    file.flush()
+}
+
+/// Create a directory, reporting the path that failed rather than just the
+/// errno — a wrap that cannot write its state is usually a permissions problem
+/// on one specific directory and saying which one is the whole diagnosis.
 pub fn ensure_dir(path: &Path) -> std::io::Result<()> {
     std::fs::create_dir_all(path)
 }
@@ -314,6 +420,62 @@ pub fn marker_is_stale(path: &Path) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn a_replaced_file_keeps_its_mode_and_the_link_that_names_it() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("dotfiles.toml");
+        std::fs::write(&file, "old").unwrap();
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o640)).unwrap();
+        let link = dir.path().join("config.toml");
+        std::os::unix::fs::symlink(&file, &link).unwrap();
+
+        replace(&link, "new").unwrap();
+        assert!(link.is_symlink());
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "new");
+        let mode = |path: &Path| std::fs::metadata(path).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode(&file), 0o640);
+
+        write_private(&file, "secret").unwrap();
+        assert_eq!(mode(&file), 0o600);
+
+        replace(&dir.path().join("fresh"), "text").unwrap();
+        assert_eq!(
+            std::fs::read_dir(dir.path()).unwrap().count(),
+            3,
+            "no leftovers"
+        );
+    }
+
+    /// A file-size limit stands in for a full disk.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_write_that_fails_leaves_the_file_as_it_was() {
+        // The limit is the whole process's, so a child does the writing.
+        if let Some(file) = std::env::var_os("KOMPRESSOR_TEST_REPLACE") {
+            assert!(replace(Path::new(&file), &"y".repeat(200_000)).is_err());
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("config.toml");
+        std::fs::write(&file, "x".repeat(200_000)).unwrap();
+        {
+            let status = std::process::Command::new("sh")
+                .arg("-c")
+                .arg("trap '' XFSZ; ulimit -f 64; exec \"$0\" --exact wrap::paths::tests::a_write_that_fails_leaves_the_file_as_it_was")
+                .arg(std::env::current_exe().unwrap())
+                .env("KOMPRESSOR_TEST_REPLACE", &file)
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .status()
+                .unwrap();
+            assert!(status.success(), "the child saw the write fail");
+            assert_eq!(std::fs::metadata(&file).unwrap().len(), 200_000);
+            assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
+        }
+    }
 
     #[test]
     fn this_process_is_alive_and_a_reused_pid_is_not() {

@@ -41,6 +41,11 @@ pub enum ApiError {
     /// A credential we know and have switched off.
     #[error("this credential is disabled")]
     Forbidden,
+    /// A request that changes something, sent by a page of another site.
+    #[error(
+        "this was sent by a page of another site; send it from this server's own page or a client"
+    )]
+    CrossSite,
     /// Over `server.max_body_bytes`.
     #[error("request body is larger than the configured limit")]
     TooLarge,
@@ -70,7 +75,7 @@ impl ApiError {
         match self {
             ApiError::BadJson(_) => StatusCode::BAD_REQUEST,
             ApiError::Unauthorized => StatusCode::UNAUTHORIZED,
-            ApiError::Forbidden => StatusCode::FORBIDDEN,
+            ApiError::Forbidden | ApiError::CrossSite => StatusCode::FORBIDDEN,
             ApiError::TooLarge => StatusCode::PAYLOAD_TOO_LARGE,
             ApiError::Invalid(_) => StatusCode::UNPROCESSABLE_ENTITY,
             ApiError::Saturated => StatusCode::SERVICE_UNAVAILABLE,
@@ -86,6 +91,7 @@ impl ApiError {
             ApiError::BadJson(_) => "bad_json",
             ApiError::Unauthorized => "unauthorized",
             ApiError::Forbidden => "forbidden",
+            ApiError::CrossSite => "cross_site",
             ApiError::TooLarge => "payload_too_large",
             ApiError::Invalid(_) => "invalid_request",
             ApiError::Saturated => "engine_saturated",

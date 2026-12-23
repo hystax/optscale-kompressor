@@ -2450,6 +2450,8 @@ fn isolated_setup(dir: &Path) -> Command {
         .env("XDG_CONFIG_HOME", dir.join("xdg"))
         .env("XDG_STATE_HOME", dir.join("state"))
         .env("CLAUDE_CONFIG_DIR", "claude-home")
+        // Without it these edit the real `~/.codex` of whoever runs them.
+        .env("CODEX_HOME", dir.join("codex-home"))
         .arg("setup");
     cmd
 }
@@ -2573,6 +2575,100 @@ fn setup_remove_can_retry_a_failed_mcp_unregistration() {
         std::fs::read_to_string(root.join("calls")).unwrap(),
         "remove\nadd\nremove\nremove\n"
     );
+}
+
+/// The user took the MCP entry out by hand, and Claude Code fails to remove
+/// what is not there. Nothing would ever put it back, so a removal that waited
+/// for it never finished, and left every other agent on the proxy.
+#[cfg(unix)]
+#[test]
+fn setup_remove_finishes_when_the_mcp_entry_is_already_gone() {
+    use std::os::unix::fs::PermissionsExt;
+    const CODEX: &str = "model = \"m\"\nopenai_base_url = \"http://127.0.0.1:2/v1\"\n";
+    for (fail, known) in [
+        (
+            "No MCP server named \"optscale_kompressor\" in user scope",
+            false,
+        ),
+        ("some other wording", true),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let claude = root.join("claude");
+        std::fs::write(
+            &claude,
+            "#!/bin/sh\n[ -z \"$FAIL\" ] || { echo \"$FAIL\" >&2; exit 1; }\n",
+        )
+        .unwrap();
+        std::fs::set_permissions(&claude, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let codex = root.join("codex-home/config.toml");
+        std::fs::create_dir(root.join("codex-home")).unwrap();
+        std::fs::write(&codex, CODEX).unwrap();
+        setup_agent(root, "claude,codex")
+            .args(["--force", "--with-mcp"])
+            .assert()
+            .success();
+        if known {
+            std::fs::write(root.join("claude-home/.claude.json"), "{\"mcpServers\":{}}").unwrap();
+        }
+        isolated_setup(root)
+            .args(["remove", "--agents", "claude,codex", "--yes"])
+            .env("FAIL", fail)
+            .assert()
+            .success();
+        assert!(!root.join("claude-home/settings.json").exists());
+        assert_eq!(std::fs::read_to_string(&codex).unwrap(), CODEX);
+    }
+}
+
+/// The package's install script, run against a scratch root.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_package_upgrade_leaves_permissions_the_operator_chose() {
+    use std::os::unix::fs::PermissionsExt;
+    let script = std::fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packaging/debian/postinst"),
+    )
+    .unwrap();
+    let mode = |path: &Path| std::fs::metadata(path).unwrap().permissions().mode() & 0o777;
+    let chmod = |path: &Path, mode| {
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
+    };
+    // (version configured before, state directory before, config, state, database)
+    for (previous, state_was, config_is, state_is, db_is) in [
+        ("", 0o755, 0o644, 0o755, 0o640),
+        ("2.7.2", 0o750, 0o640, 0o750, 0o640),
+        ("2.7.2", 0o700, 0o640, 0o755, 0o644),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let (etc, state) = (root.join("etc/kompressor"), root.join("var/lib/kompressor"));
+        std::fs::create_dir_all(&etc).unwrap();
+        std::fs::create_dir_all(&state).unwrap();
+        let config = write(&etc, "config.toml", "");
+        let db = write(&state, "refs.db", "");
+        chmod(&config, 0o640);
+        chmod(&db, 0o640);
+        chmod(&state, state_was);
+        let rooted = script
+            .replace("/etc/kompressor", etc.to_str().unwrap())
+            .replace("/var/lib/kompressor", state.to_str().unwrap());
+        let stubs = "getent() { :; }; adduser() { :; }; addgroup() { :; }; chown() { :; }\n";
+        let status = std::process::Command::new("sh")
+            .args([
+                "-c",
+                &format!("{stubs}{rooted}"),
+                "postinst",
+                "configure",
+                previous,
+            ])
+            .status()
+            .unwrap();
+        assert!(status.success());
+        assert_eq!(mode(&config), config_is, "config, from {previous:?}");
+        assert_eq!(mode(&state), state_is, "state, from {state_was:o}");
+        assert_eq!(mode(&db), db_is, "database, from {state_was:o}");
+    }
 }
 
 #[test]
