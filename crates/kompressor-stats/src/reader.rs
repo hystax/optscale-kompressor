@@ -1137,6 +1137,16 @@ impl StatsReader {
     /// The newest `limit` backups on record, newest first. Empty for a
     /// database from before they were recorded.
     pub fn backups(&self, limit: usize) -> Result<Vec<crate::events::BackupEvent>, StatsError> {
+        self.backups_until(limit, i64::MAX)
+    }
+
+    /// Apply the clock cutoff before limiting the history. A clock correction
+    /// can leave an entire page of events ahead of the current time.
+    pub fn backups_until(
+        &self,
+        limit: usize,
+        now_ms: i64,
+    ) -> Result<Vec<crate::events::BackupEvent>, StatsError> {
         let recorded: i64 = self.conn.query_row(
             "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'backups'",
             [],
@@ -1147,9 +1157,9 @@ impl StatsReader {
         }
         let mut statement = self.conn.prepare_cached(
             "SELECT time_ms, origin, destination, bytes, databases, ok, error
-             FROM backups ORDER BY time_ms DESC, id DESC LIMIT ?1",
+             FROM backups WHERE time_ms <= ?2 ORDER BY time_ms DESC, id DESC LIMIT ?1",
         )?;
-        let rows = statement.query_map([limit.min(1_000) as i64], |row| {
+        let rows = statement.query_map([limit.min(1_000) as i64, now_ms], |row| {
             Ok(crate::events::BackupEvent {
                 time_ms: row.get(0)?,
                 origin: row.get(1)?,
@@ -1216,14 +1226,25 @@ impl StatsReader {
     /// When the last backup that worked was taken, and — when one has failed
     /// since — when that was.
     pub fn last_backup(&self) -> Result<(Option<i64>, Option<i64>), StatsError> {
-        let recent = self.backups(200)?;
-        let worked = recent.iter().find(|backup| backup.ok).map(|b| b.time_ms);
-        let failed = recent
-            .iter()
-            .take_while(|backup| !backup.ok)
-            .map(|backup| backup.time_ms)
-            .next();
-        Ok((worked, failed))
+        self.last_backup_until(i64::MAX)
+    }
+
+    /// The most recent backup outcomes as of the health check.
+    pub fn last_backup_until(&self, now_ms: i64) -> Result<(Option<i64>, Option<i64>), StatsError> {
+        let Some(latest) = self.backups_until(1, now_ms)?.pop() else {
+            return Ok((None, None));
+        };
+        if latest.ok {
+            return Ok((Some(latest.time_ms), None));
+        }
+        // Failed retries can fill any fixed-size history page. Look up the
+        // latest success independently, bounded by the same clock cutoff.
+        let worked = self.conn.query_row(
+            "SELECT MAX(time_ms) FROM backups WHERE ok = 1 AND time_ms <= ?1",
+            [now_ms],
+            |row| row.get(0),
+        )?;
+        Ok((worked, Some(latest.time_ms)))
     }
 
     /// Daily aggregates, inclusive of both `YYYY-MM-DD` bounds.

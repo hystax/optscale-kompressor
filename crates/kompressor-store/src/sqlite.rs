@@ -419,23 +419,31 @@ impl SqliteRefStore {
             return Ok(());
         }
         let now = clamp_i64(now);
-        let (total, live): (i64, i64) = conn.query_row(SQL_CAP_BYTES, params![now], |row| {
-            Ok((row.get(0)?, row.get(1)?))
-        })?;
-        self.stored_bytes
-            .store(total.max(0) as u64, Ordering::Relaxed);
-        let mut remaining = live.max(0) as u64;
-        if remaining <= cap {
-            return Ok(());
-        }
-
-        // 90% rather than the cap itself: a store parked exactly at the limit
-        // would otherwise evict on every single write for the rest of its life.
+        // Read the total under the same write lock as the victims. Otherwise
+        // two writers can both evict for the same excess. Between batches
+        // SQLite's data_version changes only for commits by other connections.
         let target = cap / 10 * 9;
-        let before = remaining;
-        while remaining > target {
-            // The write lock first, for the reason in `put_many_created`.
+        let mut version = None;
+        let mut remaining = 0;
+        let mut before = None;
+        loop {
             let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            let current: i64 = tx.query_row("PRAGMA data_version", [], |row| row.get(0))?;
+            if version != Some(current) {
+                let (total, live): (i64, i64) =
+                    tx.query_row(SQL_CAP_BYTES, params![now], |row| {
+                        Ok((row.get(0)?, row.get(1)?))
+                    })?;
+                self.stored_bytes
+                    .store(total.max(0) as u64, Ordering::Relaxed);
+                remaining = live.max(0) as u64;
+                if remaining <= cap {
+                    return Ok(());
+                }
+                before.get_or_insert(remaining);
+                version = Some(current);
+            }
+            let batch_start = remaining;
             // Candidates are collected before anything is deleted: stepping a
             // SELECT while DELETEing from the same table leaves which rows the
             // cursor still sees up to SQLite.
@@ -460,13 +468,16 @@ impl SqliteRefStore {
                         .query_row(params![tenant, id], |row| row.get::<_, i64>(0))
                         .optional()?;
                     remaining = remaining.saturating_sub(bytes.max(0) as u64);
-                    self.release(bytes);
                 }
             }
             tx.commit()?;
+            self.release((batch_start - remaining) as i64);
+            if remaining <= target {
+                break;
+            }
         }
         tracing::debug!(
-            live_bytes_before = before,
+            live_bytes_before = before.unwrap_or_default(),
             live_bytes_after = remaining,
             "evicted least-recently-accessed fragments to fit the byte cap"
         );
@@ -1586,6 +1597,92 @@ mod tests {
             other.execute_batch("COMMIT").unwrap();
             put.join().unwrap().expect("waited for the lock");
         });
+    }
+
+    #[test]
+    fn another_writers_eviction_is_counted_before_selecting_victims() {
+        let dir = TempDir::new().unwrap();
+        let path = dir.path().join("refs.db");
+        let mut store = SqliteRefStore::open_with(
+            &path,
+            SqliteOptions {
+                max_bytes: None,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let batch = ["a", "b"].map(|c| {
+            let body = c.repeat(60);
+            (ref_for(&body), body)
+        });
+        store
+            .put_many(&Tenant::anonymous(), &batch, &meta())
+            .unwrap();
+        store.max_bytes = Some(100);
+
+        // Commit the competing deletion exactly when eviction asks for its
+        // write lock. A total read before this point still counts both rows.
+        let other = Connection::open(&path).unwrap();
+        other
+            .execute_batch(
+                "BEGIN IMMEDIATE; DELETE FROM refs WHERE ref = (SELECT min(ref) FROM refs);",
+            )
+            .unwrap();
+        static WRITER: std::sync::Mutex<Option<Connection>> = std::sync::Mutex::new(None);
+        *WRITER.lock().unwrap() = Some(other);
+        let mut conn = store.conn.lock();
+        conn.busy_handler(Some(|_| {
+            WRITER
+                .lock()
+                .unwrap()
+                .take()
+                .is_some_and(|other| other.execute_batch("COMMIT").is_ok())
+        }))
+        .unwrap();
+        store
+            .enforce_byte_cap(&mut conn, store.clock.now())
+            .unwrap();
+        drop(conn);
+        assert_eq!(store.stats().unwrap().live_bytes, 60);
+        assert_eq!(stored(&store), 60);
+    }
+
+    #[test]
+    fn rolled_back_eviction_is_retried_on_the_next_put() {
+        let store = SqliteRefStore::open_in_memory(SqliteOptions {
+            max_bytes: Some(100),
+            ..Default::default()
+        })
+        .unwrap();
+        let tenant = Tenant::anonymous();
+        let batch = ["a", "b", "c"].map(|c| {
+            let body = c.repeat(46);
+            (ref_for(&body), body)
+        });
+        // Fail after one successful delete. The whole eviction rolls back,
+        // while the original put has already committed.
+        store
+            .conn
+            .lock()
+            .execute_batch(
+                "
+            CREATE TRIGGER fail_second BEFORE DELETE ON refs
+            WHEN (SELECT count(*) FROM refs) = 2
+            BEGIN SELECT RAISE(ABORT, 'stop'); END;
+        ",
+            )
+            .unwrap();
+        store.put_many(&tenant, &batch, &meta()).unwrap();
+        assert_eq!(store.stats().unwrap().live_bytes, 138);
+        assert_eq!(stored(&store), 138);
+        store
+            .conn
+            .lock()
+            .execute_batch("DROP TRIGGER fail_second")
+            .unwrap();
+        store.put_many(&tenant, &batch[..1], &meta()).unwrap();
+        assert_eq!(store.stats().unwrap().live_bytes, 46);
+        assert_eq!(stored(&store), 46);
     }
 
     #[test]

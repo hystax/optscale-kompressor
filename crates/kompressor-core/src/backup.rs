@@ -248,7 +248,7 @@ pub fn archive_time(name: &str) -> Option<i64> {
         return None;
     }
     let number = |range: std::ops::Range<usize>| -> Option<i64> {
-        let part = &stamp[range];
+        let part = stamp.get(range)?;
         part.bytes()
             .all(|b| b.is_ascii_digit())
             .then(|| part.parse().ok())
@@ -411,7 +411,10 @@ pub fn checksum_path(archive: &Path) -> PathBuf {
 /// The SHA-256 of the file at `path`, as lowercase hex. Read a buffer at a
 /// time: an archive can be larger than memory.
 pub fn sha256_file(path: &Path) -> std::io::Result<String> {
-    let mut file = File::open(path)?;
+    sha256_reader(File::open(path)?)
+}
+
+pub(crate) fn sha256_reader(mut file: impl std::io::Read) -> std::io::Result<String> {
     let mut context = ring::digest::Context::new(&ring::digest::SHA256);
     let mut buffer = vec![0u8; 256 * 1024];
     loop {
@@ -1459,6 +1462,7 @@ mod tests {
             "kompressor-backup-20261131-071530.tar.gz",
             "kompressor-backup-20261120-246060.tar.gz",
             "kompressor-backup-2026112a-071530.tar.gz",
+            "kompressor-backup-202é120-071530.tar.gz",
             "../kompressor-backup-20261120-071530.tar.gz",
             "stats.db",
         ] {

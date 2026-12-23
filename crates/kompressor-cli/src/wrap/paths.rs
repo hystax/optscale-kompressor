@@ -107,7 +107,9 @@ pub fn write_private(path: &Path, text: &str) -> std::io::Result<()> {
     replace_as(path, text, true)
 }
 
-/// Write `text` to `path`, or leave the file there exactly as it was.
+/// Replace a file atomically where its links and filesystem permit it.
+/// Hard links, bind mounts and files in unwritable directories require an
+/// in-place write, which cannot guarantee rollback on a failed write.
 ///
 /// For files the user owns. `std::fs::write` empties the file before it writes,
 /// so a full disk cut a 115 KB `config.toml` to what still fitted, and for a
@@ -130,12 +132,18 @@ fn replace_as(path: &Path, text: &str, private: bool) -> std::io::Result<()> {
         && !target.is_symlink()
         && let Some(staged) = stage(&target, text, existing.as_ref(), private)?
     {
-        if std::fs::rename(&staged, &target).is_ok() {
+        let Err(error) = std::fs::rename(&staged, &target) else {
             return Ok(());
-        }
+        };
         // A file mounted by itself into a container, or one held open on
         // Windows, cannot be renamed over, only written.
         let _ = std::fs::remove_file(&staged);
+        if !matches!(
+            error.kind(),
+            std::io::ErrorKind::ResourceBusy | std::io::ErrorKind::PermissionDenied
+        ) {
+            return Err(error);
+        }
     }
     write_in_place(&target, text, private)
 }
@@ -166,16 +174,9 @@ fn stage(
     private: bool,
 ) -> std::io::Result<Option<PathBuf>> {
     use std::io::Write;
-    let Some(name) = target.file_name() else {
-        return Ok(None);
-    };
-    let staged = target.with_file_name(format!(
-        ".{}.{}.kompressor-tmp",
-        name.to_string_lossy(),
-        std::process::id()
-    ));
-    // Left by a process of the same pid that was killed here.
-    let _ = std::fs::remove_file(&staged);
+    // Never unlink a sibling on the assumption that it is stale. Concurrent
+    // writers in this process can share both the target and the pid.
+    static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     let mut options = std::fs::OpenOptions::new();
     options.write(true).create_new(true);
     #[cfg(unix)]
@@ -183,8 +184,16 @@ fn stage(
         use std::os::unix::fs::OpenOptionsExt;
         options.mode(0o600);
     }
-    let Ok(mut file) = options.open(&staged) else {
-        return Ok(None);
+    let (staged, mut file) = loop {
+        let seq = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let staged = target.with_file_name(format!(".kompressor-{}-{seq}.tmp", std::process::id()));
+        match options.open(&staged) {
+            Ok(file) => break (staged, file),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => return Ok(None),
+            // In particular, a full disk must never trigger a truncating retry.
+            Err(e) => return Err(e),
+        }
     };
     let written = (|| {
         file.write_all(text.as_bytes())?;
@@ -420,6 +429,17 @@ pub fn marker_is_stale(path: &Path) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn concurrent_staging_preserves_each_writers_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join("settings.json");
+        let first = stage(&target, "first", None, false).unwrap().unwrap();
+        let second = stage(&target, "second", None, false).unwrap().unwrap();
+        assert_ne!(first, second);
+        assert_eq!(std::fs::read_to_string(first).unwrap(), "first");
+        assert_eq!(std::fs::read_to_string(second).unwrap(), "second");
+    }
 
     #[cfg(unix)]
     #[test]

@@ -829,6 +829,32 @@ async fn a_backup_is_recorded_and_the_status_says_when_the_last_one_was() {
     );
 }
 
+#[tokio::test]
+async fn backup_status_keeps_the_last_success_beyond_the_history_page() {
+    let deployment = deployment(backing_up, kompressor_server::router);
+    for time_ms in (1..=12).chain([i64::MAX]) {
+        deployment.sink.send(kompressor_stats::Event::Backup(
+            kompressor_stats::BackupEvent {
+                time_ms,
+                origin: "schedule".into(),
+                destination: "bucket".into(),
+                bytes: 0,
+                databases: 0,
+                ok: time_ms == 1 || time_ms == i64::MAX,
+                error: None,
+            },
+        ));
+    }
+    deployment.sink.flush().unwrap();
+    let status = send(&deployment, "GET", "/v1/maintenance?format=json", &[])
+        .await
+        .json();
+    let last = &status["last_backup"];
+    assert_eq!(last["history"].as_array().unwrap().len(), 10);
+    assert_eq!(last["ok_ms"], 1);
+    assert_eq!(last["failed_ms"], 12);
+}
+
 /// With backups expected, an old one — or none — is stale on the page and a
 /// warning on Health; a fresh archive in the directory clears it.
 #[tokio::test]

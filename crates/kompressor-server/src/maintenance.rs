@@ -728,13 +728,23 @@ async fn status(
     .map_err(|error| ApiError::Internal(format!("maintenance status: {error}")))?;
     // What is on record: none with statistics off, and then the directory
     // alone says when the last one was.
-    let history = state
-        .with_stats(|reader| reader.backups(10))
+    let as_of = status.now_ms;
+    let (history, recorded) = state
+        .with_stats(move |reader| {
+            let history = reader.backups_until(10, as_of)?;
+            let recorded = match history.iter().find(|event| event.ok) {
+                Some(event) => Some(event.time_ms),
+                None if history.len() == 10 => reader.last_backup_until(as_of)?.0,
+                None => None,
+            };
+            Ok((history, recorded))
+        })
         .await
         .unwrap_or_default();
     status.last_backup = last_backup(
         state.core.config(),
         history,
+        recorded,
         status.schedule.as_ref(),
         status.now_ms,
     );
@@ -983,10 +993,10 @@ fn storage(config: &Config, databases: &[DatabaseStatus]) -> Storage {
 fn last_backup(
     config: &Config,
     history: Vec<kompressor_stats::events::BackupEvent>,
+    recorded: Option<i64>,
     schedule: Option<&ScheduleStatus>,
     now_ms: i64,
 ) -> LastBackup {
-    let recorded = history.iter().find(|backup| backup.ok).map(|b| b.time_ms);
     let on_disk = schedule
         // One dated in the future, by a clock that was wrong, says nothing about
         // when the last backup was, and would hide an overdue one.
@@ -1007,7 +1017,7 @@ fn last_backup(
         failed_ms,
         max_age_s: max_age.map(|age| age.as_secs()),
         stale: match (ok_ms, limit_ms) {
-            (Some(at), Some(limit)) => now_ms - at > limit,
+            (Some(at), Some(limit)) => now_ms.saturating_sub(at) > limit,
             (None, Some(_)) => true,
             (_, None) => false,
         },

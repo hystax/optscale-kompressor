@@ -80,6 +80,10 @@ impl SseFrame {
 #[derive(Debug, Default)]
 pub struct SseDecoder {
     buf: BytesMut,
+    // Resume at the first unexamined byte, retaining where its line began
+    // so a terminator split across chunks is still recognized.
+    scanned: usize,
+    line_start: usize,
 }
 
 impl SseDecoder {
@@ -94,7 +98,9 @@ impl SseDecoder {
 
     /// The next complete frame, if the bytes so far contain one.
     pub fn next_frame(&mut self) -> Option<SseFrame> {
-        let end = frame_end(&self.buf)?;
+        let end = frame_end(&self.buf, &mut self.scanned, &mut self.line_start)?;
+        self.scanned = 0;
+        self.line_start = 0;
         let raw = self.buf.split_to(end).freeze();
         Some(parse(raw))
     }
@@ -108,6 +114,8 @@ impl SseDecoder {
         if self.buf.is_empty() {
             return None;
         }
+        self.scanned = 0;
+        self.line_start = 0;
         let raw = self.buf.split().freeze();
         Some(parse(raw))
     }
@@ -126,26 +134,28 @@ impl SseDecoder {
 /// first *empty* line whatever the endings around it look like. A trailing
 /// `\r` at the buffer's end is deliberately treated as incomplete: the `\n`
 /// that would make it a CRLF may be in the next chunk.
-fn frame_end(buf: &[u8]) -> Option<usize> {
-    let mut start = 0usize;
-    while start < buf.len() {
-        let break_at = buf[start..]
+fn frame_end(buf: &[u8], scanned: &mut usize, line_start: &mut usize) -> Option<usize> {
+    while *scanned < buf.len() {
+        let Some(offset) = buf[*scanned..]
             .iter()
-            .position(|b| *b == b'\n' || *b == b'\r')
-            .map(|offset| start + offset)?;
-        let next = if buf[break_at] == b'\n' {
-            break_at + 1
-        } else if break_at + 1 >= buf.len() {
+            .position(|b| matches!(b, b'\n' | b'\r'))
+        else {
+            *scanned = buf.len();
             return None;
-        } else if buf[break_at + 1] == b'\n' {
-            break_at + 2
-        } else {
-            break_at + 1
         };
-        if break_at == start {
-            return Some(next);
+        *scanned += offset;
+        let at = *scanned;
+        let width = if buf[at] == b'\r' {
+            // Revisit only this CR if the following byte has not arrived.
+            if *buf.get(at + 1)? == b'\n' { 2 } else { 1 }
+        } else {
+            1
+        };
+        *scanned += width;
+        if at == *line_start {
+            return Some(*scanned);
         }
-        start = next;
+        *line_start = *scanned;
     }
     None
 }
@@ -195,26 +205,25 @@ fn split_lines(text: &str) -> impl Iterator<Item = &str> {
 
 #[cfg(test)]
 mod tests {
-    /// An event that never terminates grows without limit.
-    ///
-    /// `buffered_bytes` in the relay counts complete frames, so bytes sitting
-    /// in the decoder before a blank line are outside both
-    /// `stream_buffer_bytes` and `stream_intercept_bytes`. `pending()` was
-    /// written for exactly that accounting and has no caller anywhere in the
-    /// workspace, so nothing bounds this.
     #[test]
-    fn an_unterminated_event_accumulates_outside_every_bound() {
+    fn a_fragmented_event_resumes_at_the_last_examined_byte() {
         let mut decoder = SseDecoder::new();
         decoder.push(b"data: ");
         for _ in 0..1024 {
             decoder.push(&[b'x'; 1024]);
+            assert!(decoder.next_frame().is_none());
+            assert_eq!(decoder.scanned, decoder.pending());
         }
-        assert!(decoder.next_frame().is_none(), "no blank line, no frame");
-        assert!(
-            decoder.pending() >= 1024 * 1024,
-            "the decoder is holding {} bytes with nothing to hand back",
-            decoder.pending()
-        );
+        for byte in b"\r\ndata: tail\r\n\r" {
+            decoder.push(&[*byte]);
+            assert!(decoder.next_frame().is_none());
+        }
+        decoder.push(b"\ndata: next\n\n");
+        let first = decoder.next_frame().unwrap();
+        assert_eq!(first.data().len(), 1024 * 1024 + 5);
+        assert!(first.data().ends_with("\ntail"));
+        assert_eq!(decoder.next_frame().unwrap().data(), "next");
+        assert_eq!(decoder.pending(), 0);
     }
 
     use super::*;

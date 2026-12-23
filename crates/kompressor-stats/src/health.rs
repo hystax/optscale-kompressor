@@ -453,7 +453,9 @@ pub fn assess(
     // The last backup. Judged only where the deployment has said how old is
     // too old; a failed attempt since is a warning whatever the age.
     let watch = &runtime.backup;
-    let age = watch.last_ok_ms.map(|at| (runtime.now_ms - at).max(0));
+    let age = watch
+        .last_ok_ms
+        .map(|at| runtime.now_ms.saturating_sub(at).max(0));
     let failed_since = match (watch.last_failed_ms, watch.last_ok_ms) {
         (Some(failed), Some(ok)) => failed > ok,
         (Some(_), None) => true,
@@ -563,7 +565,7 @@ impl StatsReader {
         let store = self.store_health(tenant, from_ms, to_ms, store, store_truncated, now_s)?;
         // What the statistics have on record, beside what the caller knew.
         let mut runtime = runtime.clone();
-        let (worked, failed) = self.last_backup()?;
+        let (worked, failed) = self.last_backup_until(runtime.now_ms)?;
         runtime.backup.last_ok_ms = runtime.backup.last_ok_ms.max(worked);
         runtime.backup.last_failed_ms = failed;
         let runtime = &runtime;

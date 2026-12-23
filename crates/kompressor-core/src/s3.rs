@@ -8,9 +8,10 @@
 //!
 //! # What this speaks
 //!
-//! Five calls of the S3 REST API, signed with Signature Version 4: `PutObject`
+//! S3 REST calls signed with Signature Version 4: `PutObject`
 //! (an archive up to [`SINGLE_PUT_MAX`] goes in one, streamed from the file),
-//! the multipart calls for a larger one, `ListObjectsV2` and `DeleteObject`.
+//! the multipart calls for a larger one, `ListObjectsV2`, `DeleteObject` and
+//! `GetObject` when repairing an incomplete upload.
 //! There is no SDK behind it: the request is built and signed here, over the
 //! HTTP client and the SHA-256 the crate already has, so a self-hosted store's
 //! quirks are one place to read.
@@ -126,7 +127,7 @@ impl S3 {
     /// and remove a small object. Returns how long it took.
     pub fn probe(&self) -> Result<Duration, CoreError> {
         let started = std::time::Instant::now();
-        self.list_page(None, 1)?;
+        self.list_page(None, 1, &mut |_, _| {})?;
         let name = ".kompressor-probe";
         self.put_bytes(name, b"kompressor can write here\n")?;
         // A key that may write and not delete is a configuration `keep`
@@ -139,25 +140,50 @@ impl S3 {
 
     /// The archives in the bucket under the prefix, newest first.
     pub fn list(&self) -> Result<Vec<Remote>, CoreError> {
+        self.archives(false)
+    }
+
+    fn archives(&self, complete_only: bool) -> Result<Vec<Remote>, CoreError> {
         let mut found = Vec::new();
-        let mut token = None;
-        loop {
-            let (mut page, next) = self.list_page(token.as_deref(), 1_000)?;
-            found.append(&mut page);
-            match next {
-                Some(next) => token = Some(next),
-                None => break,
+        let mut checksums = std::collections::HashSet::new();
+        self.visit_objects(|name, bytes| {
+            if complete_only
+                && let Some(archive) = name.strip_suffix(".sha256")
+                && backup::archive_time(archive).is_some()
+                && bytes == checksum_size(archive)
+            {
+                checksums.insert(archive.to_string());
             }
+            if let Some(created_at_ms) = backup::archive_time(name) {
+                found.push(Remote {
+                    name: name.to_string(),
+                    bytes,
+                    created_at_ms,
+                });
+            }
+        })?;
+        // A failed upload must not cost a previous good backup its slot.
+        if complete_only {
+            found.retain(|archive| archive.bytes > 0 && checksums.contains(&archive.name));
         }
         found.sort_by_key(|remote| std::cmp::Reverse(remote.created_at_ms));
         Ok(found)
+    }
+
+    fn visit_objects(&self, mut visit: impl FnMut(&str, u64)) -> Result<(), CoreError> {
+        let mut token = None;
+        while let Some(next) = self.list_page(token.as_deref(), 1_000, &mut visit)? {
+            token = Some(next);
+        }
+        Ok(())
     }
 
     fn list_page(
         &self,
         token: Option<&str>,
         max: u32,
-    ) -> Result<(Vec<Remote>, Option<String>), CoreError> {
+        visit: &mut impl FnMut(&str, u64),
+    ) -> Result<Option<String>, CoreError> {
         let mut query = vec![
             ("list-type".to_string(), "2".to_string()),
             ("max-keys".to_string(), max.to_string()),
@@ -170,23 +196,28 @@ impl S3 {
             .call(Method::GET, None, &query, empty_hash(), None, CALL_TIMEOUT)?
             .text()
             .map_err(|error| CoreError::ObjectStore(format!("listing: {error}")))?;
+        // A partial listing is not evidence that an object is absent.
+        if !body.trim_end().ends_with("</ListBucketResult>") {
+            return Err(CoreError::ObjectStore("incomplete bucket listing".into()));
+        }
         let prefix = self.prefix();
-        let remotes = blocks(&body, "Contents")
-            .filter_map(|entry| {
-                let key = unescape(tag(entry, "Key")?);
-                let name = key.strip_prefix(&prefix)?;
-                let created_at_ms = backup::archive_time(name)?;
-                Some(Remote {
-                    name: name.to_string(),
-                    bytes: tag(entry, "Size")?.trim().parse().ok()?,
-                    created_at_ms,
-                })
-            })
-            .collect();
-        let next = (tag(&body, "IsTruncated").map(str::trim) == Some("true"))
-            .then(|| tag(&body, "NextContinuationToken").map(unescape))
-            .flatten();
-        Ok((remotes, next))
+        for entry in blocks(&body, "Contents") {
+            if let Some(key) = tag(entry, "Key").map(unescape)
+                && let Some(name) = key.strip_prefix(&prefix)
+                && let Some(bytes) = tag(entry, "Size").and_then(|s| s.trim().parse().ok())
+            {
+                visit(name, bytes);
+            }
+        }
+        match tag(&body, "IsTruncated").map(str::trim) {
+            Some("false") => Ok(None),
+            Some("true") => tag(&body, "NextContinuationToken")
+                .map(unescape)
+                .filter(|next| !next.is_empty() && Some(next.as_str()) != token)
+                .map(Some)
+                .ok_or_else(|| CoreError::ObjectStore("invalid bucket continuation token".into())),
+            _ => Err(CoreError::ObjectStore("incomplete bucket listing".into())),
+        }
     }
 
     pub fn delete(&self, name: &str) -> Result<(), CoreError> {
@@ -325,9 +356,19 @@ impl S3 {
                 CALL_TIMEOUT,
             )?
             .text()
-            .unwrap_or_default();
-        // Completing can answer 200 and carry an error in the body.
-        if done.contains("<Error>") {
+            .map_err(|error| CoreError::ObjectStore(format!("multipart completion: {error}")))?;
+        // A 200 can precede an error or an interrupted response. Only a
+        // complete result permits writing the checksum and pruning backups.
+        let result = done.trim_end();
+        let complete = result
+            .split_once("<CompleteMultipartUploadResult")
+            .is_some_and(|(_, rest)| {
+                rest.split_once('>').is_some_and(|(attributes, tail)| {
+                    (attributes.ends_with('/') && tail.is_empty())
+                        || tail.ends_with("</CompleteMultipartUploadResult>")
+                })
+            });
+        if !complete || result.contains("<Error") {
             return Err(CoreError::ObjectStore(format!(
                 "completing the upload: {}",
                 describe_error(&done)
@@ -589,6 +630,11 @@ fn escape(text: &str) -> String {
         .replace('"', "&quot;")
 }
 
+fn checksum_size(name: &str) -> u64 {
+    // 64 hex digits, two spaces, the archive name and a newline.
+    (64 + 2 + name.len() + 1) as u64
+}
+
 /// Copy `archive` to the bucket as `name`, with its checksum beside it, then
 /// remove what is past `keep`. The archive is read, not changed.
 pub fn upload_archive(config: &Config, archive: &Path, name: &str) -> Result<Uploaded, CoreError> {
@@ -600,6 +646,10 @@ pub fn upload_archive(config: &Config, archive: &Path, name: &str) -> Result<Upl
     let s3 = S3::new(&config.maintenance.s3)?;
     let sha256 = backup::sha256_file(archive)?;
     let bytes = s3.put_file(archive, name, &sha256)?;
+    finish_upload(&s3, name, bytes, &sha256)
+}
+
+fn finish_upload(s3: &S3, name: &str, bytes: u64, sha256: &str) -> Result<Uploaded, CoreError> {
     // The checksum goes after the archive: one there, in the bucket, is
     // proof the archive finished uploading.
     s3.put_bytes(
@@ -607,10 +657,10 @@ pub fn upload_archive(config: &Config, archive: &Path, name: &str) -> Result<Upl
         format!("{sha256}  {name}\n").as_bytes(),
     )?;
     let mut removed = Vec::new();
-    if config.maintenance.s3.keep > 0 {
+    if s3.config.keep > 0 {
         // Pruning is housekeeping: an archive that is up is not a failed
         // backup because an older one could not be removed.
-        match s3.list() {
+        match s3.archives(true) {
             Ok(remote) => {
                 // One dated in the future takes no slot; see
                 // `backup::archives_until`.
@@ -618,7 +668,7 @@ pub fn upload_archive(config: &Config, archive: &Path, name: &str) -> Result<Upl
                 for old in remote
                     .iter()
                     .filter(|remote| remote.created_at_ms <= now_ms)
-                    .skip(config.maintenance.s3.keep as usize)
+                    .skip(s3.config.keep as usize)
                 {
                     if s3.delete(&old.name).is_ok() {
                         let _ = s3.delete(&format!("{}.sha256", old.name));
@@ -656,10 +706,49 @@ pub fn sync_newest(config: &Config) -> Result<Option<(String, Option<Uploaded>)>
         return Ok(None);
     };
     let s3 = S3::new(&config.maintenance.s3)?;
-    if s3.list()?.iter().any(|remote| remote.name == newest.name) {
-        return Ok(Some((newest.name, None)));
+    // The archive PUT can succeed while the checksum PUT fails.
+    let checksum = format!("{}.sha256", newest.name);
+    let mut archive_bytes = None;
+    let mut checksum_present = false;
+    s3.visit_objects(|name, bytes| {
+        if name == newest.name {
+            archive_bytes = Some(bytes);
+        }
+        checksum_present |= name == checksum && bytes == checksum_size(&newest.name);
+    })?;
+    if archive_bytes.is_some_and(|bytes| bytes != newest.bytes) {
+        return Err(CoreError::ObjectStore(format!(
+            "{} already exists with a different size, refusing to overwrite it",
+            newest.name
+        )));
     }
-    let uploaded = upload_archive(config, &dir.join(&newest.name), &newest.name)?;
+    let path = dir.join(&newest.name);
+    let uploaded = if let Some(bytes) = archive_bytes {
+        if checksum_present {
+            return Ok(Some((newest.name, None)));
+        }
+        // Names have only second resolution. A same-size object might be
+        // another deployment's backup. Verify it before repairing its sidecar
+        // and never overwrite the archive during a retry.
+        let sha256 = backup::sha256_file(&path)?;
+        let remote = s3.call(
+            Method::GET,
+            Some(&s3.key(&newest.name)),
+            &[],
+            empty_hash(),
+            None,
+            UPLOAD_TIMEOUT,
+        )?;
+        if backup::sha256_reader(remote)? != sha256 {
+            return Err(CoreError::ObjectStore(format!(
+                "{} already exists with different contents, refusing to replace its checksum",
+                newest.name
+            )));
+        }
+        finish_upload(&s3, &newest.name, bytes, &sha256)?
+    } else {
+        upload_archive(config, &path, &newest.name)?
+    };
     Ok(Some((newest.name, Some(uploaded))))
 }
 
@@ -776,6 +865,8 @@ mod tests {
         seen: Vec<String>,
         /// Refuse every request with this status, when set.
         refuse: Option<u16>,
+        completion_error: bool,
+        listing: Option<String>,
     }
 
     /// A store that speaks enough S3 to be uploaded to: it checks each
@@ -871,6 +962,11 @@ mod tests {
                             .push((number, body));
                         (200, String::new(), format!("ETag: \"etag{number}\"\r\n"))
                     }
+                    ("POST", _, Some(_), _) if store.completion_error => (
+                        200,
+                        r#"<Error xmlns="s3"><Code>InvalidPart</Code></Error>"#.into(),
+                        String::new(),
+                    ),
                     ("POST", _, Some(_), _) => {
                         let mut parts = store.uploads.remove("u1").expect("started");
                         parts.sort();
@@ -894,6 +990,13 @@ mod tests {
                     ("DELETE", ..) => {
                         store.objects.remove(&key);
                         (204, String::new(), String::new())
+                    }
+                    ("GET", ..) if !query.contains_key("list-type") => {
+                        let data = store.objects.get(&key).unwrap();
+                        (200, String::from_utf8(data.clone()).unwrap(), String::new())
+                    }
+                    ("GET", ..) if store.listing.is_some() => {
+                        (200, store.listing.clone().unwrap(), String::new())
                     }
                     ("GET", ..) => {
                         let prefix = query
@@ -984,6 +1087,52 @@ mod tests {
     }
 
     #[test]
+    fn an_incomplete_listing_never_authorizes_a_replacement() {
+        let (url, store) = fake_store();
+        let mut config = configured(&url, 1);
+        let dir = tempfile::tempdir().unwrap();
+        config.maintenance.backup_dir = dir.path().to_owned();
+        let name = backup::archive_name(1_000_000_000_000);
+        std::fs::write(dir.path().join(&name), b"local").unwrap();
+        for listing in [
+            "<ListBucketResult><IsTruncated>false</IsTruncated>",
+            "<ListBucketResult><IsTruncated>true</IsTruncated></ListBucketResult>",
+        ] {
+            store.lock().unwrap().listing = Some(listing.into());
+            assert!(sync_newest(&config).is_err());
+        }
+        assert!(
+            store
+                .lock()
+                .unwrap()
+                .seen
+                .iter()
+                .all(|request| request.starts_with("GET "))
+        );
+    }
+
+    #[test]
+    fn an_incomplete_upload_does_not_displace_a_verified_archive() {
+        let (url, store) = fake_store();
+        let config = configured(&url, 2);
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("archive");
+        std::fs::write(&path, b"good").unwrap();
+        let first = backup::archive_name(1_000_000_000_000);
+        let partial = backup::archive_name(1_000_000_001_000);
+        let last = backup::archive_name(1_000_000_002_000);
+        upload_archive(&config, &path, &first).unwrap();
+        store
+            .lock()
+            .unwrap()
+            .objects
+            .insert(format!("kompressor/{partial}"), b"partial".to_vec());
+        let uploaded = upload_archive(&config, &path, &last).unwrap();
+        assert!(uploaded.removed.is_empty());
+        assert_eq!(store.lock().unwrap().objects.len(), 5);
+    }
+
+    #[test]
     fn a_large_archive_is_sent_in_parts_and_comes_back_whole() {
         let (url, store) = fake_store();
         let config = configured(&url, 0);
@@ -1003,6 +1152,22 @@ mod tests {
             store.lock().expect("lock").objects[&format!("kompressor/{name}")],
             content
         );
+    }
+
+    #[test]
+    fn multipart_completion_needs_a_success_body_even_on_http_200() {
+        let (url, store) = fake_store();
+        store.lock().unwrap().completion_error = true;
+        let mut client = S3::new(&configured(&url, 0).maintenance.s3).unwrap();
+        client.single_max = 1;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("archive");
+        std::fs::write(&path, b"test").unwrap();
+        let error = client
+            .put_file(&path, "archive", &sha256_hex(b"test"))
+            .unwrap_err();
+        assert!(error.to_string().contains("InvalidPart"));
+        assert!(store.lock().unwrap().uploads.is_empty());
     }
 
     #[test]
@@ -1045,10 +1210,41 @@ mod tests {
             .count();
         assert_eq!(puts, 2, "the archive and its checksum, once");
 
+        let checksum = format!("kompressor/{name}.sha256");
+        store.lock().unwrap().objects.remove(&checksum);
+        std::fs::write(dir.path().join(&name), b"two").unwrap();
+        assert!(
+            sync_newest(&config)
+                .unwrap_err()
+                .to_string()
+                .contains("different contents")
+        );
+        assert_eq!(
+            store.lock().unwrap().objects[&format!("kompressor/{name}")],
+            b"one"
+        );
+        assert!(!store.lock().unwrap().objects.contains_key(&checksum));
+        std::fs::write(dir.path().join(&name), b"one").unwrap();
+        let (_, repaired) = sync_newest(&config).unwrap().unwrap();
+        assert!(repaired.is_some());
+        assert!(store.lock().unwrap().objects.contains_key(&checksum));
+
         // One a wrong clock dated far ahead does not stand in for the newest.
         let ahead = backup::archive_name(4_000_000_000_000);
         std::fs::write(dir.path().join(&ahead), b"ahead").expect("write");
         let (still, _) = sync_newest(&config).expect("synced").expect("one");
         assert_eq!(still, name);
+
+        std::fs::write(dir.path().join(&name), b"different").unwrap();
+        assert!(
+            sync_newest(&config)
+                .unwrap_err()
+                .to_string()
+                .contains("different size")
+        );
+        assert_eq!(
+            store.lock().unwrap().objects[&format!("kompressor/{name}")],
+            b"one"
+        );
     }
 }

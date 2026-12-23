@@ -397,10 +397,14 @@ fn apply(fragment: &str, range: &RetrieveRange) -> String {
                 return String::new();
             }
             let lines: Vec<&str> = fragment.lines().collect();
-            let mut keep = vec![false; lines.len()];
+            // Both ends of the context window advance monotonically. Visit
+            // each selected line once, even if every line matches and every
+            // window spans the entire fragment.
+            let mut selected = Vec::new();
+            let mut covered = 0;
             for (index, line) in lines.iter().enumerate() {
                 if line.contains(pattern.as_str()) {
-                    let low = index.saturating_sub(*context);
+                    let low = index.saturating_sub(*context).max(covered);
                     // Saturating, like the lower bound beside it. `context` is
                     // an unrestricted `usize` off the wire, so `index + context`
                     // overflows on a large valid integer: a debug build panics,
@@ -411,18 +415,14 @@ fn apply(fragment: &str, range: &RetrieveRange) -> String {
                     let high = index
                         .saturating_add(*context)
                         .min(lines.len().saturating_sub(1));
-                    for slot in keep.iter_mut().take(high + 1).skip(low) {
-                        *slot = true;
+                    covered = high + 1;
+                    selected.extend_from_slice(&lines[low..covered]);
+                    if covered == lines.len() {
+                        break;
                     }
                 }
             }
-            lines
-                .iter()
-                .zip(&keep)
-                .filter(|(_, keep)| **keep)
-                .map(|(line, _)| *line)
-                .collect::<Vec<_>>()
-                .join("\n")
+            selected.join("\n")
         }
     }
 }
@@ -816,6 +816,17 @@ mod tests {
             );
             assert_eq!(content, FRAGMENT.trim_end(), "context {context}");
         }
+    }
+
+    #[test]
+    fn dense_grep_windows_cover_the_fragment_once() {
+        let fragment = "match\n".repeat(100_000);
+        let range = RetrieveRange::Grep {
+            pattern: "match".into(),
+            context: 50_000,
+        };
+        let got = slice(&fragment, Some(&range), fragment.len());
+        assert_eq!(got.content.as_deref(), Some(fragment.trim_end()));
     }
 
     #[test]

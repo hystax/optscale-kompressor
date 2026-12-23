@@ -166,21 +166,8 @@ pub(crate) struct StreamRelay {
 
 /// What handing held frames to the client did.
 enum HandOver {
-    /// The client has them. `elided` says whether a call of ours was taken out.
-    ///
-    /// Scrubbing is armed by *removal*, not by hand-over. Arming it on every
-    /// hand-over looked like the fix for a turn whose first signal is the
-    /// client's call — `hand_over` sees only the frames it holds, so ours may
-    /// not have arrived yet — but it armed the rewrite on turns where nothing
-    /// of ours was ever present. On Responses that is harmless, because `scrub`
-    /// there only removes items named ours; on Chat and Anthropic it is not:
-    /// those arms rewrite `finish_reason`/`stop_reason` from the foreign-call
-    /// flag alone, so a legitimate client tool call had its stop reason turned
-    /// into `stop`/`end_turn` and the client stopped dispatching it. Reproduced
-    /// with `proxy.compress = false`, where there is no call of ours at all.
-    ///
-    /// The ordering case is covered instead by arming when a passthrough frame
-    /// of ours is dropped — removal, wherever it happens.
+    /// Arm terminal scrubbing only after removing a Responses or Anthropic
+    /// call. Chat tracks removals and endings independently per choice.
     Sent {
         elided: bool,
     },
@@ -193,8 +180,21 @@ struct Held {
     call: Option<usize>,
 }
 
+/// A choice can finish while the provider is still streaming another. Keep
+/// the indices separate even when choices arrive in different chunks.
+#[derive(Default)]
+struct ChatCompletion {
+    open: BTreeSet<u64>,
+    finished: BTreeSet<u64>,
+}
+
 /// Track protocol completion independently of socket EOF and relay state.
-fn observe_terminal(family: ApiFamily, frame: &SseFrame, terminal: &mut Option<bool>) {
+fn observe_terminal(
+    family: ApiFamily,
+    frame: &SseFrame,
+    terminal: &mut Option<bool>,
+    chat: &mut ChatCompletion,
+) {
     if frame.is_done() {
         if family == ApiFamily::OpenAiChat && *terminal != Some(false) {
             *terminal = Some(true);
@@ -205,7 +205,8 @@ fn observe_terminal(family: ApiFamily, frame: &SseFrame, terminal: &mut Option<b
     // keeps this check off the per-token path; a delta whose text happens to
     // say "error" or "stop" is simply parsed and found to be a delta.
     let data = frame.data();
-    if frame.event() != Some("error")
+    if family != ApiFamily::OpenAiChat
+        && frame.event() != Some("error")
         && !data.contains("error")
         && !data.contains("stop")
         && !data.contains("response.")
@@ -233,18 +234,26 @@ fn observe_terminal(family: ApiFamily, frame: &SseFrame, terminal: &mut Option<b
             ApiFamily::OpenAiResponses => {
                 matches!(kind, "response.completed" | "response.incomplete")
             }
-            // `[DONE]` is handled above. Not every OpenAI-compatible server
-            // sends it, but each one ends a choice with a `finish_reason`, and
-            // a stream that reached one has delivered its answer.
-            ApiFamily::OpenAiChat => value
-                .as_ref()
-                .and_then(|v| v.get("choices"))
-                .and_then(Value::as_array)
-                .is_some_and(|choices| {
-                    choices
-                        .iter()
-                        .any(|choice| choice.get("finish_reason").is_some_and(|r| !r.is_null()))
-                }),
+            // Some providers omit [DONE]. In that case every observed
+            // choice must have ended, including choices first seen after
+            // another choice already finished.
+            ApiFamily::OpenAiChat => {
+                if let Some(choices) = value.as_ref().and_then(|v| v["choices"].as_array()) {
+                    for choice in choices {
+                        let index = choice["index"].as_u64().unwrap_or(0);
+                        if !choice["finish_reason"].is_null() {
+                            chat.finished.insert(index);
+                            chat.open.remove(&index);
+                        } else if !chat.finished.contains(&index) {
+                            chat.open.insert(index);
+                        }
+                    }
+                    if !chat.open.is_empty() {
+                        *terminal = None;
+                    }
+                }
+                !chat.finished.is_empty() && chat.open.is_empty()
+            }
         };
         if complete {
             *terminal = Some(true);
@@ -425,6 +434,7 @@ impl StreamRelay {
     ) -> RoundEnd {
         let mut decoder = SseDecoder::new();
         let mut terminal = None;
+        let mut chat = ChatCompletion::default();
         let mut turn = StreamTurn::new(self.family);
         let mut buffered: Vec<Held> = Vec::new();
         let mut buffered_bytes = 0usize;
@@ -475,14 +485,15 @@ impl StreamRelay {
             }
             .filter(|bound| !bound.is_zero())
             .map(|bound| tokio::time::Instant::from_std(held_since + bound));
-            let chunk = match next_chunk(stream, tx, self.keepalive, silent, intercepting, bound)
+            let eof = match next_chunk(stream, tx, self.keepalive, silent, intercepting, bound)
                 .await
             {
                 Pull::Chunk(chunk) => {
                     first_byte.get_or_insert_with(std::time::Instant::now);
-                    chunk
+                    decoder.push(&chunk);
+                    false
                 }
-                Pull::Done => break,
+                Pull::Done => true,
                 // The hold outlasted its bound with nothing arriving. Give the
                 // client what is held and relay the rest, which is the same
                 // answer every other bound in this module gives.
@@ -527,43 +538,15 @@ impl StreamRelay {
                     return RoundEnd::ClientGone;
                 }
             };
-            decoder.push(&chunk);
 
-            // An event that never terminates is held by the decoder, not by
-            // this loop, so it was outside both configured bounds: they count
-            // complete frames and an unframed one is never counted at all.
-            // `SseDecoder::pending` was written for exactly this accounting and
-            // had no caller anywhere. Measured: `data: ` followed by a megabyte
-            // with no blank line grew the decoder to a megabyte while
-            // `buffered_bytes` stayed at zero.
-            //
-            // Over the limit, the relay gives up holding rather than keeps
-            // growing — the same answer it gives a buffer that overflows on
-            // complete frames. In passthrough there is nothing to give up, so
-            // the bytes are simply forwarded as they frame.
-            if state != State::Passthrough && decoder.pending() > self.buffer_limit {
-                tracing::warn!(
-                    pending = decoder.pending(),
-                    buffer_limit = self.buffer_limit,
-                    "an unterminated event passed the buffer limit; relaying \
-                     the rest of this turn rather than holding it"
-                );
-                state = State::Passthrough;
-                let held = std::mem::take(&mut buffered);
-                match self
-                    .hand_over(tx, &held, &turn, rounds, hidden, &mut our_items)
-                    .await
-                {
-                    HandOver::ClientGone => return RoundEnd::ClientGone,
-                    HandOver::Sent { elided: true } => {
-                        elided = Some(turn.has_foreign_call());
-                    }
-                    HandOver::Sent { elided: false } => {}
-                }
-            }
-
-            while let Some(frame) = decoder.next_frame() {
-                observe_terminal(self.family, &frame, &mut terminal);
+            // A final event without its blank line must pass through the same
+            // call filtering and interception decisions as a complete frame.
+            while let Some(frame) = if eof {
+                decoder.flush()
+            } else {
+                decoder.next_frame()
+            } {
+                observe_terminal(self.family, &frame, &mut terminal, &mut chat);
                 if terminal == Some(false) {
                     // Preserve the provider's error payload instead of replacing
                     // it with a generic EOF or attempting a recovery call.
@@ -599,25 +582,9 @@ impl StreamRelay {
                             // being dropped whole — the client's call and its
                             // text are in the same bytes.
                             if self.family == ApiFamily::OpenAiChat {
-                                // The turn stops observing in passthrough, so a
-                                // call of the client's that starts here is known
-                                // only to the filter. Without carrying it, the
-                                // finish-reason rewrite below would tell the
-                                // client its own call never happened.
-                                let mut others = turn.has_foreign_call() || foreign_seen;
-                                let filtered =
-                                    filter_our_chat_calls(&frame, &mut our_items, &mut others);
-                                foreign_seen = others;
-                                if let Some(remain) = elided.as_mut() {
-                                    *remain |= others;
-                                }
-                                match filtered {
-                                    ChatFilter::Dropped => {
-                                        elided = Some(others);
-                                        continue;
-                                    }
+                                match filter_our_chat_calls(&frame, &mut our_items) {
+                                    ChatFilter::Dropped => continue,
                                     ChatFilter::Rewritten(bytes) => {
-                                        elided = Some(others);
                                         if !self
                                             .emit_kept(
                                                 tx,
@@ -709,17 +676,18 @@ impl StreamRelay {
                 buffered.push(Held { frame, call });
 
                 let leave = match signal {
-                    Signal::RetrieveCall if state == State::Buffering => {
-                        // execution may be the client's, in which case its own
-                        // call is nothing for us to intercept
+                    Signal::RetrieveCall => {
                         if intercept {
                             state = State::Intercepting;
                         }
                         !intercept
+                            || self.intercepted_too_long(
+                                charged_bytes,
+                                buffered_bytes,
+                                held_since,
+                                buffered.len(),
+                            )
                     }
-                    // a second call to our tool in the same turn is still our
-                    // turn: the model may ask for several fragments at once
-                    Signal::RetrieveCall => false,
                     // A call the client declared really is its own turn, and
                     // it must have it.
                     Signal::OtherCall => true,
@@ -834,36 +802,44 @@ impl StreamRelay {
                     }
                 }
             }
-        }
-
-        if let Some(frame) = decoder.flush() {
-            observe_terminal(self.family, &frame, &mut terminal);
-            if terminal == Some(false) {
-                if !self.emit(tx, &frame, rounds, hidden).await {
-                    return RoundEnd::ClientGone;
-                }
-                return RoundEnd::Failed("upstream provider error event".to_string());
+            // Only the tail left after draining complete events is unframed.
+            // A transport chunk can contain a whole round. Charging it as one
+            // unfinished event made interception depend on packet boundaries.
+            // Hand-over releases held frames but cannot release this tail:
+            // even passthrough needs a complete event to filter private calls.
+            if self.over_ceiling(decoder.pending()) {
+                let detail =
+                    "unfinished upstream SSE event exceeds proxy.max_body_bytes".to_string();
+                let _ = tx.send(Err(std::io::Error::other(detail.clone()))).await;
+                return RoundEnd::Failed(detail);
             }
-            if let Some(carried) = frame_usage(self.family, &frame) {
-                turn::max_usage(&mut usage, &carried);
-            }
-            if let Some(reason) = frame_stop_reason(self.family, &frame) {
-                stop_reason = Some(reason);
-            }
-            match state {
-                State::Passthrough => {
-                    let rewritten = elided.and_then(|others| scrub(self.family, &frame, others));
-                    if !self
-                        .emit_kept(tx, &frame, rewritten, &our_items, rounds, hidden)
-                        .await
-                    {
-                        return RoundEnd::ClientGone;
+            // Until a frame is complete we cannot tell whether its charge
+            // is just reasoning text or whether it opens interception. Apply
+            // the raw ceiling here and the state-specific limits on delivery.
+            if state != State::Passthrough
+                && self.over_ceiling(buffered_bytes.saturating_add(decoder.pending()))
+            {
+                tracing::warn!(
+                    pending = decoder.pending(),
+                    held = buffered_bytes,
+                    "held frames and partial event passed the hold ceiling"
+                );
+                state = State::Passthrough;
+                let held = std::mem::take(&mut buffered);
+                match self
+                    .hand_over(tx, &held, &turn, rounds, hidden, &mut our_items)
+                    .await
+                {
+                    HandOver::ClientGone => return RoundEnd::ClientGone,
+                    HandOver::Sent { elided: true } => {
+                        elided = Some(turn.has_foreign_call());
                     }
+                    HandOver::Sent { elided: false } => {}
                 }
-                _ => {
-                    let (_, call) = turn.observe(&frame);
-                    buffered.push(Held { frame, call });
-                }
+            }
+
+            if eof {
+                break;
             }
         }
 
@@ -1044,41 +1020,21 @@ impl StreamRelay {
         // would forward it verbatim — ours included. Filtering is per entry, so
         // it is the only thing that can split a frame like that.
         if self.family == ApiFamily::OpenAiChat {
-            let mut removed_ours = false;
-            let mut others = turn.has_foreign_call();
             for h in held {
-                match filter_our_chat_calls(&h.frame, ours_seen, &mut others) {
-                    ChatFilter::Dropped => {
-                        removed_ours = true;
-                    }
-                    ChatFilter::Rewritten(bytes) => {
-                        removed_ours = true;
-                        if !self
-                            .emit_kept(tx, &h.frame, Some(bytes), ours_seen, rounds, hidden)
-                            .await
-                        {
-                            return HandOver::ClientGone;
-                        }
-                    }
-                    // A held finish frame of its own, after ours was removed,
-                    // must stop saying `tool_calls` just as one relayed later
-                    // would.
-                    ChatFilter::Untouched => {
-                        let rewritten = removed_ours
-                            .then(|| scrub(self.family, &h.frame, others))
-                            .flatten();
-                        if !self
-                            .emit_kept(tx, &h.frame, rewritten, ours_seen, rounds, hidden)
-                            .await
-                        {
-                            return HandOver::ClientGone;
-                        }
-                    }
+                let rewritten = match filter_our_chat_calls(&h.frame, ours_seen) {
+                    ChatFilter::Dropped => continue,
+                    ChatFilter::Rewritten(bytes) => Some(bytes),
+                    ChatFilter::Untouched => None,
+                };
+                if !self
+                    .emit_kept(tx, &h.frame, rewritten, ours_seen, rounds, hidden)
+                    .await
+                {
+                    return HandOver::ClientGone;
                 }
             }
-            return HandOver::Sent {
-                elided: removed_ours,
-            };
+            // Chat tracks endings per choice in the filter itself.
+            return HandOver::Sent { elided: false };
         }
         let ours = held
             .iter()
@@ -1193,6 +1149,9 @@ struct OurCalls {
     keys: Vec<String>,
     /// The positions they held, by Chat choice (0 for the other families).
     gone: BTreeSet<(u64, u64)>,
+    /// Chat choices have independent call indices and finish reasons.
+    chat_removed: BTreeSet<u64>,
+    chat_kept: BTreeSet<u64>,
 }
 
 impl OurCalls {
@@ -1268,13 +1227,6 @@ fn opens_client_call(family: ApiFamily, frame: &SseFrame) -> bool {
         })
 }
 
-/// Take our own call out of a frame that names the whole turn.
-///
-/// Dropping a call's own frames is not enough on its own: two kinds of frame
-/// describe the turn rather than one part of it, and both would still mention a
-/// call the client is no longer being shown.
-///
-/// `None` means the frame needed no change and should be relayed as it is.
 /// What filtering a Chat frame produced.
 enum ChatFilter {
     /// Nothing of ours in it.
@@ -1297,18 +1249,8 @@ enum ChatFilter {
 /// index has to be remembered the way Responses remembers an item id and
 /// Anthropic a block index.
 ///
-/// `others_remain` says whether the turn has a call of the client's. It is
-/// updated from this frame, and once ours is removed and none remain, a
-/// `finish_reason: "tool_calls"` in the same frame is rewritten to `stop` here:
-/// several providers send it on the frame carrying the call's last delta, and
-/// that frame is rewritten by this function rather than passing `scrub`. Left
-/// alone it reached opencode as a tool-call step with no tool in it, which
-/// ended the session mid-sweep.
-fn filter_our_chat_calls(
-    frame: &SseFrame,
-    ours: &mut OurCalls,
-    others_remain: &mut bool,
-) -> ChatFilter {
+/// The finish reason may arrive in the same delta or a later one.
+fn filter_our_chat_calls(frame: &SseFrame, ours: &mut OurCalls) -> ChatFilter {
     let Some(mut value) = frame.json() else {
         return ChatFilter::Untouched;
     };
@@ -1319,16 +1261,16 @@ fn filter_our_chat_calls(
     let mut anything_left = false;
     for choice in choices.iter_mut() {
         let at = choice.get("index").and_then(Value::as_u64).unwrap_or(0);
-        let Some(delta) = choice.get_mut("delta") else {
-            continue;
-        };
-        if let Some(calls) = delta.get_mut("tool_calls").and_then(Value::as_array_mut) {
+        if let Some(delta) = choice.get_mut("delta")
+            && let Some(calls) = delta.get_mut("tool_calls").and_then(Value::as_array_mut)
+        {
             calls.retain(|call| {
                 let key = call
                     .get("index")
                     .map(|index| index.to_string())
                     .or_else(|| call.get("id").and_then(Value::as_str).map(str::to_string))
                     .unwrap_or_else(|| "0".to_string());
+                let key = format!("{at}:{key}");
                 let named_ours = call
                     .get("function")
                     .and_then(|function| function.get("name"))
@@ -1336,6 +1278,7 @@ fn filter_our_chat_calls(
                     == Some(RETRIEVE_TOOL_NAME);
                 if named_ours {
                     ours.add(&key);
+                    ours.chat_removed.insert(at);
                 }
                 if ours.has(&key) {
                     if let Some(index) = call.get("index").and_then(Value::as_u64) {
@@ -1350,7 +1293,7 @@ fn filter_our_chat_calls(
                     .and_then(Value::as_str)
                     .is_some_and(|name| !name.is_empty())
                 {
-                    *others_remain = true;
+                    ours.chat_kept.insert(at);
                 }
                 true
             });
@@ -1375,17 +1318,17 @@ fn filter_our_chat_calls(
             .is_some_and(|reason| !reason.is_null())
         {
             anything_left = true;
+            if choice["finish_reason"] == "tool_calls"
+                && ours.chat_removed.contains(&at)
+                && !ours.chat_kept.contains(&at)
+            {
+                choice["finish_reason"] = json!("stop");
+                removed = true;
+            }
         }
     }
     if !removed {
         return ChatFilter::Untouched;
-    }
-    if !*others_remain {
-        for choice in choices.iter_mut() {
-            if choice.get("finish_reason").and_then(Value::as_str) == Some("tool_calls") {
-                choice["finish_reason"] = Value::String("stop".to_string());
-            }
-        }
     }
     if anything_left {
         ChatFilter::Rewritten(reframe(frame, &value))
@@ -1531,22 +1474,8 @@ fn scrub(family: ApiFamily, frame: &SseFrame, others_remain: bool) -> Option<Byt
             });
             (output.len() != before).then(|| reframe(frame, &value))
         }
-        // Chat says how the turn ended in the same frame as the last delta.
-        ApiFamily::OpenAiChat => {
-            if others_remain {
-                return None;
-            }
-            let mut value = value;
-            let choices = value.get_mut("choices")?.as_array_mut()?;
-            let mut changed = false;
-            for choice in choices {
-                if choice.get("finish_reason").and_then(Value::as_str) == Some("tool_calls") {
-                    choice["finish_reason"] = Value::String("stop".to_string());
-                    changed = true;
-                }
-            }
-            changed.then(|| reframe(frame, &value))
-        }
+        // Handled per choice by filter_our_chat_calls.
+        ApiFamily::OpenAiChat => None,
         // Anthropic is the one that hangs if this is missed: a client told the
         // turn stopped for `tool_use` waits for a `tool_result` it was never
         // given a call to produce.
@@ -1957,12 +1886,20 @@ impl StreamTurn {
     }
 
     fn observe_chat(&mut self, value: &Value) -> Signal {
-        let Some(delta) = value
-            .get("choices")
-            .and_then(Value::as_array)
-            .and_then(|choices| choices.first())
-            .and_then(|choice| choice.get("delta"))
-        else {
+        let Some(choices) = value.get("choices").and_then(Value::as_array) else {
+            return Signal::None;
+        };
+        // A single follow-up cannot continue multiple alternative answers.
+        // Providers can interleave choices or send them in the same frame.
+        if choices.len() > 1
+            || choices
+                .first()
+                .and_then(|c| c["index"].as_u64())
+                .is_some_and(|i| i != 0)
+        {
+            return Signal::OtherCall;
+        }
+        let Some(delta) = choices.first().and_then(|choice| choice.get("delta")) else {
             return Signal::None;
         };
         self.keep_chat_prose(delta);
@@ -3306,7 +3243,11 @@ mod scrub_tests {
     #[test]
     fn chat_stops_claiming_tool_calls_when_ours_was_the_only_one() {
         let raw = "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"tool_calls\"}]}\n\n";
-        let out = scrub(ApiFamily::OpenAiChat, &frame_of(raw), false).expect("rewritten");
+        let mut calls = OurCalls::default();
+        calls.chat_removed.insert(0);
+        let ChatFilter::Rewritten(out) = filter_our_chat_calls(&frame_of(raw), &mut calls) else {
+            panic!("expected rewritten finish reason")
+        };
         let text = String::from_utf8(out.to_vec()).unwrap();
         assert!(text.contains(r#""finish_reason":"stop""#), "{text}");
         assert!(
@@ -3318,7 +3259,13 @@ mod scrub_tests {
     #[test]
     fn chat_keeps_tool_calls_while_another_call_remains() {
         let raw = "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"tool_calls\"}]}\n\n";
-        assert!(scrub(ApiFamily::OpenAiChat, &frame_of(raw), true).is_none());
+        let mut calls = OurCalls::default();
+        calls.chat_removed.insert(0);
+        calls.chat_kept.insert(0);
+        assert!(matches!(
+            filter_our_chat_calls(&frame_of(raw), &mut calls),
+            ChatFilter::Untouched
+        ));
     }
 
     #[test]
@@ -3555,8 +3502,7 @@ mod completion_tests {
         (result, chunks)
     }
 
-    /// One chunk per frame, as a provider streams them. A single chunk holding
-    /// the whole body would trip the unterminated-event guard instead.
+    /// One chunk per frame, as a provider streams them.
     fn per_frame(body: &str) -> Vec<reqwest::Result<Bytes>> {
         body.split_inclusive("\n\n")
             .map(|frame| Ok(Bytes::from(frame.to_string())))
@@ -3775,8 +3721,7 @@ mod completion_tests {
 
     /// Two ways a Chat turn can still say `tool_calls` after the relay took
     /// our call out of it in passthrough: the finish reason arriving in the
-    /// same frame as the call (filtered and rewritten, never scrubbed), and in
-    /// a frame of its own (scrubbed). opencode treats the first as a tool turn
+    /// same frame as the call or in a frame of its own. opencode treats the first as a tool turn
     /// with no tool to run and ends the session.
     #[tokio::test]
     async fn a_passthrough_turn_that_lost_our_call_never_ends_on_tool_calls() {
@@ -3886,6 +3831,119 @@ mod completion_tests {
                 None => format!("data: {event}\n\n"),
             })
             .collect()
+    }
+
+    #[tokio::test]
+    async fn complete_events_in_one_chunk_do_not_trip_the_pending_limit() {
+        let mut relay = relay(ApiFamily::OpenAiChat);
+        relay.buffer_limit = 128;
+        let body = sse(&[
+            json!({"choices":[{"delta":{"reasoning":"x"}}]}),
+            json!({"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"name":RETRIEVE_TOOL_NAME}}]}}]}),
+            json!({"choices":[{"delta":{},"finish_reason":"tool_calls"}]}),
+        ]);
+        assert!(body.len() > relay.buffer_limit);
+        let mut stream: BoxStream<'static, reqwest::Result<Bytes>> =
+            Box::pin(futures_util::stream::iter([Ok(Bytes::from(body))]));
+        let (tx, _rx) = tokio::sync::mpsc::channel(8);
+        let end = relay
+            .read_round(&mut stream, &tx, 0, &json!({}), true)
+            .await;
+        assert!(matches!(end, RoundEnd::Intercepted { .. }));
+    }
+
+    #[tokio::test]
+    async fn splitting_a_call_frame_does_not_end_interception() {
+        let mut relay = relay(ApiFamily::OpenAiChat);
+        relay.buffer_limit = 64;
+        let body = sse(&[
+            json!({"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"name":RETRIEVE_TOOL_NAME}}]}}]}),
+            json!({"choices":[{"delta":{},"finish_reason":"tool_calls"}]}),
+        ]);
+        for split in [1, 65, body.len() - 1] {
+            let mut stream: BoxStream<'static, reqwest::Result<Bytes>> =
+                Box::pin(futures_util::stream::iter([
+                    Ok(Bytes::copy_from_slice(&body.as_bytes()[..split])),
+                    Ok(Bytes::copy_from_slice(&body.as_bytes()[split..])),
+                ]));
+            let (tx, _rx) = tokio::sync::mpsc::channel(8);
+            let end = relay
+                .read_round(&mut stream, &tx, 0, &json!({}), true)
+                .await;
+            assert!(
+                matches!(end, RoundEnd::Intercepted { .. }),
+                "split at {split}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn unfinished_event_is_bounded_even_after_hand_over() {
+        let mut relay = relay(ApiFamily::OpenAiChat);
+        relay.hold_ceiling = 128;
+        let mut stream: BoxStream<'static, reqwest::Result<Bytes>> =
+            Box::pin(futures_util::stream::iter([
+                Ok(Bytes::from_static(
+                    b"data: {\"choices\":[{\"delta\":{\"content\":\"hello\"}}]}\n\n",
+                )),
+                Ok(Bytes::from("x".repeat(129))),
+            ]));
+        let (tx, _rx) = tokio::sync::mpsc::channel(8);
+        let end = relay
+            .read_round(&mut stream, &tx, 0, &json!({}), true)
+            .await;
+        assert!(matches!(end, RoundEnd::Failed(detail) if detail.contains("max_body_bytes")));
+    }
+
+    #[tokio::test]
+    async fn chat_choices_keep_independent_calls_and_endings() {
+        let family = ApiFamily::OpenAiChat;
+        let body = sse(&[
+            json!({"choices":[
+                {"index":0,"delta":{"tool_calls":[{"index":0,"function":{"name":RETRIEVE_TOOL_NAME}}]}},
+                {"index":1,"delta":{"tool_calls":[{"index":0,"function":{"name":"Read"}}]}}
+            ]}),
+            json!({"choices":[{"index":1,"delta":{"tool_calls":[{"index":0,"function":{"arguments":"{}"}}]}}]}),
+            json!({"choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"},
+                              {"index":1,"delta":{},"finish_reason":"tool_calls"}]}),
+        ]);
+        let seen = seen_with(family, &body, relay(family)).await;
+        assert_eq!(
+            seen[0]["choices"][1]["delta"]["tool_calls"][0]["function"]["name"],
+            "Read"
+        );
+        assert_eq!(
+            seen[1]["choices"][0]["delta"]["tool_calls"][0]["function"]["arguments"],
+            "{}"
+        );
+        assert_eq!(seen[2]["choices"][0]["finish_reason"], "stop");
+        assert_eq!(seen[2]["choices"][1]["finish_reason"], "tool_calls");
+    }
+
+    #[tokio::test]
+    async fn chat_filters_a_final_delta_without_a_blank_line() {
+        let family = ApiFamily::OpenAiChat;
+        let body = sse(&[
+            json!({"choices":[{"delta":{"content":"Here"}}]}),
+            json!({"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"name":RETRIEVE_TOOL_NAME}}]},"finish_reason":"tool_calls"}]}),
+        ]);
+        let seen = seen_with(family, body.trim_end(), relay(family)).await;
+        assert_eq!(seen[1]["choices"][0]["finish_reason"], "stop");
+    }
+
+    #[tokio::test]
+    async fn repeated_retrieve_frames_cannot_skip_the_interception_limit() {
+        let family = ApiFamily::OpenAiChat;
+        let mut relay = relay(family);
+        relay.intercept_limit = 150;
+        let call = |i| json!({"choices":[{"delta":{"tool_calls":[{"index":i,"function":{"name":RETRIEVE_TOOL_NAME}}]}}]});
+        let body = sse(&[
+            call(0),
+            call(1),
+            json!({"choices":[{"delta":{},"finish_reason":"tool_calls"}]}),
+        ]);
+        let seen = seen_with(family, &body, relay).await;
+        assert_eq!(seen[0]["choices"][0]["finish_reason"], "stop");
     }
 
     /// The frames of one Anthropic tool call.
@@ -4202,6 +4260,26 @@ mod completion_tests {
             "data: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"tool_use\",\"id\":\"call\",\"name\":\"optscale_kompressor_retrieve\",\"input\":{}}}\n\n", true).await;
         assert!(matches!(end, RoundEnd::Failed(_)));
         assert!(chunks.last().unwrap().is_err());
+    }
+
+    #[tokio::test]
+    async fn chat_eof_requires_all_observed_choices_to_finish() {
+        let (end, chunks) = read(
+            ApiFamily::OpenAiChat,
+            concat!(
+                "data: {\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n",
+                "data: {\"choices\":[{\"index\":1,\"delta\":{\"content\":\"partial\"}}]}\n\n"
+            ),
+            false,
+        )
+        .await;
+        assert!(matches!(end, RoundEnd::Failed(_)));
+        assert!(chunks.last().unwrap().is_err());
+        let (end, _) = read(ApiFamily::OpenAiChat, concat!(
+            "data: {\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"},{\"index\":1,\"delta\":{}}]}\n\n",
+            "data: {\"choices\":[{\"index\":1,\"delta\":{},\"finish_reason\":\"stop\"}]}"
+        ), false).await;
+        assert!(matches!(end, RoundEnd::Finished { .. }));
     }
 
     #[tokio::test]
