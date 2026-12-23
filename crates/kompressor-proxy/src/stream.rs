@@ -892,7 +892,8 @@ impl StreamRelay {
             let (payload, cost) = if spent {
                 retriever.refuse(call)
             } else {
-                let (payload, cost) = retriever.measure(call);
+                let measured = retriever.measure(call);
+                let cost = measured.tokens();
                 if cost > left {
                     tracing::warn!(
                         stage = "retrieve_round",
@@ -902,8 +903,7 @@ impl StreamRelay {
                     );
                     retriever.refuse(call)
                 } else {
-                    retriever.commit(call);
-                    (payload, cost)
+                    retriever.commit(measured)
                 }
             };
             left = left.saturating_sub(cost);
