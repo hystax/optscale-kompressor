@@ -26,11 +26,13 @@
 //! The walk is the cache report's own (`step`), so a turn is a hit, a loss
 //! or a branch here exactly when it is one there.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
-use super::{Cause, GAP_BUCKETS, LONG_TTL_MS, SHORT_TTL_MS, TurnKind, Walk, loss_cost, step};
+use super::{
+    CacheRows, Cause, GAP_BUCKETS, LONG_TTL_MS, SHORT_TTL_MS, TurnKind, Walk, loss_cost, step,
+};
 use crate::live::bucket_for;
 use crate::{StatsError, StatsReader};
 
@@ -146,7 +148,7 @@ impl StatsReader {
         to_ms: i64,
         conversations: usize,
     ) -> Result<KeepWarmReport, StatsError> {
-        let (rows, truncated) = self.cache_rows(tenant, from_ms, to_ms)?;
+        let CacheRows { rows, truncated } = self.cache_rows(tenant, from_ms, to_ms)?;
         let bucket_ms = bucket_for(to_ms.saturating_sub(from_ms));
         let mut report = KeepWarmReport {
             tenant: tenant.to_string(),
@@ -166,7 +168,9 @@ impl StatsReader {
             ..Default::default()
         };
         let mut timeline: BTreeMap<i64, KeepWarmPoint> = BTreeMap::new();
-        let mut tracks: HashMap<String, Track> = HashMap::new();
+        // Ordered, because the costs below are floating point: summed in a
+        // hash map's order they came out different from one call to the next.
+        let mut tracks: BTreeMap<String, Track> = BTreeMap::new();
 
         for row in &rows {
             let usage = row.usage();

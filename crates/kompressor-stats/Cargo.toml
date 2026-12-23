@@ -23,5 +23,5 @@ humantime-serde = { workspace = true }
 # test none of them.
 tempfile = "3"
 # `hooks` gives the query benchmarks (src/query_bench.rs) a progress callback
-# to count SQLite VM steps.
-rusqlite = { workspace = true, features = ["hooks"] }
+# to count SQLite VM steps; `trace` lets src/report_bench.rs count statements.
+rusqlite = { workspace = true, features = ["hooks", "trace"] }

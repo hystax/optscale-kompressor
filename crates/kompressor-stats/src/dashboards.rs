@@ -17,7 +17,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use rusqlite::params;
 use serde::{Deserialize, Serialize};
 
-use crate::history::{HistoryFilter, HistoryMetrics, history_on};
+use crate::history::{HistoryFilter, HistoryMetrics, HistorySummary, history_spans};
 use crate::live::{Latency, bucket_for, percentiles};
 use crate::{StatsError, StatsReader};
 
@@ -192,13 +192,7 @@ pub struct TrendsReport {
     pub markers: Vec<BuildMarker>,
 }
 
-fn trend_point(
-    conn: &rusqlite::Connection,
-    tenant: &str,
-    from: i64,
-    to: i64,
-) -> Result<TrendPoint, StatsError> {
-    let summary = history_on(conn, tenant, from, to, &HistoryFilter::default())?;
+fn trend_point(summary: HistorySummary) -> TrendPoint {
     let mut builds = BTreeSet::new();
     let mut models = BTreeSet::new();
     for row in &summary.rows {
@@ -210,10 +204,10 @@ fn trend_point(
         }
     }
     let m = &summary.metrics;
-    Ok(TrendPoint {
-        from_ms: from,
-        to_ms: to,
-        label: utc_date(from),
+    TrendPoint {
+        from_ms: summary.from_ms,
+        to_ms: summary.to_ms,
+        label: utc_date(summary.from_ms),
         cache_saving: (m.input_tokens > 0)
             .then(|| 1.0 - m.input_equivalent_cost / m.input_tokens as f64),
         metrics: summary.metrics.clone(),
@@ -224,7 +218,7 @@ fn trend_point(
         builds: builds.into_iter().collect(),
         models: models.into_iter().collect(),
         archived_partial_days_omitted: summary.archived_partial_days_omitted,
-    })
+    }
 }
 
 impl StatsReader {
@@ -245,12 +239,14 @@ impl StatsReader {
             spans.drain(..spans.len() - MAX_TREND_POINTS);
         }
         let _snapshot = self.conn.unchecked_transaction()?;
-        let mut points = Vec::with_capacity(spans.len());
-        for (from, to) in &spans {
-            points.push(trend_point(&self.conn, tenant, *from, *to)?);
-        }
         let start = spans.first().map_or(from_ms, |s| s.0);
-        let totals = trend_point(&self.conn, tenant, start, to_ms)?;
+        // One read of the whole range, split into periods as the rows pass.
+        // A query per period read every row twice, once for its period and
+        // once more for the totals.
+        let (points, totals) =
+            history_spans(&self.conn, tenant, &spans, &HistoryFilter::default())?;
+        let points: Vec<TrendPoint> = points.into_iter().map(trend_point).collect();
+        let totals = trend_point(totals);
         let mut seen = BTreeSet::new();
         let mut markers = Vec::new();
         for point in &points {

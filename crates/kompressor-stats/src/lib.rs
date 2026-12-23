@@ -58,6 +58,7 @@ pub mod context;
 pub mod dashboards;
 pub mod error;
 pub mod events;
+pub mod footprint;
 pub mod health;
 pub mod history;
 pub mod insights;
@@ -2249,3 +2250,5 @@ mod analysis_tests;
 mod prefix_tests;
 #[cfg(test)]
 mod query_bench;
+#[cfg(test)]
+mod report_bench;

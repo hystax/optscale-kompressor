@@ -98,6 +98,14 @@ SELECT fragment, kind, request_id, created_at, last_accessed, ttl_seconds, max_l
 FROM refs WHERE tenant = ?1 AND ref = ?2
 ";
 
+// `length` of a blob comes from the row's header: the fragment is not read.
+// The deadlines are compared as `is_expired` does, dead being strictly past.
+const SQL_RETAINED: &str = "
+SELECT 1 FROM refs
+WHERE tenant = ?1 AND ref = ?2 AND length(fragment) = ?3
+  AND last_accessed + ttl_seconds >= ?4 AND created_at + max_lifetime >= ?4
+";
+
 const SQL_DELETE_ONE: &str = "DELETE FROM refs WHERE tenant = ?1 AND ref = ?2 RETURNING bytes";
 
 // Another connection may have reissued this key since SQL_GET.
@@ -610,6 +618,29 @@ impl RefStore for SqliteRefStore {
 
     fn get(&self, tenant: &Tenant, id: &RefId, touch: bool) -> Result<Lookup, StoreError> {
         self.lookup(tenant, id, touch, || {})
+    }
+
+    fn first_unretained(
+        &self,
+        tenant: &Tenant,
+        refs: &[(RefId, String)],
+    ) -> Result<Option<RefId>, StoreError> {
+        let mut conn = self.conn.lock();
+        let now = clamp_i64(self.clock.now());
+        // One snapshot for the batch rather than one per fragment.
+        let tx = conn.transaction()?;
+        let mut stmt = tx.prepare_cached(SQL_RETAINED)?;
+        for (id, fragment) in refs {
+            if !stmt.exists(params![
+                tenant.as_str(),
+                id.body(),
+                fragment.len() as i64,
+                now
+            ])? {
+                return Ok(Some(*id));
+            }
+        }
+        Ok(None)
     }
 
     fn touch_many(&self, tenant: &Tenant, ids: &[RefId]) -> Result<usize, StoreError> {
@@ -1616,6 +1647,50 @@ mod tests {
                 bytes
             );
         }
+    }
+
+    /// The batch check answers what a [`RefStore::verify`] per fragment does.
+    #[test]
+    fn a_batch_is_retained_only_when_every_fragment_is() {
+        let clock = ManualClock::at(100);
+        let store = SqliteRefStore::open_in_memory(SqliteOptions {
+            clock: clock.clock(),
+            max_bytes: None,
+        })
+        .unwrap();
+        let tenant = Tenant::new("t");
+        // Not ASCII: lengths are bytes, not characters.
+        let batch: Vec<(RefId, String)> = ["one", "zw\u{f6}lf", "three"]
+            .iter()
+            .map(|text| (ref_for(text), (*text).to_string()))
+            .collect();
+        store
+            .put_many(&tenant, &batch, &meta().with_ttl(5))
+            .unwrap();
+        let check = |refs: &[(RefId, String)]| store.first_unretained(&tenant, refs).unwrap();
+        assert_eq!(check(&[]), None);
+        assert_eq!(check(&batch), None);
+        assert_eq!(
+            store
+                .first_unretained(&Tenant::new("other"), &batch)
+                .unwrap(),
+            Some(batch[0].0)
+        );
+
+        let absent = (ref_for("absent"), "absent".to_string());
+        let mut with_absent = batch.clone();
+        with_absent.insert(1, absent.clone());
+        assert_eq!(check(&with_absent), Some(absent.0));
+        let mut cut = batch.clone();
+        cut[2].1.push('!');
+        assert_eq!(check(&cut), Some(batch[2].0));
+
+        // Live on the deadline, dead past it, as `verify` has it.
+        clock.set(105);
+        assert_eq!(check(&batch), None);
+        clock.set(106);
+        assert_eq!(check(&batch), Some(batch[0].0));
+        assert!(!store.verify(&tenant, &batch[0].0).unwrap().is_hit());
     }
 
     /// The byte cap counts live bytes, so eviction must spend live bytes.
