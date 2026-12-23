@@ -661,7 +661,10 @@ pub(crate) mod tests {
     fn a_measured_answer_the_budget_refuses_is_filed_only_as_a_refusal() {
         let (retriever, events, handle) = holding_lines(200);
         let (_, tokens) = retriever.measure(&call(json!({"ref": handle})));
-        assert!(tokens > 1, "the fragment is larger than a one-token allowance");
+        assert!(
+            tokens > 1,
+            "the fragment is larger than a one-token allowance"
+        );
         retriever.refuse(&call(json!({"ref": handle})));
 
         let filed: Vec<_> = events
