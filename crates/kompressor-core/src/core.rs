@@ -612,6 +612,30 @@ impl AppCore {
         result
     }
 
+    /// [`AppCore::retrieve_as`] without its side effects: the fragment is read
+    /// without refreshing its retention and nothing is filed. Used to measure a
+    /// candidate answer before the budget decides whether it is delivered.
+    pub fn preview(
+        &self,
+        identity: &Identity,
+        handle: &str,
+        range: Option<&RetrieveRange>,
+    ) -> Retrieved {
+        let Some(id) = kompressor_engine::RefId::parse(handle) else {
+            return Retrieved::miss();
+        };
+        match self.refs.get(&identity.tenant, &id, false) {
+            Ok(Lookup::Hit(record)) => slice(
+                &record.fragment,
+                range,
+                self.config.retrieve.max_retrieve_chars,
+            ),
+            Ok(Lookup::Expired { .. }) => Retrieved::expired(),
+            Ok(Lookup::Miss) => Retrieved::miss(),
+            Err(_) => Retrieved::miss(),
+        }
+    }
+
     /// Retain and verify fragments before publishing their handles.
     ///
     /// Returns false when any fragment cannot be retained or verified. Callers

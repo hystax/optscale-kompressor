@@ -217,7 +217,7 @@ async fn rounds(
             let (payload, tokens) = if spent {
                 retriever.refuse(call)
             } else {
-                let (payload, tokens) = retriever.answer(call);
+                let (payload, tokens) = retriever.measure(call);
                 if tokens > left {
                     tracing::warn!(
                         stage = "retrieve_round",
@@ -227,6 +227,7 @@ async fn rounds(
                     );
                     retriever.refuse(call)
                 } else {
+                    retriever.commit(call);
                     (payload, tokens)
                 }
             };

@@ -127,11 +127,31 @@ impl Retriever {
     /// next round in tokens.
     pub fn answer(&self, call: &ModelToolCall) -> (String, u32) {
         let began = std::time::Instant::now();
-        let payload = self.result_for(call);
+        let payload = self.result_for(call, true);
         let text = payload.to_string();
         let tokens = estimate_tokens(&text, "tool");
         self.measured(began);
         (text, tokens)
+    }
+
+    /// Build the answer to one call and what it costs the next round, without
+    /// recording anything: no success, no retention refresh, no promotion
+    /// demand. The budget decides on this figure; only an accepted answer is
+    /// then passed to [`Retriever::commit`]. A rejected one is filed by
+    /// [`Retriever::refuse`] instead, so it never reads as a delivered retrieval.
+    pub fn measure(&self, call: &ModelToolCall) -> (String, u32) {
+        let payload = self.result_for(call, false);
+        let text = payload.to_string();
+        let tokens = estimate_tokens(&text, "tool");
+        (text, tokens)
+    }
+
+    /// Record the side effects of an answer the budget accepted: the retrieval
+    /// itself, retention refresh, and promotion demand.
+    pub fn commit(&self, call: &ModelToolCall) {
+        let began = std::time::Instant::now();
+        self.result_for(call, true);
+        self.measured(began);
     }
 
     /// Answer a call the budget will not pay for.
@@ -184,7 +204,8 @@ impl Retriever {
         (text, tokens)
     }
 
-    fn result_for(&self, call: &ModelToolCall) -> Value {
+    /// `commit` is false for a measurement, which must leave no trace.
+    fn result_for(&self, call: &ModelToolCall, commit: bool) -> Value {
         let Some(arguments) = arguments_object(&call.arguments) else {
             return json!({
                 "found": false,
@@ -233,19 +254,23 @@ impl Retriever {
             }
         };
 
-        let got = self.core.retrieve_as(
-            &self.identity,
-            handle,
-            range.as_ref(),
-            status,
-            &RequestInfo {
-                request_id: &self.request_id,
-                api_family: Some(&self.api_family),
-                model: self.model.as_deref(),
-                provider: None,
-            },
-            Surface::Proxy,
-        );
+        let got = if commit {
+            self.core.retrieve_as(
+                &self.identity,
+                handle,
+                range.as_ref(),
+                status,
+                &RequestInfo {
+                    request_id: &self.request_id,
+                    api_family: Some(&self.api_family),
+                    model: self.model.as_deref(),
+                    provider: None,
+                },
+                Surface::Proxy,
+            )
+        } else {
+            self.core.preview(&self.identity, handle, range.as_ref())
+        };
 
         if !got.found {
             return json!({
@@ -260,7 +285,9 @@ impl Retriever {
         // that answers a retrieval never reaches the client's history, so a
         // handle wanted across turns is asked for again and again, while one
         // fetched once is simply a fragment the model happened to need.
-        if let (Some(conversation), Some(id)) = (self.conversation, RefId::parse(handle)) {
+        if let (true, Some(conversation), Some(id)) =
+            (commit, self.conversation, RefId::parse(handle))
+        {
             self.prefixes
                 .record_retrieved(conversation, &self.request_id, &[id]);
         }
@@ -624,6 +651,30 @@ pub(crate) mod tests {
         assert_eq!(filed.len(), 1);
         assert!(filed[0].withheld);
         assert_eq!(filed[0].reference, "");
+    }
+
+    /// An answer the budget rejects is measured, refused, and filed once as a
+    /// refusal. Measuring it must not also file a successful retrieval, which
+    /// would inflate the hit count and, through the prefix tracker, could
+    /// promote a fragment the model never received.
+    #[test]
+    fn a_measured_answer_the_budget_refuses_is_filed_only_as_a_refusal() {
+        let (retriever, events, handle) = holding_lines(200);
+        let (_, tokens) = retriever.measure(&call(json!({"ref": handle})));
+        assert!(tokens > 1, "the fragment is larger than a one-token allowance");
+        retriever.refuse(&call(json!({"ref": handle})));
+
+        let filed: Vec<_> = events
+            .drain()
+            .into_iter()
+            .filter_map(|event| match event {
+                kompressor_stats::events::Event::Retrieval(e) => Some(e),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(filed.len(), 1, "one refusal and no delivered retrieval");
+        assert!(filed[0].withheld);
+        assert!(!filed[0].found, "a refused answer must not read as a hit");
     }
 
     #[test]
