@@ -170,8 +170,7 @@ pub(crate) fn resolve_identity(state: &ProxyState, headers: &HeaderMap) -> Ident
     let bearer = headers
         .get(http::header::AUTHORIZATION)
         .and_then(|value| value.to_str().ok())
-        .and_then(|value| value.strip_prefix("Bearer "))
-        .map(str::trim);
+        .and_then(bearer_key);
     let header = |name: &str| {
         headers
             .get(name)
@@ -193,6 +192,21 @@ pub(crate) fn resolve_identity(state: &ProxyState, headers: &HeaderMap) -> Ident
             Identity::anonymous()
         }
     }
+}
+
+/// Take the key out of an `Authorization: Bearer` value, accepting any case of
+/// the scheme and any whitespace between scheme and key, as the HTTP API and
+/// MCP surfaces do.
+///
+/// A proxy that matched only the exact `Bearer ` prefix sent a lowercase
+/// `bearer <valid-key>` to the anonymous tenant, while compression and fragment
+/// storage carried on under that shared identity.
+fn bearer_key(value: &str) -> Option<&str> {
+    let (scheme, rest) = value.trim().split_once(char::is_whitespace)?;
+    if !scheme.eq_ignore_ascii_case("bearer") {
+        return None;
+    }
+    Some(rest.trim()).filter(|rest| !rest.is_empty())
 }
 
 /// The request's mode: its own header, then the tenant's, then the provider's
