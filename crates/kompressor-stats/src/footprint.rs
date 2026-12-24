@@ -73,7 +73,7 @@ fn band(bands: &[(&str, Option<i64>)], value: i64) -> usize {
 }
 
 fn share(part: f64, whole: f64) -> Option<f64> {
-    (whole > 0.0).then(|| part / whole)
+    (whole > 0.0).then_some(part / whole)
 }
 
 /// The value at `q` of `values` by nearest rank, so always one that occurred.

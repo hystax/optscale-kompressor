@@ -956,7 +956,7 @@ pub fn restore(
                         "{name} size or schema version differs from the manifest"
                     )));
                 }
-                snapshot_identity(name, copy).map_err(&invalid)?;
+                snapshot_identity(name, copy).map_err(invalid)?;
                 if kompressor_store::sqlite::in_use(target) {
                     return Err(CoreError::BadRequest(format!(
                         "{} is open in another process: stop the service first",

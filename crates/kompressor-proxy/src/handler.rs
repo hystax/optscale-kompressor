@@ -3324,7 +3324,7 @@ impl Recorder {
         // provider was reached waited zero, and writing a 0.0 would put it in
         // the same bucket as one that answered instantly.
         let waited = self.waited.load(Ordering::Relaxed);
-        self.event.upstream_ms = (waited > 0).then(|| waited as f64 / 1000.0);
+        self.event.upstream_ms = (waited > 0).then_some(waited as f64 / 1000.0);
         // Filed only for an answer the client was given: an exchange whose
         // final answer it never saw has nowhere in its history to go.
         if self.event.error.is_none()

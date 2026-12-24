@@ -378,7 +378,7 @@ fn raw(
 }
 
 fn quotient(n: f64, d: u64) -> Option<f64> {
-    (d > 0).then(|| n / d as f64)
+    (d > 0).then_some(n / d as f64)
 }
 fn summarize(from: i64, to: i64, groups: Groups, omitted: usize) -> HistorySummary {
     let mut total = HistoryMetrics::default();

@@ -124,7 +124,7 @@ pub struct ErrorBucket {
     pub errors: u64,
 }
 fn ratio(n: i64, d: i64) -> Option<f64> {
-    (d > 0).then(|| n as f64 / d as f64)
+    (d > 0).then_some(n as f64 / d as f64)
 }
 
 impl StatsReader {

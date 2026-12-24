@@ -181,7 +181,7 @@ pub struct TrafficReport {
 }
 
 fn share(part: u64, of: u64) -> Option<f64> {
-    (of > 0).then(|| part as f64 / of as f64)
+    (of > 0).then_some(part as f64 / of as f64)
 }
 
 /// Error text shortened for grouping, digits folded so request ids and

@@ -322,7 +322,7 @@ impl StatsReader {
         report.conversations = listed;
         report.net = report.avoided_cost - report.ping_cost;
         report.return_ratio =
-            (report.ping_cost > 0.0).then(|| report.avoided_cost / report.ping_cost);
+            (report.ping_cost > 0.0).then_some(report.avoided_cost / report.ping_cost);
         report.timeline = timeline
             .into_iter()
             .map(|(bucket_ms, point)| KeepWarmPoint { bucket_ms, ..point })
