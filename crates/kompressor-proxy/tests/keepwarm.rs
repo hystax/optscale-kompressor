@@ -159,6 +159,51 @@ async fn a_tool_use_stop_is_kept_warm_until_the_cap_with_the_request_the_provide
 }
 
 #[tokio::test]
+async fn pings_stop_short_of_the_cap_once_waits_that_long_have_stopped_being_answered() {
+    use kompressor_proxy::keepwarm::WaitKind;
+    let harness = keeping_warm(6).await;
+    answering(&harness, "tool_use", 4000).await;
+    // What this deployment has seen: waits that reach a ping are answered
+    // behind the first or the second, or never.
+    for _ in 0..40 {
+        let keepwarm = harness.state.keepwarm();
+        keepwarm.record_wait(WaitKind::Tool, INTERVAL, Some(INTERVAL + INTERVAL / 2));
+        keepwarm.record_wait(WaitKind::Tool, INTERVAL, Some(INTERVAL * 2 + INTERVAL / 2));
+        keepwarm.record_wait(WaitKind::Tool, INTERVAL, None);
+    }
+    harness.post("/v1/messages", &conversation(1)).await;
+
+    tokio::time::sleep(INTERVAL * 8).await;
+    assert_eq!(pings(&harness).await.len(), 2, "not the six the cap allows");
+    assert_eq!(harness.state.keepwarm().learned_stops(), 1);
+    assert_eq!(harness.state.keepwarm().armed(), 0, "and the timer is gone");
+}
+
+#[tokio::test]
+async fn the_learned_stop_can_be_turned_off() {
+    use kompressor_proxy::keepwarm::WaitKind;
+    let harness = Harness::with(|config| {
+        config.proxy.cache_keep_warm = true;
+        config.proxy.cache_keep_warm_interval = INTERVAL;
+        config.proxy.cache_keep_warm_max_pings = 3;
+        config.proxy.cache_keep_warm_learned_stop = false;
+    })
+    .await;
+    answering(&harness, "tool_use", 4000).await;
+    for _ in 0..40 {
+        harness
+            .state
+            .keepwarm()
+            .record_wait(WaitKind::Tool, INTERVAL, None);
+    }
+    harness.post("/v1/messages", &conversation(1)).await;
+
+    tokio::time::sleep(INTERVAL * 6).await;
+    assert_eq!(pings(&harness).await.len(), 3, "every ping the cap allows");
+    assert_eq!(harness.state.keepwarm().learned_stops(), 0);
+}
+
+#[tokio::test]
 async fn a_turn_that_ended_is_not_kept_warm() {
     let harness = keeping_warm(3).await;
     answering(&harness, "end_turn", 4000).await;

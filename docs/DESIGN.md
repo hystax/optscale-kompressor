@@ -2406,6 +2406,7 @@ cache_keep_warm = true              # ping a tool-waiting conversation to keep i
 cache_keep_warm_interval = "270s"   # between pings; must be under the 5-minute TTL
 cache_keep_warm_max_pings = 11      # per wait, about 50 minutes
 cache_keep_warm_background_pings = 4 # for an end_turn while a background task runs; 0 = off
+cache_keep_warm_learned_stop = true # stop short of the caps once clients that waited this long no longer come back often enough to pay for a ping
 cache_keep_warm_zero_tokens = true  # pings ask for no output; false = one token, for a gateway that mishandles zero
 cache_keep_warm_max_conversations = 1024 # kept warm at once, each holding its request; past it a wait is left to lapse; 0 = no limit
 keep_inline_max_percent = 40        # ceiling on the whole inline set, §12.6; 0 = none

@@ -7,8 +7,9 @@ use kompressor_wire::ApiFamily;
 use serde_json::Value;
 
 use super::ping::{Ping, PingContext};
+use super::returns::{Odds, WaitKind};
 use super::timer::Schedule;
-use super::wait::client_background_wait;
+use super::wait::{Wait, client_background_wait};
 use crate::ProxyState;
 use crate::handler::Prepared;
 
@@ -64,10 +65,27 @@ pub(crate) fn keep_warm_for(
     // Read from what the client sent, not what compression made of it: see
     // `client_background_wait`. Parsed again only when the two differ.
     let rewritten = (prepared.body != *client).then_some(client.as_ref());
+    // A lapse is written again at the price the next request asks for, and
+    // under `adaptive` that request is the one that moves to an hour.
+    let odds = proxy.cache_keep_warm_learned_stop.then(|| {
+        let prices = crate::prefixcache::CachePrices::for_model(
+            ApiFamily::AnthropicMessages,
+            prepared.model.as_deref(),
+            proxy.cache_ttl == kompressor_core::config::CacheTtl::Adaptive,
+        );
+        Odds {
+            read_ppm: prices.read_ppm,
+            write_ppm: prices.write_ppm,
+        }
+    });
     let background = (proxy.cache_keep_warm_background_pings > 0)
         .then(|| client_background_wait(rewritten, sent))
         .flatten()
         .map(|wait| Schedule {
+            // The client comes back when a wake fires, whatever other waits
+            // did, so one due at a known time is pinged to it.
+            kind: (!matches!(wait, Wait::Wake(Some(_)))).then_some(WaitKind::Background),
+            odds,
             interval: proxy.cache_keep_warm_interval,
             max_pings: wait.max_pings(
                 proxy.cache_keep_warm_interval,
@@ -83,6 +101,8 @@ pub(crate) fn keep_warm_for(
         schedule: Schedule {
             interval: proxy.cache_keep_warm_interval,
             max_pings: proxy.cache_keep_warm_max_pings,
+            kind: Some(WaitKind::Tool),
+            odds,
         },
         background,
     })

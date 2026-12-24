@@ -91,8 +91,12 @@ fn cache_read_prices_follow_the_model() {
     assert_eq!(read("claude-opus-5-5"), 50_000);
     assert_eq!(read("claude-sonnet-5-5"), 50_000);
     assert_eq!(read("anthropic/claude-sonnet-5-5"), 50_000);
+    assert_eq!(read("claude-opus-5-6"), 50_000);
+    assert_eq!(read("claude-sonnet-5-6"), 50_000);
     assert_eq!(read("claude-fable-5-1"), 25_000);
     assert_eq!(read("claude-mythos-5-1"), 25_000);
+    assert_eq!(read("claude-fable-5-2"), 25_000);
+    assert_eq!(read("anthropic/claude-mythos-5-2"), 25_000);
     assert_eq!(read("claude-opus-4-8"), 100_000);
     assert_eq!(read("claude-opus-5"), 100_000);
     assert_eq!(read("claude-sonnet-4-5"), 100_000);
@@ -118,6 +122,10 @@ fn the_cache_report_prices_reads_and_writes_as_the_proxy_does() {
             Some("anthropic/claude-sonnet-5-5"),
             Some("claude-fable-5-1"),
             Some("claude-mythos-5-1"),
+            Some("claude-opus-5-6"),
+            Some("claude-sonnet-5-6"),
+            Some("claude-fable-5-2"),
+            Some("anthropic/claude-mythos-5-2"),
             Some("claude-haiku-5-5"),
             Some("claude-opus-4-8"),
             Some("gpt-5.5"),
@@ -153,6 +161,10 @@ fn the_stats_cli_prices_reads_and_writes_as_the_proxy_does() {
             Some("anthropic/claude-sonnet-5-5"),
             Some("claude-fable-5-1"),
             Some("claude-mythos-5-1"),
+            Some("claude-opus-5-6"),
+            Some("claude-sonnet-5-6"),
+            Some("claude-fable-5-2"),
+            Some("anthropic/claude-mythos-5-2"),
             Some("claude-haiku-5-5"),
             Some("claude-opus-4-8"),
             Some("gpt-5.5"),

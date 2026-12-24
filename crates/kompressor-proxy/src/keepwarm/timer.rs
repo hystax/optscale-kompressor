@@ -8,6 +8,7 @@ use tokio::task::AbortHandle;
 
 use super::ZERO_REFUSAL_MEMORY;
 use super::ping::Ping;
+use super::returns::{Odds, Returns, TRACKED, WaitKind};
 use super::send::{Outcome, send};
 use crate::ProxyState;
 
@@ -24,7 +25,35 @@ pub struct KeepWarm {
     /// named by the configuration, so this does not grow.
     zero_refused: Mutex<HashMap<String, Instant>>,
     zero_refusals: std::sync::atomic::AtomicU64,
+    /// The waits whose client has not come back yet, by conversation: every
+    /// wait that was armed, for as long as its return can still be counted,
+    /// which is longer than its pings go on.
+    watched: Mutex<HashMap<u64, Watched>>,
+    /// When clients have come back, which is what
+    /// [`cache_keep_warm_learned_stop`](kompressor_core::config::ProxyConfig::cache_keep_warm_learned_stop)
+    /// decides on.
+    returns: Mutex<Returns>,
+    /// Waits whose pings were stopped short of their cap for not being worth
+    /// their price.
+    learned_stops: std::sync::atomic::AtomicU64,
 }
+
+/// A wait being watched for its client's return.
+struct Watched {
+    kind: WaitKind,
+    interval: Duration,
+    /// When the provider last read the prefix for the client: where the
+    /// pings are counted from.
+    cached_at: Instant,
+    /// Messages in the request waited on. See [`KeepWarm::cancel`].
+    messages: usize,
+}
+
+/// The most waits watched at once. A wait is watched for
+/// [`TRACKED`] intervals at most, so this is only ever approached by a
+/// deployment arming thousands of waits an hour, and past it a wait goes
+/// uncounted, not unpinged.
+const MAX_WATCHED: usize = 4_096;
 
 struct Armed {
     /// Distinguishes this timer from a later one for the same conversation, so
@@ -40,6 +69,13 @@ struct Armed {
 pub(crate) struct Schedule {
     pub(crate) interval: Duration,
     pub(crate) max_pings: u32,
+    /// What the wait is on, for counting when its client comes back. `None`
+    /// for a wait that ends at a known time, which says nothing about the
+    /// others and is pinged to that time whatever they did.
+    pub(crate) kind: Option<WaitKind>,
+    /// What a ping costs and saves, when pings that are not worth their price
+    /// are to be left unsent. `None` sends every ping up to `max_pings`.
+    pub(crate) odds: Option<Odds>,
 }
 
 impl KeepWarm {
@@ -57,6 +93,7 @@ impl KeepWarm {
     /// attempt's pings and armed its own; the earlier attempt came back 1,174 s
     /// later to an expired entry and wrote 14,314 tokens again.
     pub fn cancel(&self, conversation: u64, messages: Option<usize>) {
+        self.returned(conversation, messages, Instant::now());
         if let Ok(mut armed) = self.armed.lock()
             && armed.get(&conversation).is_some_and(|previous| {
                 messages.is_none_or(|messages| messages >= previous.messages)
@@ -65,6 +102,70 @@ impl KeepWarm {
         {
             previous.task.abort();
         }
+    }
+
+    /// The client of `conversation` is back at `now`: file how long its wait
+    /// lasted, under the rule [`Self::cancel`] reads `messages` by.
+    fn returned(&self, conversation: u64, messages: Option<usize>, now: Instant) {
+        let Some(wait) = self.watched.lock().ok().and_then(|mut watched| {
+            watched
+                .get(&conversation)
+                .is_some_and(|wait| messages.is_none_or(|messages| messages >= wait.messages))
+                .then(|| watched.remove(&conversation))
+                .flatten()
+        }) else {
+            return;
+        };
+        self.record_wait(
+            wait.kind,
+            wait.interval,
+            Some(now.saturating_duration_since(wait.cached_at)),
+        );
+    }
+
+    /// Watch a wait that has just been armed, and file as never answered the
+    /// ones watched for longer than a return is counted.
+    fn watch(&self, conversation: u64, wait: Watched, now: Instant) {
+        let mut lapsed = Vec::new();
+        if let Ok(mut watched) = self.watched.lock() {
+            watched.retain(|_, old| {
+                let open = now.saturating_duration_since(old.cached_at)
+                    <= old.interval.saturating_mul(TRACKED as u32 + 1);
+                if !open {
+                    lapsed.push((old.kind, old.interval));
+                }
+                open
+            });
+            if watched.len() < MAX_WATCHED || watched.contains_key(&conversation) {
+                watched.insert(conversation, wait);
+            }
+        }
+        for (kind, interval) in lapsed {
+            self.record_wait(kind, interval, None);
+        }
+    }
+
+    /// File one wait: its client came back `after` the cached request began,
+    /// or with `None` never did. Pings were due every `interval`.
+    pub fn record_wait(&self, kind: WaitKind, interval: Duration, after: Option<Duration>) {
+        if let Ok(mut returns) = self.returns.lock() {
+            returns.record(kind, interval, after);
+        }
+    }
+
+    /// Whether ping `ping` of a wait is worth what it costs. See
+    /// [`super::returns`].
+    fn worth_sending(&self, kind: WaitKind, ping: u32, max_pings: u32, odds: Odds) -> bool {
+        self.returns
+            .lock()
+            .is_ok_and(|returns| returns.worth_sending(kind, ping, max_pings, odds))
+    }
+
+    /// How many waits stopped pinging short of their cap because the clients
+    /// of waits that long had stopped coming back.
+    pub fn learned_stops(&self) -> u64 {
+        self.learned_stops
+            .load(std::sync::atomic::Ordering::Relaxed)
     }
 
     /// How many waits were not kept warm because the deployment was already
@@ -151,6 +252,20 @@ impl KeepWarm {
         {
             return;
         }
+        // Before the limit below: a wait left unpinged still says when its
+        // client came back.
+        if let Some(kind) = schedule.kind {
+            self.watch(
+                conversation,
+                Watched {
+                    kind,
+                    interval: schedule.interval,
+                    cached_at,
+                    messages: ping.messages,
+                },
+                Instant::now(),
+            );
+        }
         // Every timer holds the body it re-sends — a whole prompt, megabytes
         // late in a long conversation — until its wait ends, so what is armed
         // at once is memory held and, an interval later, that many requests
@@ -190,6 +305,25 @@ impl KeepWarm {
             let mut stopped = false;
             for sent in 1..=schedule.max_pings {
                 tokio::time::sleep_until(tokio::time::Instant::from_std(due)).await;
+                // Asked at each ping, not once when armed: other waits end
+                // while this one runs.
+                if let (Some(kind), Some(odds)) = (schedule.kind, schedule.odds)
+                    && !keepwarm.worth_sending(kind, sent, schedule.max_pings, odds)
+                {
+                    keepwarm
+                        .learned_stops
+                        .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    tracing::info!(
+                        request_id = %ping.request_id,
+                        pings = sent - 1,
+                        of = schedule.max_pings,
+                        "keep-warm stopped short of its cap: clients that have waited \
+                         this long have not been coming back often enough to pay for \
+                         another ping; the cache lapses if this one does"
+                    );
+                    stopped = true;
+                    break;
+                }
                 let began = Instant::now();
                 if send(&state, &mut ping, sent).await == Outcome::Stop {
                     stopped = true;

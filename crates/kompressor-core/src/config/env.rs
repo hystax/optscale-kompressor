@@ -561,6 +561,13 @@ impl Config {
                     self.proxy.cache_keep_warm_background_pings = v;
                 }
             }
+            "cache_keep_warm_learned_stop" => {
+                self.proxy.cache_keep_warm_learned_stop = parse_bool_setting(
+                    "proxy.cache_keep_warm_learned_stop",
+                    value,
+                    self.proxy.cache_keep_warm_learned_stop,
+                );
+            }
             "cache_keep_warm_max_conversations" => {
                 if let Ok(v) = value.parse() {
                     self.proxy.cache_keep_warm_max_conversations = v;

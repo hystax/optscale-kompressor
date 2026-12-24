@@ -116,8 +116,8 @@ pub struct Rates {
 /// The cache prices for one row, mirroring the proxy's `CachePrices`.
 ///
 /// Anthropic writes at 1.25x input for five-minute entries and 2x for one-hour
-/// ones, and reads at a tenth except where named: Claude Opus 5.5 and Sonnet
-/// 5.5 at a twentieth, Fable 5.1 and Mythos 5.1 at a fortieth. OpenAI reads at
+/// ones, and reads at a tenth except where named: Claude Opus and Sonnet 5.5
+/// and 5.6 at a twentieth, Fable and Mythos 5.1 and 5.2 at a fortieth. OpenAI reads at
 /// a tenth and charges nothing to write. A model routed as `anthropic/<id>` is
 /// priced as `<id>`.
 pub fn rates(api_family: &str, model: Option<&str>) -> Rates {
@@ -130,9 +130,9 @@ pub fn rates(api_family: &str, model: Option<&str>) -> Rates {
     }
     let model = model.unwrap_or_default();
     let model = model.strip_prefix("anthropic/").unwrap_or(model);
-    let read = if model.starts_with("claude-opus-5-5") || model.starts_with("claude-sonnet-5-5") {
+    let read = if crate::breakdown::reads_at_a_twentieth(model) {
         0.05
-    } else if model.starts_with("claude-fable-5-1") || model.starts_with("claude-mythos-5-1") {
+    } else if crate::breakdown::reads_at_a_fortieth(model) {
         0.025
     } else {
         0.1

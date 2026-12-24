@@ -266,6 +266,29 @@ pub struct ProxyConfig {
     /// ended pinging for 50 minutes; [`Self::cache_keep_warm_max_pings`] also
     /// caps it.
     pub cache_keep_warm_background_pings: u32,
+    /// Stop a wait's pings short of its cap once a ping is no longer worth
+    /// its price. **On by default**; `false` sends every ping up to the caps.
+    ///
+    /// A ping costs the prefix at the read price and pays only if the client
+    /// comes back behind it, so the proxy counts how many pings into a wait
+    /// clients return — a tool wait and a background wait apart — and leaves
+    /// unsent the ping whose chance of a return, with the pings after it, no
+    /// longer beats `read / (write - read)`: about 4% at Claude Opus 5.5
+    /// prices, 2.6% under `cache_ttl = "adaptive"`, where a lapse is written
+    /// again at the one-hour price. The caps above still apply, and a wake
+    /// due at a known time is pinged to it regardless.
+    ///
+    /// Measured on 30 days of Claude Code traffic to 2026-12-24 with the caps
+    /// at 11 and 4: of 317 waits that reached a fifth ping, six came back
+    /// before the eleventh and none after it, and the 295 that ran all eleven
+    /// cost 71% of everything spent on pings (about 4% of the input bill).
+    ///
+    /// The counts are held in memory and start empty with the process. Until
+    /// about eight waits have outlived a given ping with no return behind it,
+    /// that ping is still sent, so a fresh process behaves as the caps say.
+    /// Returns are counted for 32 pings into a wait; past that no ping is
+    /// sent while this is on.
+    pub cache_keep_warm_learned_stop: bool,
     /// The most conversations kept warm at one moment, and `0` for no limit.
     ///
     /// Each one holds the request it re-sends — the whole prompt as this proxy
@@ -526,6 +549,7 @@ impl Default for ProxyConfig {
             cache_keep_warm_interval: Duration::from_secs(270),
             cache_keep_warm_max_pings: 11,
             cache_keep_warm_background_pings: 4,
+            cache_keep_warm_learned_stop: true,
             cache_keep_warm_max_conversations: 1_024,
             retrieve_execution: RetrieveExecution::Server,
             retrieve_max_rounds: 3,

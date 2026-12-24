@@ -310,6 +310,22 @@ fn keep_warm_is_on_by_default_and_reachable_from_the_environment() {
 }
 
 #[test]
+fn the_learned_stop_is_on_by_default_and_can_be_turned_off() {
+    let config = Config::default();
+    assert!(config.proxy.cache_keep_warm_learned_stop);
+
+    let file: Config = toml::from_str("[proxy]\ncache_keep_warm_learned_stop = false\n").unwrap();
+    assert!(!file.proxy.cache_keep_warm_learned_stop);
+
+    let mut environment = Config::default();
+    environment.apply_env(&[(
+        "KOMPRESSOR__PROXY__CACHE_KEEP_WARM_LEARNED_STOP".into(),
+        "false".into(),
+    )]);
+    assert!(!environment.proxy.cache_keep_warm_learned_stop);
+}
+
+#[test]
 fn zero_token_pings_are_on_by_default_and_can_be_turned_off_every_way() {
     let config = Config::default();
     assert!(config.proxy.cache_keep_warm_zero_tokens);

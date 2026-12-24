@@ -100,6 +100,7 @@ proxy.allow_insecure_upstream
 proxy.cache_keep_warm
 proxy.cache_keep_warm_background_pings
 proxy.cache_keep_warm_interval
+proxy.cache_keep_warm_learned_stop
 proxy.cache_keep_warm_max_conversations
 proxy.cache_keep_warm_max_pings
 proxy.cache_keep_warm_zero_tokens

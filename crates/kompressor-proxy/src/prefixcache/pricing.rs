@@ -37,8 +37,10 @@ impl CachePrices {
     /// `long_ttl` when this request asks for one-hour cache entries.
     ///
     /// Read prices that differ from the usual tenth are named: Claude Opus 5.5
-    /// reads at $0.20 against $4.00 input, Claude Sonnet 5.5 at $0.10 against
-    /// $2.00, Claude Fable 5.1 and Mythos 5.1 at $0.25 against $10.00. Anthropic
+    /// and 5.6 read at $0.20 against $4.00 input, Claude Sonnet 5.5 and 5.6 at
+    /// $0.10 against $2.00, Claude Fable and Mythos 5.1 at $0.25 against $10.00
+    /// and 5.2 at $0.20 against $8.00 (the provider's prompt-caching guide,
+    /// read 2026-12-24). Anthropic
     /// writes at 1.25x input for five-minute entries and 2x for one-hour ones.
     /// OpenAI caches without a write charge, so a miss there is uncached input.
     ///
@@ -53,11 +55,20 @@ impl CachePrices {
         }
         let model = model.unwrap_or_default();
         let model = model.strip_prefix("anthropic/").unwrap_or(model);
-        let read_ppm = if model.starts_with("claude-opus-5-5")
-            || model.starts_with("claude-sonnet-5-5")
-        {
+        let starts = |ids: &[&str]| ids.iter().any(|id| model.starts_with(id));
+        let read_ppm = if starts(&[
+            "claude-opus-5-5",
+            "claude-opus-5-6",
+            "claude-sonnet-5-5",
+            "claude-sonnet-5-6",
+        ]) {
             50_000
-        } else if model.starts_with("claude-fable-5-1") || model.starts_with("claude-mythos-5-1") {
+        } else if starts(&[
+            "claude-fable-5-1",
+            "claude-fable-5-2",
+            "claude-mythos-5-1",
+            "claude-mythos-5-2",
+        ]) {
             25_000
         } else {
             100_000

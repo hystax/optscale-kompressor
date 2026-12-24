@@ -25,8 +25,8 @@ pub struct Prices {
 ///
 /// A mirror of the proxy's `CachePrices::for_model`; a proxy unit test keeps
 /// the two in step. Anthropic writes at 1.25x input (2x for one-hour entries)
-/// and reads at a tenth, a twentieth for Claude Opus and Sonnet 5.5 and a
-/// fortieth for Fable and Mythos 5.1. OpenAI reads at a tenth and reports no
+/// and reads at a tenth, a twentieth for Claude Opus and Sonnet 5.5 and 5.6
+/// and a fortieth for Fable and Mythos 5.1 and 5.2. OpenAI reads at a tenth and reports no
 /// writes. `anthropic/<id>` is priced as `<id>`.
 pub fn prices(api_family: &str, model: Option<&str>) -> Prices {
     if api_family != "anthropic_messages" {
@@ -38,9 +38,9 @@ pub fn prices(api_family: &str, model: Option<&str>) -> Prices {
     }
     let model = model.unwrap_or_default();
     let model = model.strip_prefix("anthropic/").unwrap_or(model);
-    let read = if model.starts_with("claude-opus-5-5") || model.starts_with("claude-sonnet-5-5") {
+    let read = if reads_at_a_twentieth(model) {
         0.05
-    } else if model.starts_with("claude-fable-5-1") || model.starts_with("claude-mythos-5-1") {
+    } else if reads_at_a_fortieth(model) {
         0.025
     } else {
         0.1
@@ -557,6 +557,30 @@ fn share(part: i64, whole: i64) -> f64 {
     } else {
         0.0
     }
+}
+
+/// Claude Opus and Sonnet 5.5 and 5.6, which read at a twentieth of input.
+pub(crate) fn reads_at_a_twentieth(model: &str) -> bool {
+    [
+        "claude-opus-5-5",
+        "claude-opus-5-6",
+        "claude-sonnet-5-5",
+        "claude-sonnet-5-6",
+    ]
+    .iter()
+    .any(|id| model.starts_with(id))
+}
+
+/// Claude Fable and Mythos 5.1 and 5.2, which read at a fortieth of input.
+pub(crate) fn reads_at_a_fortieth(model: &str) -> bool {
+    [
+        "claude-fable-5-1",
+        "claude-fable-5-2",
+        "claude-mythos-5-1",
+        "claude-mythos-5-2",
+    ]
+    .iter()
+    .any(|id| model.starts_with(id))
 }
 
 #[cfg(test)]

@@ -78,6 +78,13 @@
 //! that reads nothing has just written the prefix at full price, which is the
 //! cost this exists to avoid, so the next one would only repeat it.
 //!
+//! And, under [`ProxyConfig::cache_keep_warm_learned_stop`], at the first ping
+//! that is not worth its price: the proxy counts how long into a wait clients
+//! come back, a tool wait and a background wait apart, and leaves unsent a
+//! ping that the clients of waits this long have stopped coming back behind.
+//! The caps above still bound it. See [`returns`]. A wake due at a known time
+//! is exempt: it is pinged to that time.
+//!
 //! # How many at once
 //!
 //! A timer holds the request it re-sends for as long as it runs, so the
@@ -89,21 +96,25 @@
 //!
 //! [`ProxyConfig::cache_keep_warm_max_conversations`]: kompressor_core::config::ProxyConfig::cache_keep_warm_max_conversations
 //!
+//! [`ProxyConfig::cache_keep_warm_learned_stop`]: kompressor_core::config::ProxyConfig::cache_keep_warm_learned_stop
 //! [`ProxyConfig::cache_keep_warm_zero_tokens`]: kompressor_core::config::ProxyConfig::cache_keep_warm_zero_tokens
 //! [`ProxyConfig::cache_keep_warm_interval`]: kompressor_core::config::ProxyConfig::cache_keep_warm_interval
 //! [`ProxyConfig::cache_keep_warm_max_pings`]: kompressor_core::config::ProxyConfig::cache_keep_warm_max_pings
 //! [`ProxyConfig::cache_keep_warm_background_pings`]: kompressor_core::config::ProxyConfig::cache_keep_warm_background_pings
 
-// `plan` decides, `timer` waits, `send` sends; `ping` and `wait` are pure and
-// depend on nothing here. `plan -> timer -> send -> ping`, and `plan -> wait`.
+// `plan` decides, `timer` waits, `send` sends; `ping`, `wait` and `returns` are
+// pure and depend on nothing here. `plan -> timer -> send -> ping`,
+// `plan -> wait`, and `timer -> returns`.
 mod ping;
 mod plan;
+mod returns;
 mod send;
 mod timer;
 mod wait;
 
 pub(crate) use ping::PingContext;
 pub(crate) use plan::{KeepWarmPlan, keep_warm_for};
+pub use returns::WaitKind;
 use std::time::Duration;
 pub use timer::KeepWarm;
 
