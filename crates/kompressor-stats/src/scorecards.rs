@@ -42,7 +42,7 @@ pub const TURN_BUCKETS: &[(&str, Option<u64>)] = &[
 ];
 
 fn share(part: i64, whole: i64) -> Option<f64> {
-    (whole > 0).then(|| part as f64 / whole as f64)
+    (whole > 0).then_some(part as f64 / whole as f64)
 }
 
 // ------------------------------------------------------------------ models
@@ -216,7 +216,7 @@ pub fn cohorts_of(rows: &[ConversationRow]) -> (Vec<Cohort>, Option<f64>) {
     let total_cost: f64 = cohorts.iter().map(|c| c.billed.cost).sum();
     for (cohort, durations) in cohorts.iter_mut().zip(durations.iter_mut()) {
         cohort.billed.finish();
-        cohort.cost_share = (total_cost > 0.0).then(|| cohort.billed.cost / total_cost);
+        cohort.cost_share = (total_cost > 0.0).then_some(cohort.billed.cost / total_cost);
         cohort.net_saving_share = share(cohort.saved_net, cohort.billed.input);
         durations.sort_unstable();
         // Lower median: an even count takes the smaller of the middle two, so
@@ -393,7 +393,7 @@ impl StatsReader {
             card.saved_net = card.saved_gross - card.retrieved_tokens;
             let answered = card.client_requests + card.pings;
             card.upstream_failure_share =
-                (answered > 0).then(|| card.upstream_failures as f64 / answered as f64);
+                (answered > 0).then_some(card.upstream_failures as f64 / answered as f64);
         }
         models.sort_by(|a, b| {
             b.billed

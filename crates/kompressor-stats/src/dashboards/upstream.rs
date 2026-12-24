@@ -64,7 +64,7 @@ impl StatusMix {
     }
 
     pub(super) fn error_share(&self) -> Option<f64> {
-        (self.requests > 0).then(|| self.failed as f64 / self.requests as f64)
+        (self.requests > 0).then_some(self.failed as f64 / self.requests as f64)
     }
 }
 

@@ -148,7 +148,7 @@ fn trend_point(summary: HistorySummary) -> TrendPoint {
         to_ms: summary.to_ms,
         label: utc_date(summary.from_ms),
         cache_saving: (m.input_tokens > 0)
-            .then(|| 1.0 - m.input_equivalent_cost / m.input_tokens as f64),
+            .then_some(1.0 - m.input_equivalent_cost / m.input_tokens as f64),
         metrics: summary.metrics.clone(),
         conversations: summary.conversations,
         net_reduction: summary.net_reduction,

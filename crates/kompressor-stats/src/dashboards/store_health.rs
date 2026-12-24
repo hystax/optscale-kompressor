@@ -168,7 +168,7 @@ impl StatsReader {
             );
         }
         report.never_read_share =
-            (report.live_refs > 0).then(|| never_read as f64 / report.live_refs as f64);
+            (report.live_refs > 0).then_some(never_read as f64 / report.live_refs as f64);
         let mut by_kind: Vec<KindHeld> = kinds.into_values().collect();
         by_kind.sort_by(|a, b| b.bytes.cmp(&a.bytes).then(a.kind.cmp(&b.kind)));
         report.by_kind = by_kind;

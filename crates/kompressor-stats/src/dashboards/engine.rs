@@ -102,7 +102,7 @@ impl Samples {
             saved: self.saved,
             total_ms: self.total_ms,
             ms_per_1k_tokens: (self.tokens_in > 0)
-                .then(|| self.total_ms * 1_000.0 / self.tokens_in as f64),
+                .then_some(self.total_ms * 1_000.0 / self.tokens_in as f64),
             latency: percentiles(self.ms),
         }
     }

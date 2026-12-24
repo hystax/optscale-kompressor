@@ -241,7 +241,7 @@ impl StatsReader {
             .map(|(name, (mut kind, mut waits))| {
                 kind.kind = name;
                 kind.asked_share = (kind.refs_stored > 0)
-                    .then(|| kind.refs_asked as f64 / kind.refs_stored as f64);
+                    .then_some(kind.refs_asked as f64 / kind.refs_stored as f64);
                 waits.sort_unstable();
                 kind.median_first_ask_s = waits.get(waits.len().saturating_sub(1) / 2).copied();
                 kind
