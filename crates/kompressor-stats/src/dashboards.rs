@@ -209,7 +209,7 @@ fn trend_point(summary: HistorySummary) -> TrendPoint {
         to_ms: summary.to_ms,
         label: utc_date(summary.from_ms),
         cache_saving: (m.input_tokens > 0)
-            .then(|| 1.0 - m.input_equivalent_cost / m.input_tokens as f64),
+            .then_some(1.0 - m.input_equivalent_cost / m.input_tokens as f64),
         metrics: summary.metrics.clone(),
         conversations: summary.conversations,
         net_reduction: summary.net_reduction,
@@ -363,7 +363,7 @@ impl Samples {
             saved: self.saved,
             total_ms: self.total_ms,
             ms_per_1k_tokens: (self.tokens_in > 0)
-                .then(|| self.total_ms * 1_000.0 / self.tokens_in as f64),
+                .then_some(self.total_ms * 1_000.0 / self.tokens_in as f64),
             latency: percentiles(self.ms),
         }
     }
@@ -557,7 +557,7 @@ impl StatusMix {
     }
 
     fn error_share(&self) -> Option<f64> {
-        (self.requests > 0).then(|| self.failed as f64 / self.requests as f64)
+        (self.requests > 0).then_some(self.failed as f64 / self.requests as f64)
     }
 }
 
@@ -1068,7 +1068,7 @@ impl StatsReader {
             .map(|(name, (mut kind, mut waits))| {
                 kind.kind = name;
                 kind.asked_share = (kind.refs_stored > 0)
-                    .then(|| kind.refs_asked as f64 / kind.refs_stored as f64);
+                    .then_some(kind.refs_asked as f64 / kind.refs_stored as f64);
                 waits.sort_unstable();
                 kind.median_first_ask_s = waits.get(waits.len().saturating_sub(1) / 2).copied();
                 kind
@@ -1245,7 +1245,7 @@ impl StatsReader {
             );
         }
         report.never_read_share =
-            (report.live_refs > 0).then(|| never_read as f64 / report.live_refs as f64);
+            (report.live_refs > 0).then_some(never_read as f64 / report.live_refs as f64);
         let mut by_kind: Vec<KindHeld> = kinds.into_values().collect();
         by_kind.sort_by(|a, b| b.bytes.cmp(&a.bytes).then(a.kind.cmp(&b.kind)));
         report.by_kind = by_kind;

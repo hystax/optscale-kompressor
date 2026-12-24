@@ -173,7 +173,7 @@ impl Builder {
         bad: Option<f64>,
         view: &str,
     ) {
-        let value = (of > 0).then(|| part as f64 / of as f64);
+        let value = (of > 0).then_some(part as f64 / of as f64);
         let level = match value {
             Some(v) if of >= MIN_SAMPLES => judge(v, warn, bad),
             _ => Level::Info,

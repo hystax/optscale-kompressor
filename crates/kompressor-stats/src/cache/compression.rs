@@ -88,7 +88,7 @@ impl TurnGroup {
     }
 
     fn finish(&mut self) {
-        self.loss_rate = (self.turns > 0).then(|| self.losses as f64 / self.turns as f64);
+        self.loss_rate = (self.turns > 0).then_some(self.losses as f64 / self.turns as f64);
     }
 }
 
@@ -388,7 +388,7 @@ impl StatsReader {
         let untouched_turns = unchanged.turns + no_engine.turns;
         let untouched_losses = unchanged.losses + no_engine.losses;
         report.baseline_rate =
-            (untouched_turns > 0).then(|| untouched_losses as f64 / untouched_turns as f64);
+            (untouched_turns > 0).then_some(untouched_losses as f64 / untouched_turns as f64);
         report.with_compression = LossTotal {
             events: compressed.losses as f64,
             tokens: compressed.lost_tokens as f64,
