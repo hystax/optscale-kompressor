@@ -121,6 +121,9 @@ bench-selftest: ## The benchmark and replay scripts' own checks. No provider, no
 	python3 -m unittest discover -s scripts/harbor -p 'test_*.py'
 	python3 -m unittest discover -s scripts/bench -p 'test_*.py'
 	python3 -m unittest discover -s scripts/dev -p 'test_*.py'
+	# The e2e runner's own gate: that a floor nothing was measured against, or
+	# a corpus that is not there, fails the suite rather than annotating it.
+	python3 -m unittest discover -s e2e/runner -t e2e -p 'test_*.py'
 
 .PHONY: check-full
 check-full: check e2e ## `check` plus the hermetic end-to-end suite. Needs docker

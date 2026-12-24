@@ -36,7 +36,17 @@ pub struct KeepWarm {
     /// Waits whose pings were stopped short of their cap for not being worth
     /// their price.
     learned_stops: std::sync::atomic::AtomicU64,
+    /// The client's latest request in each conversation: when it arrived and
+    /// how many messages it carried. What [`Self::arm`] checks a timer
+    /// against; see [`Self::overtaken`].
+    latest: Mutex<HashMap<u64, (Instant, usize)>>,
 }
+
+/// How many conversations' latest requests are remembered, and for how long.
+/// A response is armed moments after its stream ends, so the window an entry
+/// is needed for is seconds; the numbers only bound the table.
+const LATEST_KEPT: usize = 4096;
+const LATEST_FOR: Duration = Duration::from_secs(600);
 
 /// A wait being watched for its client's return.
 struct Watched {
@@ -93,7 +103,9 @@ impl KeepWarm {
     /// attempt's pings and armed its own; the earlier attempt came back 1,174 s
     /// later to an expired entry and wrote 14,314 tokens again.
     pub fn cancel(&self, conversation: u64, messages: Option<usize>) {
-        self.returned(conversation, messages, Instant::now());
+        let now = Instant::now();
+        self.returned(conversation, messages, now);
+        self.arrived(conversation, messages, now);
         if let Ok(mut armed) = self.armed.lock()
             && armed.get(&conversation).is_some_and(|previous| {
                 messages.is_none_or(|messages| messages >= previous.messages)
@@ -102,6 +114,44 @@ impl KeepWarm {
         {
             previous.task.abort();
         }
+    }
+
+    /// Note the client's request in `conversation` at `now`.
+    fn arrived(&self, conversation: u64, messages: Option<usize>, now: Instant) {
+        let (Some(messages), Ok(mut latest)) = (messages, self.latest.lock()) else {
+            return;
+        };
+        if latest.len() >= LATEST_KEPT && !latest.contains_key(&conversation) {
+            latest.retain(|_, (at, _)| now.saturating_duration_since(*at) < LATEST_FOR);
+            if latest.len() >= LATEST_KEPT {
+                latest.clear();
+            }
+        }
+        let entry = latest.entry(conversation).or_insert((now, messages));
+        // The furthest the conversation has got, as `cancel` reads it: a
+        // shorter request is another conversation that opened the same way.
+        if messages >= entry.1 {
+            *entry = (now, messages);
+        }
+    }
+
+    /// Whether the client has already come back past a request of `messages`
+    /// messages that began at `began`.
+    ///
+    /// A streamed response is armed when its stream *ends here*, which is
+    /// after its last frame reached the client. A client quick enough has its
+    /// next request in -- and `cancel` run, finding nothing to stop -- before
+    /// that. The timer armed then belongs to a request the conversation has
+    /// moved past, and if the newer request arms none of its own (it ended
+    /// the turn), nothing ever replaces it: it pings a finished conversation
+    /// to its cap. Strictly more messages, so a request is never overtaken by
+    /// its own arrival.
+    fn overtaken(&self, conversation: u64, messages: usize, began: Instant) -> bool {
+        self.latest.lock().is_ok_and(|latest| {
+            latest
+                .get(&conversation)
+                .is_some_and(|(at, seen)| *seen > messages && *at >= began)
+        })
     }
 
     /// The client of `conversation` is back at `now`: file how long its wait
@@ -232,6 +282,9 @@ impl KeepWarm {
             return;
         }
         let conversation = ping.conversation;
+        if self.overtaken(conversation, ping.messages, cached_at) {
+            return;
+        }
         let generation = {
             let Ok(mut next) = self.next_generation.lock() else {
                 return;

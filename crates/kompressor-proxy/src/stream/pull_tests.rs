@@ -1,5 +1,5 @@
 use super::emit::{KEEPALIVE, KEEPALIVE_BUFFERING};
-use super::pull::{Pull, next_chunk};
+use super::pull::{Pull, next_chunk, next_chunk_since};
 use super::*;
 use futures_util::stream::BoxStream;
 
@@ -151,4 +151,49 @@ async fn a_chunk_comes_through_unchanged() {
         Pull::Chunk(c) => assert_eq!(c.as_ref(), b"data: hi\n\n"),
         _ => panic!("the chunk must be delivered, not swallowed"),
     }
+}
+
+/// A held stream that keeps arriving. Each read returns on its chunk, and the
+/// keepalive used to be a timer started inside the read: an upstream sending a
+/// reasoning delta every few milliseconds restarted it every time, and the
+/// client was sent nothing for as long as the model went on thinking.
+#[tokio::test(start_paused = true)]
+async fn a_busy_held_stream_still_keeps_the_client_warm() {
+    let (tx, mut rx) = tokio::sync::mpsc::channel::<ClientChunk>(64);
+    // A chunk every 5 ms, against a 40 ms keepalive: no single gap reaches it.
+    let mut stream: BoxStream<'static, reqwest::Result<Bytes>> =
+        Box::pin(futures_util::stream::unfold((), |()| async {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+            Some((Ok(Bytes::from_static(b"held")), ()))
+        }));
+    let mut last_beat = tokio::time::Instant::now();
+    let started = tokio::time::Instant::now();
+    let mut chunks = 0;
+    while started.elapsed() < Duration::from_millis(400) {
+        let pull = next_chunk_since(
+            &mut stream,
+            &tx,
+            Duration::from_millis(40),
+            true,
+            false,
+            None,
+            &mut last_beat,
+        )
+        .await;
+        assert!(
+            matches!(pull, Pull::Chunk(_)),
+            "the upstream keeps arriving"
+        );
+        chunks += 1;
+    }
+    assert!(chunks > 10, "the stream really was busy: {chunks} chunks");
+    let mut beats = 0;
+    while let Ok(Ok(beat)) = rx.try_recv() {
+        assert_eq!(beat.as_ref(), KEEPALIVE_BUFFERING);
+        beats += 1;
+    }
+    assert!(
+        (3..=12).contains(&beats),
+        "one beat per keepalive interval, not none and not one per chunk: {beats}"
+    );
 }

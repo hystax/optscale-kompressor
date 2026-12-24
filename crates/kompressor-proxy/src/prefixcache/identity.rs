@@ -114,6 +114,12 @@ impl Identities {
         (replays && chain.len() < depth).then(|| (depth, history[depth - 1]))
     }
 
+    /// How many prefixes are registered.
+    #[cfg(test)]
+    pub(super) fn registered(&self) -> usize {
+        self.by_prefix.len()
+    }
+
     pub(super) fn insert(&mut self, len: usize, hash: u64, id: u64) {
         if self.by_prefix.len() >= REMEMBER
             && let Some((&key, _)) = self.by_prefix.iter().min_by_key(|(_, entry)| entry.at)
@@ -226,8 +232,23 @@ impl PrefixTracker {
             .rev()
             .copied()
             .filter(|&len| len <= chain.len())
-            .find_map(|len| ids.by_prefix.get(&(len, chain[len - 1])).map(|e| e.id));
-        if let Some(id) = found {
+            .find_map(|len| {
+                ids.by_prefix
+                    .get(&(len, chain[len - 1]))
+                    .map(|e| (len, e.id))
+            });
+        if let Some((len, id)) = found {
+            // Used, so not the one to evict. `at` was only ever set when a
+            // key was registered, and a conversation is registered once, on
+            // its first request: the table dropped whichever conversation had
+            // *started* longest ago, however active it still was. On a shared
+            // deployment that is a long session losing its identity after
+            // 4,096 later registrations -- its next turn filed as a new
+            // conversation, with the freeze floor, the replayed exchanges and
+            // the keep-warm timer of the old one all orphaned mid-flight.
+            if let Some(entry) = ids.by_prefix.get_mut(&(len, chain[len - 1])) {
+                entry.at = Instant::now();
+            }
             if let Some((depth, anchor)) = ids.reopening(id, chain) {
                 // Another conversation on the same opening. The earlier one
                 // is registered deeper, at a message only its own later

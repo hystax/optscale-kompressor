@@ -321,9 +321,16 @@ pub fn decide_reads(
                 .iter()
                 .filter(|other| other.index > read.index && other.path == read.path)
         };
+        // The range a read asked for is not what it got back. A harness may
+        // answer a repeat with a stub -- "unchanged since the last read, see
+        // the earlier result" -- which is not a failure by any prefix this
+        // recognises, and which points back at the very read it would
+        // supersede: the content would then be on screen nowhere. A result
+        // that covers this range cannot be smaller than this one, so one that
+        // is does not hold it.
         let contained = |other: &Read| match (read.range, other.range) {
             (Some((first, past)), Some((other_first, other_past))) => {
-                other_first <= first && past <= other_past
+                other_first <= first && past <= other_past && other.bytes >= read.bytes
             }
             _ => false,
         };

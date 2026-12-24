@@ -18,7 +18,10 @@ def compress_raw(content: str, mode: str) -> str:
 def detect(content: str) -> str:
     status, _, body = post(f"{API}/v1/detect", {"content": content})
     if status != 200:
-        return "unknown"
+        # As loud as `compress_raw`. Answering "unknown" here filed every
+        # payload under one type and left the per-type floors with nothing to
+        # gate on.
+        raise SystemExit(f"/v1/detect returned {status}: {body[:200]!r}")
     return json.loads(body).get("content_type", "unknown")
 
 

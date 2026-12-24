@@ -465,10 +465,12 @@ fn log_timestamp(text: &str) -> String {
     }
     let end = text.find([' ', '\t']).unwrap_or(text.len());
     // `2026-01-01 00:00:00`: the time is part of the stamp.
+    // `get`, not an index: a line that is the date and nothing else is ten
+    // bytes long, and `text[11..]` on it was a panic before a byte was printed.
     let end = if end == 10
-        && text[11..]
-            .bytes()
-            .next()
+        && text
+            .get(11..)
+            .and_then(|rest| rest.bytes().next())
             .is_some_and(|b| b.is_ascii_digit())
     {
         11 + text[11..].find([' ', '\t']).unwrap_or(text.len() - 11)
@@ -743,6 +745,25 @@ mod tests {
         let view = output_view("ok\n\u{1b}]0;title\u{7}\n", Hint::Plain);
         assert!(!strip(&view).contains('\u{1b}'));
         assert!(strip(&view).contains("␛]0;title␇"));
+    }
+
+    /// Ten bytes, and the stamp reader indexed the eleventh: `--show-output`
+    /// on a log holding such a line exited 101 with nothing printed.
+    #[test]
+    fn a_log_line_that_is_only_a_date_is_shown_not_a_panic() {
+        for line in [
+            "2026-01-01",
+            "2026-01-01 ",
+            "2026-01-01\t",
+            "2026-01-01 é",
+            "2026-01-01 00:00:00",
+            "2026-01-01 00:00:00 INFO up",
+            "2026-01-01T00:00:00Z",
+        ] {
+            assert_eq!(strip(&log_timestamp(line)), line);
+            let view = strip(&output_view(&format!("{line}\n"), Hint::Log));
+            assert!(view.contains(line.trim_end()), "{view}");
+        }
     }
 
     #[test]

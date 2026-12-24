@@ -78,7 +78,40 @@ pub(super) enum Pull {
 /// channel close covers that. Watching it in *passthrough* would be wrong for
 /// the opposite reason — a finished client closes its connection, and treating
 /// that as a give-up mislabels every ordinary completion.
+#[cfg(test)]
 pub(super) async fn next_chunk(
+    stream: &mut BoxStream<'static, reqwest::Result<Bytes>>,
+    tx: &Sender<ClientChunk>,
+    keepalive: Duration,
+    silent: bool,
+    intercepting: bool,
+    deadline: Option<tokio::time::Instant>,
+) -> Pull {
+    let mut last_beat = tokio::time::Instant::now();
+    next_chunk_since(
+        stream,
+        tx,
+        keepalive,
+        silent,
+        intercepting,
+        deadline,
+        &mut last_beat,
+    )
+    .await
+}
+
+/// [`next_chunk`], with the keepalive measured from `last_beat`: when the
+/// client was last sent anything during this hold, which the caller keeps
+/// across calls.
+///
+/// This returns on every upstream chunk, so a timer started inside it only
+/// ever measured one gap between two chunks. A held stream that is *busy* --
+/// reasoning deltas every few tens of milliseconds, which do not end
+/// buffering -- restarted it on every call and never reached it: the client
+/// got no byte, not even a comment, for the whole of a thinking phase that can
+/// run for minutes. That is the silent socket the keepalive exists to prevent,
+/// in the one state where it is most likely.
+pub(super) async fn next_chunk_since(
     stream: &mut BoxStream<'static, reqwest::Result<Bytes>>,
     tx: &Sender<ClientChunk>,
     keepalive: Duration,
@@ -88,6 +121,7 @@ pub(super) async fn next_chunk(
     // passthrough, where the client already has what arrived and nothing is
     // being held from it.
     deadline: Option<tokio::time::Instant>,
+    last_beat: &mut tokio::time::Instant,
 ) -> Pull {
     loop {
         if let Some(deadline) = deadline
@@ -129,7 +163,8 @@ pub(super) async fn next_chunk(
             // Zero is "off", as for every other duration here. `sleep(ZERO)`
             // is ready at once, so without the guard the loop spun, writing a
             // keepalive comment to the client on every pass.
-            _ = tokio::time::sleep(keepalive), if silent && !keepalive.is_zero() => {
+            _ = tokio::time::sleep_until(*last_beat + keepalive), if silent && !keepalive.is_zero() => {
+                *last_beat = tokio::time::Instant::now();
                 let beat = if intercepting { KEEPALIVE } else { KEEPALIVE_BUFFERING };
                 if !send(tx, Bytes::from_static(beat)).await {
                     return Pull::ClientGone;

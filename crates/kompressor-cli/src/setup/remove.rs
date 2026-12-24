@@ -33,42 +33,17 @@ pub(super) fn remove_agent_file(path: &Path) -> Result<(), CliError> {
     }
 }
 
-/// `kompressor setup remove`.
-pub(crate) fn remove(args: RemoveArgs) -> CliResult {
-    let mut manifest = Manifest::load()?;
-    let chosen: Vec<String> = match &args.agents {
-        Some(named) => {
-            selected(Some(named))?;
-            named.clone()
-        }
-        None => manifest.agents.keys().cloned().collect(),
-    };
-    let remove_profile = args.agents.is_none() && !args.keep_profile;
+fn not_finished(stuck: &[String]) -> CliError {
+    CliError::Runtime(format!(
+        "not finished for {}; run `kompressor setup remove` again to retry",
+        stuck.join(", ")
+    ))
+}
 
-    let mut undos: Vec<(String, Record, Undo, Vec<String>)> = Vec::new();
-    for agent in &chosen {
-        let Some(record) = manifest.agents.get(agent) else {
-            say!("  {agent:<9} nothing recorded");
-            continue;
-        };
-        let (undo, changed) = agents::undo(record)?;
-        undos.push((agent.clone(), record.clone(), undo, changed));
-    }
-    let overlay = manifest
-        .kompressor
-        .as_ref()
-        .filter(|_| remove_profile)
-        .map(|k| k.overlay.clone());
-    if undos.is_empty() && overlay.is_none() {
-        say!(
-            "nothing to remove: no setup is recorded in {}",
-            Manifest::path().display()
-        );
-        return Ok(());
-    }
-
+/// Say what the removal is about to do, before it is asked about.
+fn announce(undos: &[(String, Record, Undo, Vec<String>)], overlay: Option<&Path>) {
     say!("kompressor setup remove\n");
-    for (agent, record, undo, changed) in &undos {
+    for (agent, record, undo, changed) in undos {
         let what = match undo {
             Undo::Write(_) => "restore",
             Undo::Delete => "delete (setup created it)",
@@ -85,12 +60,95 @@ pub(crate) fn remove(args: RemoveArgs) -> CliResult {
             );
         }
     }
-    if let Some(overlay) = &overlay {
+    if let Some(overlay) = overlay {
         say!(
             "  profile   {}  [delete, then restart the service]",
             short(overlay)
         );
     }
+}
+
+/// Undo one agent's setup, or say why it could not be finished.
+///
+/// Every failure here is that agent's alone: the caller keeps its manifest
+/// entry, so the removal can be run again, and goes on to the next agent. A
+/// file that could not be written or deleted used to end the whole command
+/// from here, which left the agents after it pointed at the proxy.
+fn undo_agent(agent: &str, record: &Record) -> Result<(), String> {
+    // Worked out again: the agent may have saved to the file while the
+    // question was on screen.
+    let (undo, _) = agents::undo(record).map_err(|why| format!("not undone: {why}"))?;
+    match undo {
+        Undo::Write(text) => crate::wrap::paths::replace(&record.file, &text)
+            .map_err(|e| format!("could not write {}: {e}", record.file.display()))?,
+        Undo::Delete => {
+            remove_agent_file(&record.file).map_err(|why| format!("not undone: {why}"))?;
+        }
+        Undo::Nothing => {}
+    }
+    if record.mcp {
+        agents::unregister_claude_mcp()
+            .map_err(|why| format!("the MCP server is still registered: {why}"))?;
+    }
+    if agent == "opencode"
+        && let Err(why) = crate::wrap::opencode::reload()
+    {
+        say!("  opencode: {why}");
+    }
+    Ok(())
+}
+
+/// `kompressor setup remove`.
+pub(crate) fn remove(args: RemoveArgs) -> CliResult {
+    let mut manifest = Manifest::load()?;
+    let chosen: Vec<String> = match &args.agents {
+        Some(named) => {
+            selected(Some(named))?;
+            named.clone()
+        }
+        None => manifest.agents.keys().cloned().collect(),
+    };
+    let remove_profile = args.agents.is_none() && !args.keep_profile;
+
+    // Agents whose undo could not be finished. Their manifest entries stay, so
+    // the removal can be run again, and the command fails at the end.
+    let mut stuck: Vec<String> = Vec::new();
+    let mut undos: Vec<(String, Record, Undo, Vec<String>)> = Vec::new();
+    for agent in &chosen {
+        let Some(record) = manifest.agents.get(agent) else {
+            say!("  {agent:<9} nothing recorded");
+            continue;
+        };
+        // One agent's file that cannot be undone is that agent's problem.
+        // Returned from here it was everyone's: a comment added to one JSON
+        // file left every other agent pointed at the proxy and the profile in
+        // place, with no way to remove the profile short of repairing the
+        // file or editing the manifest by hand.
+        match agents::undo(record) {
+            Ok((undo, changed)) => undos.push((agent.clone(), record.clone(), undo, changed)),
+            Err(why) => {
+                say!("  {agent:<9} not undone: {why}");
+                stuck.push(agent.clone());
+            }
+        }
+    }
+    let overlay = manifest
+        .kompressor
+        .as_ref()
+        .filter(|_| remove_profile)
+        .map(|k| k.overlay.clone());
+    if undos.is_empty() && overlay.is_none() && !stuck.is_empty() {
+        return Err(not_finished(&stuck));
+    }
+    if undos.is_empty() && overlay.is_none() {
+        say!(
+            "nothing to remove: no setup is recorded in {}",
+            Manifest::path().display()
+        );
+        return Ok(());
+    }
+
+    announce(&undos, overlay.as_deref());
     say!("");
     if args.dry_run {
         for (_, record, undo, _) in &undos {
@@ -101,6 +159,11 @@ pub(crate) fn remove(args: RemoveArgs) -> CliResult {
             }
         }
         say!("dry run: nothing was changed");
+        // What could not be worked out is as true of the real run, and a dry
+        // run that exits clean says the real one would.
+        if !stuck.is_empty() {
+            return Err(not_finished(&stuck));
+        }
         return Ok(());
     }
     if !confirm(args.yes, "Undo this?")? {
@@ -109,33 +172,11 @@ pub(crate) fn remove(args: RemoveArgs) -> CliResult {
     }
 
     // Agents first: none is left pointing at a proxy whose settings are going.
-    let mut stuck: Vec<String> = Vec::new();
     for (agent, record, _, _) in undos {
-        // Worked out again: the agent may have saved to the file while the
-        // question was on screen.
-        let (undo, _) = agents::undo(&record)?;
-        match undo {
-            Undo::Write(text) => crate::wrap::paths::replace(&record.file, &text).map_err(|e| {
-                CliError::runtime(&format!("could not write {}", record.file.display()), e)
-            })?,
-            Undo::Delete => {
-                remove_agent_file(&record.file)?;
-            }
-            Undo::Nothing => {}
-        }
-        if record.mcp
-            && let Err(why) = agents::unregister_claude_mcp()
-        {
-            // Keep the manifest entry so removal can be retried, and go on:
-            // the other agents must not stay on the proxy because of it.
-            say!("  {agent:<9} the MCP server is still registered: {why}");
+        if let Err(why) = undo_agent(&agent, &record) {
+            say!("  {agent:<9} {why}");
             stuck.push(agent);
             continue;
-        }
-        if agent == "opencode"
-            && let Err(why) = crate::wrap::opencode::reload()
-        {
-            say!("  opencode: {why}");
         }
         manifest.agents.remove(&agent);
         manifest.save()?;
@@ -166,10 +207,7 @@ pub(crate) fn remove(args: RemoveArgs) -> CliResult {
         manifest.save()?;
     }
     if !stuck.is_empty() {
-        return Err(CliError::Runtime(format!(
-            "not finished for {}; run `kompressor setup remove` again to retry",
-            stuck.join(", ")
-        )));
+        return Err(not_finished(&stuck));
     }
     say!("\ndone. Restart open agent sessions; Claude Desktop needs a full quit.");
     Ok(())

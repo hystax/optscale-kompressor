@@ -82,7 +82,7 @@
 //! that is not worth its price: the proxy counts how long into a wait clients
 //! come back, a tool wait and a background wait apart, and leaves unsent a
 //! ping that the clients of waits this long have stopped coming back behind.
-//! The caps above still bound it. See [`returns`]. A wake due at a known time
+//! The caps above still bound it. See the `returns` module. A wake due at a known time
 //! is exempt: it is pinged to that time.
 //!
 //! # How many at once

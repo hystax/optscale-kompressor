@@ -185,6 +185,65 @@ fn setup_rerun_removes_mcp_even_when_settings_are_unchanged() {
     );
 }
 
+/// One agent's settings file that is no longer JSON is that agent's problem.
+/// It used to end the whole removal before anything was undone: every other
+/// agent stayed pointed at the proxy, and there was no way to finish short of
+/// repairing the file.
+#[test]
+fn setup_remove_undoes_the_other_agents_when_one_file_cannot_be_undone() {
+    const CODEX: &str = "model = \"m\"\n";
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let codex = root.join("codex-home/config.toml");
+    std::fs::create_dir(root.join("codex-home")).unwrap();
+    std::fs::write(&codex, CODEX).unwrap();
+    setup_agent(root, "claude,codex")
+        .arg("--force")
+        .assert()
+        .success();
+    assert_ne!(std::fs::read_to_string(&codex).unwrap(), CODEX, "edited");
+
+    let settings = root.join("claude-home/settings.json");
+    let good = std::fs::read_to_string(&settings).unwrap();
+    // What a hand edit leaves: a comment, which strict JSON does not have.
+    std::fs::write(&settings, format!("// mine\n{good}")).unwrap();
+
+    let remove = || {
+        let mut cmd = isolated_setup(root);
+        cmd.args(["remove", "--yes"]);
+        cmd
+    };
+    // A dry run says the same thing the real run will, and changes nothing.
+    let edited = std::fs::read_to_string(&codex).unwrap();
+    remove()
+        .arg("--dry-run")
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains("claude"));
+    assert_eq!(std::fs::read_to_string(&codex).unwrap(), edited);
+
+    remove()
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains("claude"));
+    assert_eq!(
+        std::fs::read_to_string(&codex).unwrap(),
+        CODEX,
+        "codex was undone all the same"
+    );
+    assert!(
+        std::fs::read_to_string(&settings)
+            .unwrap()
+            .starts_with("// mine"),
+        "the file that could not be read was left alone"
+    );
+
+    // Repaired, the same command finishes the job.
+    std::fs::write(&settings, good).unwrap();
+    remove().assert().success();
+    assert!(!settings.exists());
+}
+
 #[cfg(unix)]
 #[test]
 fn setup_remove_can_retry_a_failed_mcp_unregistration() {

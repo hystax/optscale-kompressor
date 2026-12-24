@@ -400,6 +400,36 @@ impl Config {
         }
     }
 
+    /// One `KOMPRESSOR__PROXY__PROVIDERS__<name>__<setting>` override.
+    fn apply_provider_override(&mut self, provider: &str, value: &str) {
+        let rest = &provider["providers__".len()..];
+        let Some((name, setting)) = rest.split_once("__") else {
+            tracing::warn!(
+                key = provider,
+                "KOMPRESSOR__PROXY__PROVIDERS__ needs a provider and a setting"
+            );
+            return;
+        };
+        if !PROVIDERS.contains(&name) {
+            tracing::warn!(
+                provider = name,
+                known = ?PROVIDERS,
+                "KOMPRESSOR__PROXY__PROVIDERS__* names a provider this build does not know; ignored"
+            );
+            return;
+        }
+        let overrides = self.proxy.providers.entry(name.to_string()).or_default();
+        if let Err(error) = overrides.set_from_env(setting, value) {
+            tracing::warn!(
+                provider = name,
+                setting,
+                value,
+                %error,
+                "KOMPRESSOR__PROXY__PROVIDERS__* could not be applied; it has been ignored"
+            );
+        }
+    }
+
     fn apply_proxy_field(&mut self, field: &str, value: &str) {
         match field {
             "min_tokens" => {
@@ -590,32 +620,7 @@ impl Config {
                     parse_bool_setting("proxy.websocket_relay", value, self.proxy.websocket_relay);
             }
             provider if provider.starts_with("providers__") => {
-                let rest = &provider["providers__".len()..];
-                let Some((name, setting)) = rest.split_once("__") else {
-                    tracing::warn!(
-                        key = provider,
-                        "KOMPRESSOR__PROXY__PROVIDERS__ needs a provider and a setting"
-                    );
-                    return;
-                };
-                if !PROVIDERS.contains(&name) {
-                    tracing::warn!(
-                        provider = name,
-                        known = ?PROVIDERS,
-                        "KOMPRESSOR__PROXY__PROVIDERS__* names a provider this build does not know; ignored"
-                    );
-                    return;
-                }
-                let overrides = self.proxy.providers.entry(name.to_string()).or_default();
-                if let Err(error) = overrides.set_from_env(setting, value) {
-                    tracing::warn!(
-                        provider = name,
-                        setting,
-                        value,
-                        %error,
-                        "KOMPRESSOR__PROXY__PROVIDERS__* could not be applied; it has been ignored"
-                    );
-                }
+                self.apply_provider_override(provider, value);
             }
             // A field on `ProxyConfig` is not reachable from `KOMPRESSOR__*`
             // until it is added above, and the arm that used to be here

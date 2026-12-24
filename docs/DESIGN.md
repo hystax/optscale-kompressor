@@ -941,7 +941,7 @@ changed lines, and `floors.json` has no entry for `diff` deliberately.
 
 ### 7.7 TabularCompressor — CSV/TSV/markdown (`engine::tabular`)
 
-Decline if ≤ `max(3, max_array_items)` lines. Delimiter `\t` or `,` from the first line, else markdown (`|` rows, header + separator). CSV parsed; all rows must share the header's width. Keep header, first 2 rows, rows up to `adaptive_k(rows, 3, max_array_items) − 1`, and the last row; one `[... N rows omitted [ref:k_…]]` marker.
+Decline if ≤ `max(3, max_array_items)` lines. Delimiter `\t` or `,` from the first line, else markdown (`|` rows, header + separator). CSV parsed; all rows must share the header's width. Keep header, first 2 rows, rows up to `adaptive_k(rows, 3, max_array_items) − 1`, and the last row; one `[... N rows omitted [ref:k_…]]` marker, standing where the omitted rows were — between the kept run and the last row, not after it.
 
 The compressor is sound and almost never sees a table: the *detector* claims prose that merely contains one. Measured, cause and cost in [`docs/TABULAR.md`](TABULAR.md) — of nine corpus payloads classified `tabular`, **none is a table**, and routing them by content instead would take 51% off them.
 

@@ -255,6 +255,31 @@ async fn a_path_no_upstream_claims_is_a_404_rather_than_a_guess() {
     assert!(harness.upstream_bodies().await.is_empty());
 }
 
+/// The mount is chosen on the path as sent; the upstream URL is built by a
+/// parser that resolves `..`. A path that climbed out of its mount went to the
+/// upstream under that mount's settings and credential.
+#[tokio::test]
+async fn a_path_cannot_climb_out_of_the_mount_that_claimed_it() {
+    let harness = Harness::with(|config| {
+        config.proxy.upstreams[0].path_prefix = "/openai".to_string();
+    })
+    .await;
+    answering(&harness).await;
+
+    for path in [
+        "/openai/../v1/organizations",
+        "/openai/%2e%2e/v1/organizations",
+        "/openai/v1/./chat/completions",
+    ] {
+        let reply = harness.post(path, &json!({"hello": "world"})).await;
+        assert_eq!(reply.status, 400, "{path}");
+    }
+    assert!(
+        harness.upstream_bodies().await.is_empty(),
+        "nothing reached the upstream"
+    );
+}
+
 #[tokio::test]
 async fn a_non_completion_endpoint_is_relayed_without_being_parsed() {
     let harness = Harness::new().await;
@@ -268,6 +293,35 @@ async fn a_non_completion_endpoint_is_relayed_without_being_parsed() {
 
     assert_eq!(reply.status, 200);
     assert_eq!(harness.upstream_bodies().await[0], body.to_string());
+}
+
+/// An endpoint that is not a completion is piped, not read whole: there is
+/// nothing in it to intercept. Read whole, a reply past `max_body_bytes` was a
+/// 502 and a streamed one reached the caller only when it had ended.
+#[tokio::test]
+async fn a_reply_from_an_endpoint_that_is_not_walked_is_not_held_to_the_body_limit() {
+    let harness = Harness::with(|config| {
+        config.proxy.max_body_bytes = 4096;
+    })
+    .await;
+    let lines: String = (0..400)
+        .map(|i| format!("{{\"response\":\"token {i}\",\"done\":false}}\n"))
+        .collect();
+    assert!(lines.len() > 4096 * 2);
+    for (status, kind) in [(200, "application/x-ndjson"), (404, "application/json")] {
+        harness.server.reset().await;
+        Mock::given(any())
+            .respond_with(
+                ResponseTemplate::new(status).set_body_raw(lines.clone().into_bytes(), kind),
+            )
+            .mount(&harness.server)
+            .await;
+        let reply = harness
+            .post("/api/generate", &json!({"model": "m", "prompt": "hi"}))
+            .await;
+        assert_eq!(reply.status, status, "{kind}");
+        assert_eq!(reply.body.len(), lines.len(), "the whole reply, as sent");
+    }
 }
 
 #[tokio::test]

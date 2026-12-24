@@ -166,6 +166,40 @@ fn longest_prefix<'a>(
         .map(|(_, upstream)| upstream)
 }
 
+/// Whether `path` has a `.` or `..` segment, as the URL parser that builds the
+/// upstream request will read it.
+///
+/// A mount is chosen on the path as it arrived, and the upstream URL is then
+/// built by a parser that resolves dot segments: `/v1/messages/../files`
+/// matched the mount at `/v1/messages`, was given that mount's credential,
+/// and was sent to `/v1/files`. The same step climbs out of a `base_url` that
+/// carries a path of its own. No client that means well sends one -- every
+/// HTTP library resolves them before the request leaves -- so the path is
+/// refused rather than normalised here and matched again.
+///
+/// The parser also reads `%2e` as a dot and, for http, a backslash as a
+/// slash, so both are read that way here.
+pub fn has_dot_segment(path: &str) -> bool {
+    path.split(['/', '\\']).any(|segment| {
+        let mut dots = 0;
+        let mut rest = segment;
+        while !rest.is_empty() {
+            if let Some(after) = rest.strip_prefix('.') {
+                rest = after;
+            } else if let Some(after) = rest
+                .strip_prefix("%2e")
+                .or_else(|| rest.strip_prefix("%2E"))
+            {
+                rest = after;
+            } else {
+                return false;
+            }
+            dots += 1;
+        }
+        dots == 1 || dots == 2
+    })
+}
+
 /// Build the route for a matched upstream.
 ///
 /// `subscription` selects the upstream's [`SubscriptionUpstream`] override when

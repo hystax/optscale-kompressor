@@ -32,6 +32,9 @@ use kompressor_store::memory::MemoryRefStore;
 ///   how it was spawned.
 /// * `die` — exits without answering, as a crashed server would.
 /// * `slow` — answers two seconds later, and goes on serving meanwhile.
+/// * `never` — is read and not answered, as a call whose result was lost is.
+///
+/// A `notifications/cancelled` it receives is appended to `FAKE_CANCEL_LOG`.
 ///
 /// With `FAKE_STALL_LIST` set it answers `initialize` and never `tools/list`.
 ///
@@ -54,7 +57,7 @@ while IFS= read -r line; do
       # Started, then silent: answers initialize but never a listing.
       [ -n "${{FAKE_STALL_LIST-}}" ] && continue
       tools=''
-      for name in big_result small_result with_image echo whoami die slow; do
+      for name in big_result small_result with_image echo whoami die slow never; do
         tools="$tools"'{{"name":"'"$name"'","description":"fake '"$name"'","inputSchema":{{"type":"object"}}}},'
       done
       emit '{{"jsonrpc":"2.0","id":'"$id"',"result":{{"tools":['"${{tools%,}}"']}}}}' ;;
@@ -72,6 +75,9 @@ while IFS= read -r line; do
       exit 3 ;;
     *'"method":"tools/call"'*'"name":"slow"'*)
       ( sleep 2; text 'late' ) & ;;
+    *'"method":"tools/call"'*'"name":"never"'*) ;;
+    *'"method":"notifications/cancelled"'*)
+      [ -n "${{FAKE_CANCEL_LOG-}}" ] && printf '%s\n' "$line" >> "$FAKE_CANCEL_LOG" ;;
     *'"method":"ping"'*)
       emit '{{"jsonrpc":"2.0","id":'"$id"',"result":{{}}}}' ;;
   esac
@@ -697,6 +703,53 @@ async fn a_slow_call_holds_up_nothing_else() {
 
 /// A name with no fronted server's prefix is one of ours, and is never
 /// forwarded anywhere -- including a prefix that merely looks like one.
+/// A call has no timeout of its own, so the client's cancel is the only thing
+/// that ends one whose answer never comes. rmcp does not drop a handler when
+/// the cancel arrives, it only fires the request's token; the call did not
+/// watch it, so the task stayed parked for the life of the session and the
+/// server behind it was never told to stop.
+#[tokio::test]
+async fn cancelling_a_call_that_never_answers_reaches_the_server_behind_it() {
+    let dir = tempdir("cancel");
+    let script = fake_server(&dir, 1);
+    let log = dir.join("cancelled.log");
+    let mut server = fake(&script, true);
+    server.env.insert(
+        "FAKE_CANCEL_LOG".to_string(),
+        log.to_string_lossy().into_owned(),
+    );
+    let (client, serving) = session(vec![server]).await;
+
+    // Dropping the client's call is what sends its cancel.
+    let abandoned = tokio::time::timeout(
+        std::time::Duration::from_millis(500),
+        client.call_tool(request("fake__never", None)),
+    )
+    .await;
+    assert!(abandoned.is_err(), "the call answered: {abandoned:?}");
+
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while !log.exists() && std::time::Instant::now() < deadline {
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    let seen = std::fs::read_to_string(&log).unwrap_or_default();
+    assert!(
+        seen.contains("notifications/cancelled"),
+        "the fronted server was never told the call was cancelled"
+    );
+
+    // And the session is still serving.
+    let after = client
+        .call_tool(request("fake__small_result", None))
+        .await
+        .expect("a call after the cancelled one");
+    assert_eq!(texts(&after), ["all good"]);
+
+    let _ = client.cancel().await;
+    serving.abort();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[tokio::test]
 async fn an_unknown_prefix_is_answered_locally_not_forwarded() {
     let dir = tempdir("unknown");

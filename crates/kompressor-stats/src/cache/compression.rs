@@ -326,7 +326,19 @@ impl StatsReader {
         to_ms: i64,
     ) -> Result<HashMap<String, Run>, StatsError> {
         let mut stmt = self.conn.prepare_cached(
-            "SELECT request_id, messages_compressed, frozen_messages, tokens_in - tokens_out
+            // A discarded rewrite was never sent: the original body went out
+            // for that turn, so it removed nothing and compressed nothing. The
+            // row keeps its counts, since only `outcome` is flipped, and read
+            // raw it put the turn among the compressed ones -- credited with
+            // tokens that were never saved, and its cache losses blamed on a
+            // rewrite the provider never saw. `frozen_messages` stays: the
+            // floor moved whatever became of the rewrite.
+            "SELECT request_id,
+                    CASE WHEN coalesce(outcome, '') = 'discarded' THEN 0
+                         ELSE messages_compressed END,
+                    frozen_messages,
+                    CASE WHEN coalesce(outcome, '') = 'discarded' THEN 0
+                         ELSE tokens_in - tokens_out END
                FROM optimization_events
               WHERE tenant = ?1 AND time_ms >= ?2 AND time_ms < ?3",
         )?;

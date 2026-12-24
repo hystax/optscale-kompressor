@@ -794,6 +794,55 @@ async fn an_unknown_engine_option_is_refused_rather_than_silently_ignored() {
     );
 }
 
+/// The HTTP API answers 422 to these. Here they reached the engine: the cap on
+/// `max_nested_depth` bounds a recursion, and a zero `ref_ttl_seconds` mints a
+/// handle that is already expired.
+#[tokio::test]
+async fn an_engine_option_out_of_range_is_refused_by_both_compress_tools() {
+    let router = mcp_router(keyed_core());
+    let cases = [
+        json!({"max_nested_depth": 100_000}),
+        json!({"max_array_items": 0}),
+        json!({"max_field_chars": 0}),
+    ];
+    for (n, options) in cases.into_iter().enumerate() {
+        let id = 10 + 2 * n as i64;
+        let (_, reply) = rpc(
+            &router,
+            Some(KEY_A),
+            HOST,
+            call(
+                id,
+                "optscale_kompressor_compress",
+                json!({
+                    "messages": [{"role": "tool", "content": log_payload(400)}],
+                    "options": options.clone(),
+                }),
+            ),
+        )
+        .await;
+        assert!(
+            reply.get("error").is_some(),
+            "compress accepted {options}: {reply}"
+        );
+        let (_, reply) = rpc(
+            &router,
+            Some(KEY_A),
+            HOST,
+            call(
+                id + 1,
+                "optscale_kompressor_compress_raw",
+                json!({"content": log_payload(400), "options": options.clone()}),
+            ),
+        )
+        .await;
+        assert!(
+            reply.get("error").is_some(),
+            "compress_raw accepted {options}: {reply}"
+        );
+    }
+}
+
 #[tokio::test]
 async fn kompressor_stats_reports_only_the_calling_tenants_numbers() {
     let directory = tempfile::tempdir().unwrap();

@@ -403,8 +403,10 @@ pub(crate) enum BenchAction {
         /// Corpus file, JSON lines, gzipped or plain.
         #[arg(long)]
         corpus: PathBuf,
-        #[arg(long, default_value = "recoverable", value_parser = parse_mode)]
-        mode: Mode,
+        /// Compression mode. Defaults to the `engine.mode` of `--config`
+        /// when one is given, and to recoverable otherwise.
+        #[arg(long, value_parser = parse_mode)]
+        mode: Option<Mode>,
         /// Record this run as a baseline.
         #[arg(long)]
         save: Option<PathBuf>,
@@ -501,9 +503,10 @@ pub(crate) struct BackupCmd {
     /// Print what was written as one JSON object instead of a summary.
     #[arg(long)]
     pub(crate) json: bool,
-    /// After writing into a directory, keep only this many archives there
-    /// and remove the older ones. Only files named as this command names
-    /// them are ever removed.
+    /// After writing into a directory (the current one when `--out` is not
+    /// given), keep only this many archives there and remove the older
+    /// ones. Only files named as this command names them are ever removed.
+    /// An error with an `--out` that names a single file.
     #[arg(long, value_name = "N")]
     pub(crate) keep: Option<u32>,
 }

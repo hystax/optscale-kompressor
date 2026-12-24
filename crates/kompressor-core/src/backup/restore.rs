@@ -197,6 +197,9 @@ fn unpack(
         scratches.push(scratch);
         unpacked.push((index, path));
     }
+    // The gzip trailer, which nothing above reaches; see `read_to_gzip_end`.
+    super::verify::read_to_gzip_end(tar.into_inner())
+        .map_err(|error| invalid(format!("damaged ({error})")))?;
     let manifest =
         manifest.ok_or_else(|| invalid("no manifest.json: not a kompressor backup".into()))?;
     if manifest.format > FORMAT {

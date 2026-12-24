@@ -521,3 +521,30 @@ fn a_content_type_that_is_present_is_believed_over_what_we_asked_for() {
     );
     assert!(is_event_stream(&sse, true));
 }
+
+/// `stream_options` is only legal beside `"stream": true`. The rewrite decided
+/// "streaming" from the `Accept` header too, so a Chat request with no stream
+/// flag and `Accept: text/event-stream` had the option added and came back 400.
+#[test]
+fn usage_is_only_forced_on_a_body_that_itself_asks_to_stream() {
+    use super::rewrite::force_usage;
+    use kompressor_wire::ApiFamily;
+
+    let mut unflagged = json!({"model": "m", "messages": []});
+    assert!(!force_usage(&mut unflagged, ApiFamily::OpenAiChat));
+    assert!(unflagged.get("stream_options").is_none(), "{unflagged}");
+
+    let mut off = json!({"model": "m", "messages": [], "stream": false});
+    assert!(!force_usage(&mut off, ApiFamily::OpenAiChat));
+    assert!(off.get("stream_options").is_none(), "{off}");
+
+    let mut on = json!({"model": "m", "messages": [], "stream": true});
+    assert!(force_usage(&mut on, ApiFamily::OpenAiChat));
+    assert_eq!(on["stream_options"]["include_usage"], json!(true));
+
+    // Already asked for: nothing to strip afterwards.
+    assert!(!force_usage(&mut on, ApiFamily::OpenAiChat));
+    // And only Chat has the knob.
+    let mut responses = json!({"model": "m", "input": [], "stream": true});
+    assert!(!force_usage(&mut responses, ApiFamily::OpenAiResponses));
+}

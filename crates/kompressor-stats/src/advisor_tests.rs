@@ -302,6 +302,33 @@ fn lapses_with_nothing_to_rewrite_leave_the_read_decisions_off() {
     assert_eq!(reads.measure, Some(0.0));
 }
 
+/// A ping that arrives late and finds the prefix gone writes it again, and the
+/// client turn after it reads warm: nothing recompaction could have acted on.
+/// Those expiries were summed with the clients' and set against the clients'
+/// cost alone.
+#[test]
+fn expiries_that_fell_on_keep_warm_pings_do_not_argue_for_recompaction() {
+    let (dir, conn) = database();
+    lapsing(&conn, true);
+    // The same traffic, with every lapsed request a ping rather than a turn.
+    let pings = conn
+        .execute(
+            "UPDATE proxy_requests SET keep_warm = 1
+              WHERE conversation = 'a' AND cache_write_tokens = 27000",
+            [],
+        )
+        .unwrap();
+    assert_eq!(pings, 25);
+    // Pings are not compared requests; make up the number the report needs.
+    warm_conversation(&conn, "c", 0, 60, |_| compared());
+    drop(conn);
+    let report = report(&dir);
+    let cold = advice(&report, "cold_recompact");
+    assert_eq!(cold.verdict, Verdict::NotWorthIt, "{cold:?}");
+    assert_eq!(cold.measure, Some(0.0));
+    assert_eq!(fact(cold, "turns that lost their prefix to expiry"), 0.0);
+}
+
 #[test]
 fn a_conversation_that_never_lapses_is_not_worth_recompacting() {
     let (dir, conn) = database();

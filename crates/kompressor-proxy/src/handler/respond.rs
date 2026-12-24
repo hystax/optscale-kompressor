@@ -128,6 +128,13 @@ pub(super) async fn stream_response(
     // call we could not have injected would hold every token back until the
     // provider finished the answer.
     let Some(family) = family else {
+        // Piped as it was sent, so the length it was sent with still holds,
+        // and a client that sizes a download or keeps the connection by it
+        // still can. (`client_headers` drops it for the replies the proxy
+        // rewrites; a reply reqwest decoded no longer carries one.)
+        if let Some(length) = upstream.headers().get(http::header::CONTENT_LENGTH) {
+            response_headers.insert(http::header::CONTENT_LENGTH, length.clone());
+        }
         recorder.finish(Some(status.as_u16()), 0, 0, None, started, None);
         let mut response = Response::new(Body::from_stream(upstream.bytes_stream()));
         *response.status_mut() = status;

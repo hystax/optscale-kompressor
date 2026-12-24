@@ -161,25 +161,25 @@
       "value": "observed",
       "enabled": null,
       "built": true,
-      "measure": 0.3797327104115544,
+      "measure": 0.3003499534437896,
       "threshold": 0.01,
       "basis": "of input cost lost to expiry",
       "saving": null,
-      "why": "Expiry cost 38.0% of input cost. No margin has yet shown 99.5% precision over 20 predictions, so act on the provider's own answer only. Needs frozen_prefix = \"first_seen\".",
+      "why": "Expiry cost 30.0% of input cost. No margin has yet shown 99.5% precision over 20 predictions, so act on the provider's own answer only. Needs frozen_prefix = \"first_seen\".",
       "facts": [
         {
           "label": "turns that lost their prefix to expiry",
-          "value": 50.0,
+          "value": 40.0,
           "unit": "turns"
         },
         {
           "label": "tokens written again",
-          "value": 2201949.0,
+          "value": 1724625.0,
           "unit": "tokens"
         },
         {
           "label": "what those rewrites cost",
-          "value": 2420483.2999999993,
+          "value": 1914483.6,
           "unit": "tokens"
         }
       ]

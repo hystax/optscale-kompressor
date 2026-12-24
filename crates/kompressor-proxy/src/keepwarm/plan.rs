@@ -45,6 +45,11 @@ pub(crate) fn keep_warm_for(
     if !crate::cachettl::marks_cache(sent) {
         return None;
     }
+    // Nor one whose markers all ask for an hour already, which is the
+    // client's doing where `prepared.one_hour` is ours.
+    if !crate::cachettl::marks_five_minutes(sent) {
+        return None;
+    }
     let mut ping = Ping::for_request(
         sent,
         prepared.model.clone(),

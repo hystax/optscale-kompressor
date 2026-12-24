@@ -65,6 +65,15 @@ async fn run(state: ProxyState, request: axum::extract::Request, request_id: Str
     let config = state.core.config();
     let proxy = &config.proxy;
 
+    // Before a mount is chosen for it; see `has_dot_segment`.
+    if route::has_dot_segment(parts.uri.path()) {
+        return error_response(
+            StatusCode::BAD_REQUEST,
+            "the request path has a `.` or `..` segment",
+            &request_id,
+        );
+    }
+
     // Classified before routing, not just before header policy: under a
     // subscription the same path belongs to a different host.
     let auth_mode = crate::authmode::classify(&parts.headers);
@@ -245,7 +254,16 @@ async fn send(
         }
     };
 
-    if upstream.status().is_success() && is_event_stream(upstream.headers(), prepared.stream) {
+    // An endpoint of no family this proxy walks is piped, whatever it
+    // answers with. There is no turn in it to intercept, so reading it whole
+    // first buys nothing and costs the caller the stream: a model server's
+    // NDJSON chat arrived all at once when generation had finished, chunked
+    // audio likewise, and anything past `max_body_bytes` -- a file download --
+    // was a 502. `stream_response` already pipes such a family; it was only
+    // reached for `text/event-stream`.
+    if family.is_none()
+        || (upstream.status().is_success() && is_event_stream(upstream.headers(), prepared.stream))
+    {
         stream_response(
             state.clone(),
             outbound,

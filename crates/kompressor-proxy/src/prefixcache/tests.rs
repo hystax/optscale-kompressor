@@ -957,3 +957,39 @@ fn the_table_is_bounded_and_keeps_the_newest() {
     assert_eq!(tracker.state(REMEMBER as u64 + 63), PrefixCache::Cold);
     assert_eq!(tracker.state(0), PrefixCache::Warm);
 }
+
+/// A conversation is registered once, on its first request, and the table
+/// evicted by when an entry was registered: the oldest *session*, however
+/// recently it had spoken. Its next turn then matched nothing and was filed as
+/// a conversation nobody had seen.
+#[test]
+fn a_conversation_still_in_use_keeps_its_identity_when_the_table_turns_over() {
+    let tracker = PrefixTracker::new(Duration::ZERO);
+    let mut chain = vec![0xA11CE_u64, 0xB0B];
+    let id = tracker.identify(&chain).expect("an identity");
+
+    for other in 0..(REMEMBER as u64 * 2) {
+        // Unrelated conversations arriving all the while…
+        tracker.identify(&[0x1_0000_0000 + other]);
+        // …and the long one taking a turn now and then.
+        if other % 500 == 0 {
+            chain.push(0xC0FFEE + other);
+            assert_eq!(
+                tracker.identify(&chain),
+                Some(id),
+                "lost after {other} other conversations"
+            );
+        }
+    }
+    chain.push(0xD00D);
+    assert_eq!(tracker.identify(&chain), Some(id));
+
+    // One that really has gone quiet is still what gets evicted.
+    let held = tracker.ids.lock().unwrap().registered();
+    assert!(held <= REMEMBER, "the table must stay bounded, held {held}");
+    assert_ne!(
+        tracker.identify(&[0x1_0000_0000, 7]),
+        Some(0x1_0000_0000),
+        "the first of the others was evicted long ago"
+    );
+}

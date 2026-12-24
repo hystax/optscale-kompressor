@@ -313,3 +313,41 @@ fn an_ipv6_origin_gets_its_brackets_back() {
     let matched = match_upstream_for_origin(&config, "2001:db8::1", 443, "/x", false);
     assert_eq!(matched.base_url, "https://[2001:db8::1]");
 }
+
+#[test]
+fn dot_segments_are_seen_as_the_url_parser_sees_them() {
+    for path in [
+        "/v1/messages/../files",
+        "/v1/messages/..",
+        "/v1/messages/%2e%2e/files",
+        "/v1/messages/%2E%2e/files",
+        "/v1/messages/.%2e/files",
+        "/v1/messages/./x",
+        "/v1/messages/%2e/x",
+        "/v1/messages\\..\\files",
+        "/..",
+    ] {
+        assert!(has_dot_segment(path), "{path}");
+        // And it is the parser's reading that matters: each of these leaves
+        // the mount once the upstream URL is built from it.
+        let built = reqwest::Url::parse(&format!("https://upstream.example{path}")).unwrap();
+        assert!(
+            !built.path().starts_with("/v1/messages/") || built.path() == "/v1/messages/x",
+            "{path} -> {}",
+            built.path()
+        );
+    }
+    for path in [
+        "/v1/messages",
+        "/v1/files/report.v2.json",
+        "/v1/models/gpt-4.1",
+        "/v1/...",
+        "/v1/.well-known/x",
+        "/v1/a..b",
+        "/v1/%2e%2e%2e",
+        "/",
+        "",
+    ] {
+        assert!(!has_dot_segment(path), "{path}");
+    }
+}

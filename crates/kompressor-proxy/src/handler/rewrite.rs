@@ -648,8 +648,16 @@ fn reads_ledger(
 /// Only OpenAI Chat has this knob: Responses reports usage in its
 /// `response.completed` event and Anthropic in `message_delta`, both
 /// unconditionally.
-fn force_usage(value: &mut Value, family: ApiFamily) -> bool {
+pub(super) fn force_usage(value: &mut Value, family: ApiFamily) -> bool {
     if family != ApiFamily::OpenAiChat {
+        return false;
+    }
+    // Only where the body itself asks to stream. The caller's idea of
+    // "streaming" also takes `Accept: text/event-stream` when the body has no
+    // flag, and `stream_options` on a request without `"stream": true` is one
+    // the provider answers with 400: a completion that would have succeeded,
+    // refused because of what was added to it here.
+    if value.get("stream").and_then(Value::as_bool) != Some(true) {
         return false;
     }
     let already = value

@@ -429,6 +429,61 @@ fn rendering_the_config_never_reveals_a_credential() {
 }
 
 #[test]
+fn rendering_the_config_never_reveals_a_fronted_servers_environment() {
+    let config: Config = toml::from_str(
+        "[[mcp.servers]]\nname = \"gh\"\ncommand = \"gh-mcp\"\n\
+         [mcp.servers.env]\nGITHUB_TOKEN = \"ghp_not_for_printing\"\n",
+    )
+    .unwrap();
+    let rendered = config.redacted_toml();
+    assert!(!rendered.contains("ghp_not_for_printing"), "{rendered}");
+    assert!(
+        rendered.contains("GITHUB_TOKEN") && rendered.contains("gh-mcp"),
+        "what is not secret survives: {rendered}"
+    );
+}
+
+#[test]
+fn an_api_key_must_name_a_tenant_of_its_own() {
+    let keyed = |keys: Vec<ApiKey>| {
+        let mut config = Config::default();
+        config.auth.mode = AuthMode::ApiKeys;
+        config.auth.keys = keys;
+        config
+    };
+    let key = |key: &str, tenant: &str| ApiKey {
+        key: key.into(),
+        tenant: tenant.into(),
+        ..Default::default()
+    };
+    assert!(
+        keyed(vec![key("k1", "team-a"), key("k2", "team-b")])
+            .validate()
+            .is_ok()
+    );
+
+    // The empty tenant is the anonymous namespace, shared with every caller
+    // that presents no key at all.
+    for tenant in ["", "  "] {
+        let error = keyed(vec![key("k1", tenant)]).validate().unwrap_err();
+        assert!(error.to_string().contains("no tenant"), "{error}");
+    }
+
+    // Lookup is first-match: the second entry's traffic was the first's.
+    let error = keyed(vec![key("k1", "team-a"), key("k1", "team-b")])
+        .validate()
+        .unwrap_err();
+    assert!(error.to_string().contains("team-b"), "{error}");
+
+    // Two keys for one tenant is rotation, and stays legal.
+    assert!(
+        keyed(vec![key("k1", "team-a"), key("k2", "team-a")])
+            .validate()
+            .is_ok()
+    );
+}
+
+#[test]
 fn a_toml_file_round_trips() {
     let config = Config::default();
     let text = toml::to_string_pretty(&config).unwrap();

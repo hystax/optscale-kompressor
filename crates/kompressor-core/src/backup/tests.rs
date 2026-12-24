@@ -1,6 +1,6 @@
 use super::archive::{
     SCRATCH_PREFIX, archive_name, archive_time, list_archives, next_due_ms, prune_archives,
-    remove_stale_scratch, run_scheduled, write_archive,
+    publish, remove_stale_scratch, run_scheduled, write_archive,
 };
 use super::restore::{beside, restore};
 use super::verify::{
@@ -715,6 +715,70 @@ fn a_restore_onto_nothing_creates_the_databases() {
 
 /// What is not a sound backup this build can read is refused before
 /// anything moves.
+/// The gzip trailer is the only check on the bytes of an archive that has no
+/// `.sha256` beside it, and neither `tar` nor the unpackers ever read as far.
+#[test]
+fn a_gzip_stream_that_fails_its_own_checksum_is_damaged() {
+    let dir = tempfile::tempdir().unwrap();
+    let config = deployment(dir.path());
+    let good = dir.path().join("good.tar.gz");
+    write_archive(&config, &good).unwrap();
+
+    // The trailer is CRC32 then length, four bytes each. Changing the CRC
+    // stands in for any change to the data that keeps its length.
+    let mut bytes = std::fs::read(&good).unwrap();
+    let crc = bytes.len() - 8;
+    bytes[crc] ^= 0xFF;
+    let bad = dir.path().join("bad.tar.gz");
+    std::fs::write(&bad, &bytes).unwrap();
+
+    let found = verify_archive(&bad).unwrap();
+    assert!(!found.ok, "{found:?}");
+    assert!(
+        found.problems.iter().any(|p| p.contains("damaged")),
+        "{found:?}"
+    );
+
+    let refused = restore(&config, &bad, None, true, STAMP)
+        .unwrap_err()
+        .to_string();
+    assert!(refused.contains("damaged"), "{refused}");
+    // Nothing was put in place of the live databases.
+    assert_eq!(samples(&config.stats.path), 1);
+}
+
+/// An archive gets its name only once it is whole, and never takes one that
+/// is in use.
+#[test]
+fn an_archive_is_named_only_when_it_is_finished() {
+    let dir = tempfile::tempdir().unwrap();
+    let staged = dir.path().join("archive.partial");
+    let output = dir.path().join("kompressor-backup.tar.gz");
+    std::fs::write(&staged, b"whole").unwrap();
+    publish(&staged, &output).unwrap();
+    assert_eq!(std::fs::read(&output).unwrap(), b"whole");
+
+    // Unlinked first, as the scratch directory is: the two names are one file.
+    std::fs::remove_file(&staged).unwrap();
+    std::fs::write(&staged, b"another").unwrap();
+    let error = publish(&staged, &output).unwrap_err().to_string();
+    assert!(error.contains("exists"), "{error}");
+    assert_eq!(std::fs::read(&output).unwrap(), b"whole", "not replaced");
+
+    // And a real backup leaves exactly the archive: no partial file, no
+    // scratch directory a later listing could mistake for one.
+    let config = deployment(dir.path());
+    let backups = dir.path().join("backups");
+    std::fs::create_dir(&backups).unwrap();
+    write_archive(&config, &backups.join("one.tar.gz")).unwrap();
+    let names: Vec<String> = std::fs::read_dir(&backups)
+        .unwrap()
+        .flatten()
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .collect();
+    assert_eq!(names, ["one.tar.gz"]);
+}
+
 #[test]
 fn an_archive_that_cannot_be_trusted_is_refused() {
     let dir = tempfile::tempdir().unwrap();

@@ -20,6 +20,16 @@ impl Config {
                 *value = "<redacted>".to_string();
             }
         }
+        // A fronted MCP server's environment is where its token lives, and it
+        // was printed whole: `GITHUB_TOKEN = "ghp_..."` to anyone who could
+        // read `/v1/config`. The names stay, since which variables a server is
+        // given is the part worth seeing; every value goes, since nothing
+        // here can tell a token from a path.
+        for server in &mut copy.mcp.servers {
+            for value in server.env.values_mut() {
+                *value = "<redacted>".to_string();
+            }
+        }
         toml::to_string_pretty(&copy).unwrap_or_else(|e| format!("# could not render config: {e}"))
     }
 }

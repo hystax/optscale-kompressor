@@ -188,7 +188,19 @@ fn unpack(
         std::io::copy(&mut entry, &mut out).map_err(|error| format!("damaged ({error})"))?;
         unpacked.push((name, path));
     }
-    Ok(())
+    read_to_gzip_end(tar.into_inner()).map_err(|error| format!("damaged ({error})"))
+}
+
+/// Read what is left of the gzip stream, which is what checks it.
+///
+/// `tar` stops at the archive's end marker and gzip only compares its CRC once
+/// the stream has been read to its end, so nothing ever reached the trailer:
+/// a byte changed inside the compressed data that still inflated to the right
+/// length went through as sound. SQLite's integrity check does not cover a
+/// changed byte in a row or a fragment either, and with no `.sha256` beside the
+/// archive that left nothing between the damage and a restore.
+pub(super) fn read_to_gzip_end(mut gzip: impl std::io::Read) -> std::io::Result<()> {
+    std::io::copy(&mut gzip, &mut std::io::sink()).map(|_| ())
 }
 
 /// Check the archive at `archive` as a restore would, and say what is wrong

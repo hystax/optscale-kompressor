@@ -85,3 +85,39 @@ fn a_wait_nobody_came_back_to_is_counted_once_it_is_past_counting() {
     assert!(!keepwarm.worth_sending(WaitKind::Tool, 1, 11, ODDS));
     assert_eq!(keepwarm.watched.lock().unwrap().len(), 1);
 }
+
+/// A streamed response is armed after its last frame has reached the client,
+/// so the client's next request -- and the `cancel` it brings -- can come
+/// first. The timer armed afterwards was for a request the conversation had
+/// already left behind, and nothing stopped it.
+#[test]
+fn a_request_the_client_has_already_moved_past_is_not_armed() {
+    let keepwarm = KeepWarm::default();
+    let began = Instant::now();
+    // Nothing has arrived since: the ordinary case.
+    assert!(!keepwarm.overtaken(7, 3, began));
+
+    // Its own arrival does not overtake it…
+    keepwarm.cancel(7, Some(3));
+    assert!(!keepwarm.overtaken(7, 3, began));
+    // …nor does another conversation that opened the same way, shorter.
+    keepwarm.cancel(7, Some(2));
+    assert!(!keepwarm.overtaken(7, 3, began));
+
+    // The next request in the conversation does.
+    keepwarm.cancel(7, Some(5));
+    assert!(keepwarm.overtaken(7, 3, began));
+    // But not a request that began after it arrived, or one further on.
+    assert!(!keepwarm.overtaken(7, 3, Instant::now() + Duration::from_secs(1)));
+    assert!(!keepwarm.overtaken(7, 5, began));
+    assert!(!keepwarm.overtaken(8, 3, began), "per conversation");
+}
+
+#[test]
+fn the_table_of_latest_requests_is_bounded() {
+    let keepwarm = KeepWarm::default();
+    for conversation in 0..(LATEST_KEPT as u64 * 2 + 10) {
+        keepwarm.cancel(conversation, Some(1));
+    }
+    assert!(keepwarm.latest.lock().unwrap().len() <= LATEST_KEPT);
+}

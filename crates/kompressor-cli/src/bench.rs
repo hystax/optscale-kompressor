@@ -20,7 +20,8 @@ use crate::error::{CliError, CliResult};
 /// Arguments of `kompressor bench replay`.
 pub(crate) struct ReplayArgs {
     pub corpus: PathBuf,
-    pub mode: Mode,
+    /// As asked for on the command line; `None` leaves it to the config.
+    pub mode: Option<Mode>,
     /// Configuration whose `[engine]` section the replay runs under.
     pub config: Option<PathBuf>,
     pub save: Option<PathBuf>,
@@ -73,7 +74,12 @@ pub(crate) fn replay_corpus(args: ReplayArgs) -> CliResult {
         None => kompressor_core::Config::default(),
     };
     let options = EngineOptions {
-        mode: args.mode,
+        // The flag when given, the file's own mode when not. The flag used to
+        // carry a default, so it always had a value and always won: a config
+        // that set `engine.mode = "aggressive"` recorded a recoverable
+        // baseline, which is the "two runs meant to differ are identical"
+        // failure this function exists to prevent.
+        mode: args.mode.unwrap_or(config.engine.mode),
         ..config.engine
     };
 

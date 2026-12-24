@@ -296,6 +296,29 @@ fn a_later_read_supersedes_only_what_it_contains() {
     assert_eq!(decide_reads(&pair(WHOLE, WHOLE), &SUPERSEDED_ONLY).len(), 1);
 }
 
+/// A repeat read can come back as a stub that sends the model to the earlier
+/// result. Judged on the range it asked for, that stub superseded the only
+/// copy of the content.
+#[test]
+fn a_later_read_that_came_back_smaller_supersedes_nothing() {
+    let stub = LedgerMessage {
+        bytes: 120,
+        ..call("Read", "a.rs", WHOLE)
+    };
+    let messages = [call("Read", "a.rs", WHOLE), stub];
+    assert_eq!(first(&messages, &SUPERSEDED_ONLY), None);
+
+    // The same size, or larger, still covers it.
+    let grown = LedgerMessage {
+        bytes: 10_001,
+        ..call("Read", "a.rs", WHOLE)
+    };
+    assert_eq!(
+        first(&[call("Read", "a.rs", WHOLE), grown], &SUPERSEDED_ONLY),
+        Some(ReadDecision::Superseded)
+    );
+}
+
 #[test]
 fn superseding_needs_the_same_file_a_successful_read_and_the_setting() {
     let other_file = [call("Read", "a.rs", WHOLE), call("Read", "b.rs", WHOLE)];

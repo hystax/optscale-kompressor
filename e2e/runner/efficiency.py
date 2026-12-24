@@ -5,7 +5,7 @@ import json
 import os
 from collections import defaultdict
 
-from .checks import MODES, check, notes
+from .checks import MODES, check
 from .refs import compress_raw, detect
 
 CORPUS = os.environ.get("CORPUS", "/corpus/corpus.jsonl.gz")
@@ -217,8 +217,10 @@ def efficiency(floors: dict) -> None:
     """
     print("\ncompression efficiency (chars removed, by detected type)")
     if not os.path.exists(CORPUS):
-        notes.append(f"corpus not mounted at {CORPUS}; efficiency was not measured")
-        print(f"  \033[33mskipped\033[0m no corpus at {CORPUS}")
+        # A failure, not a note. compose.yaml always mounts the corpus, so its
+        # absence is a broken harness, and as a note it turned every floor in
+        # floors.json into something the suite passed without measuring.
+        check(False, "the corpus is mounted", f"nothing at {CORPUS}; no floor was measured")
         return
 
     payloads = []
@@ -292,19 +294,26 @@ def efficiency(floors: dict) -> None:
     for key, floor in sorted(floors.items()):
         kind, _, mode = key.partition("@")
         if mode not in MODES:
+            check(False, f"floor {key} names a mode", f"not one of {', '.join(MODES)}")
             continue
         if kind == "ALL":
             chars_in, chars_out = overall[mode]
         elif kind.startswith("size:"):
             band = kind[len("size:"):]
             if band not in bands:
-                notes.append(f"floor {key} names a size band this corpus produced none of")
+                check(False, f"{kind} @ {mode} >= {floor:.2f}%",
+                      "the corpus produced no payload in this size band")
                 continue
             chars_in, chars_out = bands[band][mode]
         elif kind in totals:
             chars_in, chars_out = totals[kind][mode]
         else:
-            notes.append(f"floor {key} names a type this corpus produced none of")
+            # A floor nothing was measured against has not been met. As a note
+            # this let a detector that stopped recognising a type -- or a
+            # /v1/detect that stopped answering -- retire every per-type floor
+            # at once while the suite stayed green.
+            check(False, f"{kind} @ {mode} >= {floor:.2f}%",
+                  "the corpus produced no payload of this type")
             continue
         pct = 100.0 * (chars_in - chars_out) / chars_in if chars_in else 0.0
         check(pct >= floor, f"{kind} @ {mode} >= {floor:.2f}%", f"measured {pct:.2f}%")

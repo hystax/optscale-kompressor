@@ -253,3 +253,42 @@ fn the_same_table_compresses_to_the_same_bytes() {
         );
     }
 }
+
+/// The omitted rows lie between the kept run and the last row, and the marker
+/// has to stand there. After the last row it read as a gap trailing the
+/// table, with the last row adjacent to the ninth.
+#[test]
+fn the_marker_stands_where_the_omitted_rows_were() {
+    let markdown = {
+        let mut lines = vec![
+            "| id | region | status |".to_string(),
+            "| --- | --- | --- |".to_string(),
+        ];
+        lines.extend((0..60).map(|i| format!("| {i} | eu-west-{} | active |", i % 4)));
+        lines.join("\n")
+    };
+    for content in [csv_table(60), markdown] {
+        let out = crush_tabular(
+            &content,
+            &EngineOptions::default(),
+            &Context::default(),
+            &mut refs(),
+        )
+        .unwrap();
+        let lines: Vec<&str> = out.lines().collect();
+        let marker = lines
+            .iter()
+            .position(|line| line.contains("rows omitted"))
+            .expect("a marker");
+        assert_eq!(marker, lines.len() - 2, "one row follows it: {out}");
+        assert_eq!(
+            lines.last(),
+            content.lines().last().as_ref(),
+            "and it is the table's last: {out}"
+        );
+        // Every kept row before the marker is a row of the original, in order
+        // and from its front.
+        let original: Vec<&str> = content.lines().collect();
+        assert_eq!(lines[..marker], original[..marker], "{out}");
+    }
+}

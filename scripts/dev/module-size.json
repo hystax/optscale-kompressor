@@ -4,7 +4,7 @@
     "reason": "The command dispatch: one arm per subcommand, no logic of its own."
   },
   "function crates/kompressor-core/src/config/env.rs::apply_proxy_field": {
-    "lines": 224,
+    "lines": 206,
     "reason": "One match arm per environment key, two lines each; tests/fixtures/keys.txt covers the keys."
   },
   "function crates/kompressor-core/src/config/env.rs::apply_structured": {

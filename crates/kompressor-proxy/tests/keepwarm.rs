@@ -351,6 +351,35 @@ async fn a_one_hour_request_is_not_kept_warm() {
     assert!(pings(&harness).await.is_empty());
 }
 
+/// The same when it is the client that asked for the hour. Only requests this
+/// proxy had upgraded itself were skipped, so a client writing `"ttl": "1h"`
+/// on its own markers was pinged every interval to refresh entries that had
+/// most of an hour left.
+#[tokio::test]
+async fn a_request_the_client_marked_for_an_hour_is_not_kept_warm() {
+    let harness = keeping_warm(3).await;
+    answering(&harness, "tool_use", 4000).await;
+    let mut body = conversation(1);
+    fn to_an_hour(value: &mut serde_json::Value) {
+        match value {
+            serde_json::Value::Object(object) => {
+                if let Some(marker) = object.get_mut("cache_control") {
+                    *marker = json!({"type": "ephemeral", "ttl": "1h"});
+                }
+                object.values_mut().for_each(to_an_hour);
+            }
+            serde_json::Value::Array(items) => items.iter_mut().for_each(to_an_hour),
+            _ => {}
+        }
+    }
+    to_an_hour(&mut body);
+    assert!(body.to_string().contains("\"1h\""), "the fixture is marked");
+    harness.post("/v1/messages", &body).await;
+    tokio::time::sleep(INTERVAL * 3).await;
+    assert!(pings(&harness).await.is_empty());
+    assert_eq!(harness.state.keepwarm().armed(), 0);
+}
+
 #[tokio::test]
 async fn a_request_with_no_cache_marker_is_not_kept_warm() {
     // Nothing was written to the cache, so a ping would only read the whole

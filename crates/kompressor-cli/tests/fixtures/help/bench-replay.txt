@@ -4,7 +4,7 @@ Usage: kompressor bench replay [OPTIONS] --corpus <CORPUS>
 
 Options:
       --corpus <CORPUS>    Corpus file, JSON lines, gzipped or plain
-      --mode <MODE>        [default: recoverable]
+      --mode <MODE>        Compression mode. Defaults to the `engine.mode` of `--config` when one is given, and to recoverable otherwise
       --save <SAVE>        Record this run as a baseline
       --compare <COMPARE>  Check this run against a recorded baseline; exits 3 on a regression
       --check-determinism  Re-compress every payload to prove the bytes are stable

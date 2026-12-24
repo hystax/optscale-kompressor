@@ -56,16 +56,7 @@ pub fn crush_tabular(
     // rewrite quoting the model can see.
     let (kept, omitted) = select(&lines[1..], opts);
     let mut out: Vec<String> = vec![lines[0].to_string()];
-    out.extend(kept.into_iter().map(str::to_string));
-    if !omitted.is_empty() {
-        out.push(omission_marker(
-            "row",
-            omitted.len(),
-            &join_lines(&omitted),
-            refs,
-            "",
-        ));
-    }
+    append_rows(&mut out, kept, &omitted, refs);
     let result = join_lines(&out);
     (chars_len(&result) < chars_len(content)).then_some(result)
 }
@@ -122,18 +113,34 @@ fn crush_markdown(
     }
     let (kept, omitted) = select(&lines[2..], opts);
     let mut out: Vec<String> = lines[..2].iter().map(|l| (*l).to_string()).collect();
-    out.extend(kept.into_iter().map(str::to_string));
-    if !omitted.is_empty() {
-        out.push(omission_marker(
-            "row",
-            omitted.len(),
-            &join_lines(&omitted),
-            refs,
-            "",
-        ));
-    }
+    append_rows(&mut out, kept, &omitted, refs);
     let result = join_lines(&out);
     (chars_len(&result) < chars_len(content)).then_some(result)
+}
+
+/// The kept rows, with the marker where the rows it stands for were.
+///
+/// [`select`] keeps a run from the front and the last row, so what it omits is
+/// one run between the two, and that is where the marker goes. It used to be
+/// pushed after everything: header, rows 1 to 9, row 500, then "490 rows
+/// omitted" -- which reads as row 500 following row 9 and the gap trailing the
+/// table. The log compressor moved its markers in place for the same
+/// misreading. It also left the gutter lift matching the last row forward
+/// from the head, onto whichever omitted row happened to repeat its text.
+fn append_rows(out: &mut Vec<String>, kept: Vec<&str>, omitted: &[&str], refs: &mut RefCollector) {
+    let Some((last, head)) = kept.split_last().filter(|_| !omitted.is_empty()) else {
+        out.extend(kept.into_iter().map(str::to_string));
+        return;
+    };
+    out.extend(head.iter().map(|row| (*row).to_string()));
+    out.push(omission_marker(
+        "row",
+        omitted.len(),
+        &join_lines(omitted),
+        refs,
+        "",
+    ));
+    out.push((*last).to_string());
 }
 
 /// Split body rows into `(kept, omitted)`.

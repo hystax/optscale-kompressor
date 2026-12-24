@@ -72,6 +72,24 @@ pub(crate) fn run(
         .duration_since(UNIX_EPOCH)
         .map(|since| since.as_millis() as i64)
         .unwrap_or(0);
+    // Rotation is a directory's. With no `--out` that is the current one,
+    // which is where the archive goes; `--keep` was ignored there without a
+    // word, so a cron line of `cd /var/backups && kompressor backup --keep 7`
+    // kept everything until the disk was full. An archive named outright is
+    // nobody's rotation, and asking for one is a mistake worth hearing about
+    // before the backup rather than never.
+    let rotate_in: Option<PathBuf> = match (keep, out) {
+        (None, _) => None,
+        (Some(_), None) => Some(PathBuf::from(".")),
+        (Some(_), Some(path)) if path.is_dir() => Some(path.to_path_buf()),
+        (Some(_), Some(path)) => {
+            return Err(CliError::Usage(format!(
+                "--keep rotates a directory, and --out {} names a single file; \
+                 give --out a directory or drop --keep",
+                path.display()
+            )));
+        }
+    };
     let archive = destination(out, now_ms);
     if archive.exists() {
         return Err(CliError::Usage(format!(
@@ -110,12 +128,9 @@ pub(crate) fn run(
             },
         )
         .unwrap_or(false);
-    // Only once the new archive is written and checked, and only in a
-    // directory: an archive named outright is nobody's rotation.
-    let removed = match (keep, archive.parent()) {
-        (Some(keep), Some(dir)) if out.is_some_and(Path::is_dir) => {
-            backup::prune_archives(dir, keep, now_ms)
-        }
+    // Only once the new archive is written and checked.
+    let removed = match (keep, &rotate_in) {
+        (Some(keep), Some(dir)) => backup::prune_archives(dir, keep, now_ms),
         _ => Vec::new(),
     };
     if json {

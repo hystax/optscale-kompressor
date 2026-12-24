@@ -108,6 +108,19 @@ def redact(text):
     return text
 
 
+def printable_cmd(cmd_str, api_key=""):
+    """The harbor command as it may be shown or stored: no key in it.
+
+    Pattern redaction alone is not enough here. The key is substituted into the
+    command verbatim, and a virtual key need not look like `sk-...` at all, so
+    the exact value is removed as well as anything secret-shaped.
+    """
+    text = redact(cmd_str)
+    if api_key and len(api_key) >= 8:
+        text = text.replace(api_key, "REDACTED")
+    return text
+
+
 def redact_file(path):
     """Rewrite a file in place with secrets redacted. Returns True if changed.
 
@@ -730,7 +743,9 @@ def harbor_run(krs, cfg):
     tool = re.search(r'^retrieve_tool\s*=\s*"([^"]+)"', krs.effective or "", re.M)
     print(f"  proxy  -> upstream {cfg.upstream}  mode={cfg.mode}  "
           f"retrieve_tool={tool.group(1) if tool else 'unknown'}")
-    print("  $ " + cmd_str)
+    # Redacted: by here `{vk}` has been substituted, so the raw string carries
+    # the provider key into scrollback, a tee'd log and ab.py's ledger tail.
+    print("  $ " + printable_cmd(cmd_str, cfg.api_key))
     start = int(time.time())
     subprocess.run(cmd, env=run_env, check=False)
     end = int(time.time())
@@ -2050,7 +2065,7 @@ def main():
         "effective_config_toml": effective,
         "server_config": server_config,
         "agent_base_url": krs.agent_base,
-        "harbor_cmd": redact(cmd_str),
+        "harbor_cmd": printable_cmd(cmd_str, cfg.api_key),
         "window": window,
         "selftest": selftest,
         "proxy_preflight": proxy_preflight,
@@ -2085,6 +2100,17 @@ def self_test():
         ran += 1
         if got != want:
             failures.append(f"{name}: got {got!r}, want {want!r}")
+
+    # The command line is printed and stored after the key has been substituted
+    # into it. It was printed raw once: the whole key in scrollback and in the
+    # ledger tail ab.py keeps on failure.
+    shaped = "sk-ant-" + "a1B2" * 8
+    check("a secret-shaped key is not shown in the command",
+          printable_cmd(f"harbor run --ae ANTHROPIC_API_KEY={shaped} -m x", shaped),
+          "harbor run --ae ANTHROPIC_API_KEY=sk-ant-REDACTED -m x")
+    check("a key of no known shape is not shown either",
+          printable_cmd("harbor run --ae OPENAI_API_KEY=vk_0123456789abcdef", "vk_0123456789abcdef"),
+          "harbor run --ae OPENAI_API_KEY=REDACTED")
 
     # A real loss: the prefix shrank, same conversation, no rounds in between.
     real = [

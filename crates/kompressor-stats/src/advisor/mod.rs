@@ -234,17 +234,21 @@ impl StatsReader {
         let mut lapse_tokens = 0i64;
         let mut lapses = 0u64;
         let mut lapsed: HashSet<&str> = HashSet::new();
+        // Client turns only. A keep-warm ping that arrives late and finds the
+        // prefix gone writes it again, and the turn after it reads warm, so
+        // there is nothing for recompaction to act on -- and the cost it is
+        // set against below is the clients' alone. Counted, a deployment's
+        // late pings carried this setting over its bar on expiries it could
+        // do nothing about.
         for loss in source
             .losses
             .iter()
-            .filter(|loss| loss.cause == Cause::TtlExpiry)
+            .filter(|loss| loss.cause == Cause::TtlExpiry && !loss.keep_warm)
         {
             lapses += 1;
             lapse_cost += loss.cost;
             lapse_tokens += loss.lost_tokens;
-            if !loss.keep_warm {
-                lapsed.insert(loss.request_id.as_str());
-            }
+            lapsed.insert(loss.request_id.as_str());
         }
 
         let mut sums = Sums::default();

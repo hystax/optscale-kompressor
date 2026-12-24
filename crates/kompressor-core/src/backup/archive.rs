@@ -404,16 +404,65 @@ pub fn write_archive(config: &Config, output: &Path) -> Result<Manifest, CoreErr
         // the umask.
         options.mode(0o600);
     }
-    // Opened here, apart from the writing: a file that was already there
-    // fails this and is left alone, while one this call created is removed
-    // if writing it fails.
-    let file = options.open(output)?;
-    let written = pack(&manifest, &copies, file);
-    if written.is_err() {
-        let _ = std::fs::remove_file(output);
-    }
+    // Written under a scratch name and given its own only once it is whole.
+    // Streamed straight into `output`, an archive a kill, an OOM or a power
+    // cut interrupted was left truncated under a name that says "backup": the
+    // schedule counted it as the newest and put the next real one off by a
+    // whole interval, the S3 sync checksummed the truncated bytes and uploaded
+    // them as complete, and remote pruning then removed good archives to make
+    // room for it. A partial file in the scratch directory is none of those
+    // things, and is swept with the directory.
+    let staged = scratch.0.join("archive.partial");
+    let written = options
+        .open(&staged)
+        .map_err(CoreError::from)
+        .and_then(|file| pack(&manifest, &copies, file))
+        .and_then(|()| publish(&staged, output));
     written?;
     Ok(manifest)
+}
+
+/// Give a finished archive its name. Never replaces a file: a backup that
+/// would land on an existing one fails, as it did when it was created in
+/// place.
+pub(super) fn publish(staged: &Path, output: &Path) -> Result<(), CoreError> {
+    match std::fs::hard_link(staged, output) {
+        Ok(()) => {}
+        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
+            return Err(error.into());
+        }
+        // A filesystem with no hard links. `rename` replaces, so the check is
+        // made by hand; the window between the two is the cost of running on
+        // such a filesystem, and the scheduled path names archives by the
+        // second.
+        Err(_) => {
+            match output.symlink_metadata() {
+                Ok(_) => {
+                    return Err(std::io::Error::new(
+                        std::io::ErrorKind::AlreadyExists,
+                        format!("{} already exists", output.display()),
+                    )
+                    .into());
+                }
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                Err(error) => return Err(error.into()),
+            }
+            std::fs::rename(staged, output)?;
+        }
+    }
+    // The name is what has to survive a crash now, and it lives in the
+    // directory. Best effort: not every platform can open one.
+    if let Some(parent) = output.parent() {
+        let parent = if parent.as_os_str().is_empty() {
+            Path::new(".")
+        } else {
+            parent
+        };
+        if let Ok(dir) = File::open(parent) {
+            let _ = dir.sync_all();
+        }
+    }
+    Ok(())
 }
 
 /// Tar and gzip the manifest and the snapshots into `file`.

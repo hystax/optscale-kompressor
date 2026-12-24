@@ -11,7 +11,7 @@ use tokio::sync::mpsc::Sender;
 use super::ours::{
     ChatFilter, OurCalls, belongs_to_our_call, filter_our_chat_calls, opens_client_call, scrub,
 };
-use super::pull::{Pull, next_chunk};
+use super::pull::{Pull, next_chunk_since};
 use super::turn::{Signal, StreamTurn};
 use super::turn_chat::ChatCompletion;
 use super::usage::{frame_stop_reason, frame_usage, observe_terminal};
@@ -55,6 +55,9 @@ struct Round<'a> {
     // A call of the client's seen after hand-over; see passthrough.
     foreign_seen: bool,
     held_since: std::time::Instant,
+    // When the client was last sent a keepalive during this hold, or when
+    // the hold began. Kept here because one read returns per upstream chunk.
+    last_beat: tokio::time::Instant,
     first_byte: Option<std::time::Instant>,
 }
 
@@ -98,6 +101,7 @@ impl StreamRelay {
             our_items: OurCalls::default(),
             foreign_seen: false,
             held_since: std::time::Instant::now(),
+            last_beat: tokio::time::Instant::now(),
             first_byte: None,
         };
         if self.log_payloads {
@@ -154,13 +158,14 @@ impl StreamRelay {
         }
         .filter(|bound| !bound.is_zero())
         .map(|bound| tokio::time::Instant::from_std(round.held_since + bound));
-        match next_chunk(
+        match next_chunk_since(
             stream,
             round.tx,
             self.keepalive,
             silent,
             intercepting,
             bound,
+            &mut round.last_beat,
         )
         .await
         {

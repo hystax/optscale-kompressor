@@ -68,6 +68,31 @@ impl Config {
                 ));
             }
         }
+        if self.auth.mode == AuthMode::ApiKeys {
+            // The empty tenant is the anonymous one: the namespace the proxy
+            // files every missing or unknown credential under. A key entry
+            // whose `tenant` line was forgotten put a paying tenant's fragments
+            // there, where a handle alone retrieves them.
+            let mut seen = std::collections::HashSet::new();
+            for key in &self.auth.keys {
+                if key.tenant.trim().is_empty() {
+                    return Err(ConfigError::Invalid(
+                        "an auth key has no tenant; the empty tenant is the anonymous one, \
+                         shared with every caller that presents no key"
+                            .into(),
+                    ));
+                }
+                // Lookup takes the first match, so the second of two entries
+                // sharing a key value silently became the first one's tenant.
+                if !seen.insert(key.key.as_str()) {
+                    return Err(ConfigError::Invalid(format!(
+                        "the auth key for tenant {:?} is also another entry's key; \
+                         each key must name exactly one tenant",
+                        key.tenant
+                    )));
+                }
+            }
+        }
         for upstream in &self.proxy.upstreams {
             validate_upstream_url(
                 &upstream.base_url,

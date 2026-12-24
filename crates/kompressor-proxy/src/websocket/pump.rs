@@ -63,21 +63,72 @@ pub(super) struct Session {
     pub(super) provider: String,
 }
 
-/// Dial the upstream and move frames both ways until one side closes.
-pub(super) async fn pump(
-    client: WebSocket,
+/// The upstream's end of a relayed session.
+pub(super) type UpstreamSocket =
+    tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
+
+/// Why the upstream could not be dialled.
+pub(super) enum DialError {
+    /// It answered the handshake with something other than 101: the status,
+    /// and the `Retry-After` it sent with it, if any.
+    Refused(http::StatusCode, Option<HeaderValue>),
+    /// It could not be reached, or did not answer in time.
+    Unreachable(String),
+}
+
+/// Open the upstream's websocket, no longer than `within` (zero: unbounded).
+///
+/// Done before the client's own upgrade is accepted, so that what the upstream
+/// says can still be said to the client. Accepted first, the client had its
+/// 101 before the dial began: an upstream that answers the handshake with
+/// 401, 429 or -- having no websocket on that path at all -- 404 or 405 was a
+/// session that opened and dropped with no reason given, on every attempt,
+/// where the status is what tells a client to fall back to HTTPS. And the dial
+/// had no bound, so an upstream that accepted nothing held the open socket
+/// until the operating system gave up on it.
+pub(super) async fn dial(
     url: &str,
     headers: Vec<(HeaderName, HeaderValue)>,
-    request_id: &str,
-    session: &Session,
-) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    within: std::time::Duration,
+) -> Result<UpstreamSocket, DialError> {
+    use tokio_tungstenite::tungstenite::Error;
     let mut request =
-        tokio_tungstenite::tungstenite::client::IntoClientRequest::into_client_request(url)?;
+        tokio_tungstenite::tungstenite::client::IntoClientRequest::into_client_request(url)
+            .map_err(|error| DialError::Unreachable(error.to_string()))?;
     for (name, value) in headers {
         request.headers_mut().insert(name, value);
     }
+    let connecting = tokio_tungstenite::connect_async(request);
+    let connected = if within.is_zero() {
+        connecting.await
+    } else {
+        match tokio::time::timeout(within, connecting).await {
+            Ok(connected) => connected,
+            Err(_) => {
+                return Err(DialError::Unreachable(format!(
+                    "no websocket handshake from the upstream within {within:?}"
+                )));
+            }
+        }
+    };
+    match connected {
+        Ok((upstream, _response)) => Ok(upstream),
+        Err(Error::Http(response)) => Err(DialError::Refused(
+            response.status(),
+            response.headers().get(http::header::RETRY_AFTER).cloned(),
+        )),
+        Err(error) => Err(DialError::Unreachable(error.to_string())),
+    }
+}
 
-    let (upstream, _response) = tokio_tungstenite::connect_async(request).await?;
+/// Move frames both ways until one side closes.
+pub(super) async fn pump(
+    client: WebSocket,
+    upstream: UpstreamSocket,
+    url: &str,
+    request_id: &str,
+    session: &Session,
+) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     tracing::info!(request_id = %request_id, %url, "websocket relay open");
 
     let (mut client_tx, mut client_rx) = client.split();

@@ -232,6 +232,42 @@ fn bench_replay_still_reads_an_explicit_config() {
         .failure();
 }
 
+/// The file's `engine.mode` is part of that configuration. `--mode` carried a
+/// default, so it always had a value and always overrode the file: a replay
+/// under an aggressive config recorded a recoverable baseline.
+#[test]
+fn bench_replay_runs_in_the_mode_its_config_names_unless_told_otherwise() {
+    let dir = tempfile::tempdir().unwrap();
+    let (corpus, _) = regression_fixture(dir.path());
+    let config = write(
+        dir.path(),
+        "aggressive.toml",
+        "[engine]\nmode = \"aggressive\"\n",
+    );
+    let mode_of = |extra: &[&str]| {
+        let output = kompressor()
+            .args(["bench", "replay", "--json", "--corpus"])
+            .arg(&corpus)
+            .args(extra)
+            .assert()
+            .success()
+            .get_output()
+            .stdout
+            .clone();
+        serde_json::from_slice::<serde_json::Value>(&output).expect("replay --json is JSON")
+            ["engine"]["mode"]
+            .clone()
+    };
+    let config = config.to_str().unwrap();
+    assert_eq!(mode_of(&[]), "recoverable", "the compiled-in default");
+    assert_eq!(mode_of(&["--config", config]), "aggressive");
+    assert_eq!(
+        mode_of(&["--config", config, "--mode", "lossless"]),
+        "lossless",
+        "the flag still wins when it is given"
+    );
+}
+
 /// An explicit `--config` is the whole configuration: the environment cannot
 /// move it. Reproduced in the 2026-11-11 review — `min_compress_chars = 512`
 /// in the file and an ambient `KOMPRESSOR_MIN_COMPRESS_CHARS=1000000` made a

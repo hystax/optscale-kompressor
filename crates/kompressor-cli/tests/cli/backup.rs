@@ -333,6 +333,57 @@ fn backup_keep_rotates_the_directory_it_writes_into() {
     assert_eq!(left[3], "notes.txt");
 }
 
+/// With no `--out` the archive goes to the current directory, and `--keep`
+/// did nothing there and said nothing: `cd /var/backups && kompressor backup
+/// --keep 7` from cron kept every archive it ever wrote.
+#[test]
+fn backup_keep_rotates_the_current_directory_when_no_out_is_given() {
+    let dir = scratch_dir();
+    let config = on_disk_deployment(&dir);
+    let cwd = dir.join("backups");
+    std::fs::create_dir(&cwd).unwrap();
+    for stale in [
+        "kompressor-backup-20200101-000000.tar.gz",
+        "kompressor-backup-20210101-000000.tar.gz",
+    ] {
+        std::fs::write(cwd.join(stale), b"old").unwrap();
+    }
+    let report = json_of(
+        &run_in(&cwd)
+            .args(["backup", "--json", "--keep", "1", "--config"])
+            .arg(&config)
+            .assert()
+            .success(),
+    );
+    assert_eq!(
+        report["removed"],
+        serde_json::json!([
+            "kompressor-backup-20210101-000000.tar.gz",
+            "kompressor-backup-20200101-000000.tar.gz"
+        ])
+    );
+    let left = std::fs::read_dir(&cwd).unwrap().count();
+    assert_eq!(left, 2, "the new archive and its checksum");
+}
+
+/// An archive named outright is nobody's rotation. Asking for one is refused
+/// before anything is written, rather than accepted and ignored.
+#[test]
+fn backup_keep_with_a_single_file_out_is_a_usage_error() {
+    let dir = scratch_dir();
+    let config = on_disk_deployment(&dir);
+    let out = dir.join("one.tar.gz");
+    run_in(&dir)
+        .args(["backup", "--keep", "3", "--config"])
+        .arg(&config)
+        .arg("--out")
+        .arg(&out)
+        .assert()
+        .failure()
+        .stderr(predicates::str::contains("--keep"));
+    assert!(!out.exists(), "nothing was written");
+}
+
 /// How many fragments the store at `path` holds.
 fn fragments(dir: &Path, config: &Path) -> u64 {
     let status = json_of(
