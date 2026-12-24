@@ -1048,6 +1048,115 @@ async fn a_tenants_configured_mode_applies_when_the_request_names_none() {
 }
 
 #[tokio::test]
+async fn a_lowercase_bearer_scheme_resolves_the_same_tenant_as_the_canonical_one() {
+    use kompressor_core::config::{ApiKey, AuthConfig, AuthMode};
+
+    let harness = Harness::with(|config| {
+        config.auth = AuthConfig {
+            mode: AuthMode::ApiKeys,
+            keys: vec![ApiKey {
+                key: "sk-team-a".into(),
+                tenant: "team-a".into(),
+                enabled: true,
+                mode: Some(kompressor_engine::Mode::Aggressive),
+            }],
+            secret: String::new(),
+        };
+    })
+    .await;
+    answering(&harness).await;
+
+    let reply = harness
+        .post_with(
+            "/v1/chat/completions",
+            &chat_body(&log_payload(400)),
+            &[("authorization", "bearer sk-team-a")],
+        )
+        .await;
+
+    assert_eq!(
+        reply.header("x-kompressor-mode"),
+        "aggressive",
+        "a lowercase bearer key must resolve its tenant"
+    );
+    assert_eq!(harness.failopen.count(Stage::Auth), 0);
+}
+
+#[tokio::test]
+async fn a_lowercase_bearer_scheme_split_by_a_tab_resolves_the_tenant() {
+    use kompressor_core::config::{ApiKey, AuthConfig, AuthMode};
+
+    let harness = Harness::with(|config| {
+        config.auth = AuthConfig {
+            mode: AuthMode::ApiKeys,
+            keys: vec![ApiKey {
+                key: "sk-team-a".into(),
+                tenant: "team-a".into(),
+                enabled: true,
+                mode: Some(kompressor_engine::Mode::Aggressive),
+            }],
+            secret: String::new(),
+        };
+    })
+    .await;
+    answering(&harness).await;
+
+    let reply = harness
+        .post_with(
+            "/v1/chat/completions",
+            &chat_body(&log_payload(400)),
+            &[("authorization", "bearer\tsk-team-a")],
+        )
+        .await;
+
+    assert_eq!(
+        reply.header("x-kompressor-mode"),
+        "aggressive",
+        "a lowercase bearer key must resolve its tenant"
+    );
+    assert_eq!(harness.failopen.count(Stage::Auth), 0);
+}
+
+#[tokio::test]
+async fn an_authorization_value_without_a_bearer_key_resolves_no_tenant() {
+    use kompressor_core::config::{ApiKey, AuthConfig, AuthMode};
+
+    let harness = Harness::with(|config| {
+        config.auth = AuthConfig {
+            mode: AuthMode::ApiKeys,
+            keys: vec![ApiKey {
+                key: "sk-team-a".into(),
+                tenant: "team-a".into(),
+                enabled: true,
+                mode: Some(kompressor_engine::Mode::Aggressive),
+            }],
+            secret: String::new(),
+        };
+    })
+    .await;
+    answering(&harness).await;
+
+    // a bare key, another scheme, and a truncated `bearer` are not Bearer
+    // credentials; none may resolve the tenant
+    let values = ["sk-team-a", "Basic sk-team-a", "bearer", "bearer   "];
+    for value in values {
+        let reply = harness
+            .post_with(
+                "/v1/chat/completions",
+                &chat_body(&log_payload(400)),
+                &[("authorization", value)],
+            )
+            .await;
+        assert_ne!(
+            reply.header("x-kompressor-mode"),
+            "aggressive",
+            "{value:?} must not resolve the team-a tenant"
+        );
+    }
+    assert_eq!(harness.failopen.count(Stage::Auth), values.len() as u64);
+}
+
+#[tokio::test]
 async fn a_credential_the_proxy_cannot_resolve_costs_attribution_and_not_the_request() {
     use kompressor_core::config::{AuthConfig, AuthMode};
 
