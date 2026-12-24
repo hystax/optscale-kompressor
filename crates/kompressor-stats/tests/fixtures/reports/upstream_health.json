@@ -1,0 +1,1148 @@
+{
+  "tenant": "acme",
+  "from_ms": 1700524800000,
+  "to_ms": 1700697600000,
+  "bucket_ms": 2880000,
+  "truncated": false,
+  "totals": {
+    "requests": 317,
+    "ok": 266,
+    "redirect": 6,
+    "client_error": 2,
+    "rate_limited": 14,
+    "server_error": 21,
+    "no_status": 6,
+    "failed": 47,
+    "retried": 45,
+    "pings": 84
+  },
+  "error_share": 0.14826498422712933,
+  "upstream_ms": {
+    "samples": 297,
+    "p50": 1520.588,
+    "p95": 4453.498,
+    "p99": 4673.421,
+    "max": 4696.041
+  },
+  "by_upstream": [
+    {
+      "upstream": "https://api.openai.com",
+      "model": "gpt-5.5",
+      "mix": {
+        "requests": 67,
+        "ok": 43,
+        "redirect": 0,
+        "client_error": 0,
+        "rate_limited": 8,
+        "server_error": 10,
+        "no_status": 6,
+        "failed": 24,
+        "retried": 25,
+        "pings": 14
+      },
+      "error_share": 0.3582089552238806,
+      "upstream_ms": {
+        "samples": 67,
+        "p50": 914.125,
+        "p95": 4503.527,
+        "p99": 4676.291,
+        "max": 4676.291
+      },
+      "total_ms": {
+        "samples": 53,
+        "p50": 1740.659,
+        "p95": 4697.322,
+        "p99": 4708.519,
+        "max": 4708.519
+      }
+    },
+    {
+      "upstream": "https://api.anthropic.com",
+      "model": "",
+      "mix": {
+        "requests": 62,
+        "ok": 47,
+        "redirect": 6,
+        "client_error": 2,
+        "rate_limited": 2,
+        "server_error": 3,
+        "no_status": 0,
+        "failed": 7,
+        "retried": 4,
+        "pings": 14
+      },
+      "error_share": 0.11290322580645161,
+      "upstream_ms": {
+        "samples": 46,
+        "p50": 1596.051,
+        "p95": 4551.06,
+        "p99": 4696.041,
+        "max": 4696.041
+      },
+      "total_ms": {
+        "samples": 48,
+        "p50": 1601.088,
+        "p95": 4595.191000000001,
+        "p99": 4732.546,
+        "max": 4732.546
+      }
+    },
+    {
+      "upstream": "https://api.anthropic.com",
+      "model": "claude-opus-5-5",
+      "mix": {
+        "requests": 50,
+        "ok": 47,
+        "redirect": 0,
+        "client_error": 0,
+        "rate_limited": 0,
+        "server_error": 3,
+        "no_status": 0,
+        "failed": 7,
+        "retried": 4,
+        "pings": 14
+      },
+      "error_share": 0.14,
+      "upstream_ms": {
+        "samples": 46,
+        "p50": 1593.208,
+        "p95": 4206.641,
+        "p99": 4673.256,
+        "max": 4673.256
+      },
+      "total_ms": {
+        "samples": 36,
+        "p50": 2125.4860000000003,
+        "p95": 4517.089,
+        "p99": 4708.4980000000005,
+        "max": 4708.4980000000005
+      }
+    },
+    {
+      "upstream": "https://api.anthropic.com",
+      "model": "claude-sonnet-5-5",
+      "mix": {
+        "requests": 46,
+        "ok": 43,
+        "redirect": 0,
+        "client_error": 0,
+        "rate_limited": 2,
+        "server_error": 1,
+        "no_status": 0,
+        "failed": 3,
+        "retried": 4,
+        "pings": 14
+      },
+      "error_share": 0.06521739130434782,
+      "upstream_ms": {
+        "samples": 46,
+        "p50": 1464.91,
+        "p95": 4453.498,
+        "p99": 4653.537,
+        "max": 4653.537
+      },
+      "total_ms": {
+        "samples": 32,
+        "p50": 2534.757,
+        "p95": 4604.446,
+        "p99": 4694.162,
+        "max": 4694.162
+      }
+    },
+    {
+      "upstream": "https://bedrock.example",
+      "model": "claude-haiku-5-5",
+      "mix": {
+        "requests": 46,
+        "ok": 43,
+        "redirect": 0,
+        "client_error": 0,
+        "rate_limited": 0,
+        "server_error": 3,
+        "no_status": 0,
+        "failed": 3,
+        "retried": 4,
+        "pings": 14
+      },
+      "error_share": 0.06521739130434782,
+      "upstream_ms": {
+        "samples": 46,
+        "p50": 1604.575,
+        "p95": 4373.408,
+        "p99": 4629.445,
+        "max": 4629.445
+      },
+      "total_ms": {
+        "samples": 32,
+        "p50": 2846.896,
+        "p95": 4477.799,
+        "p99": 4694.389999999999,
+        "max": 4694.389999999999
+      }
+    },
+    {
+      "upstream": "https://openrouter.ai",
+      "model": "gpt-5.5-codex",
+      "mix": {
+        "requests": 46,
+        "ok": 43,
+        "redirect": 0,
+        "client_error": 0,
+        "rate_limited": 2,
+        "server_error": 1,
+        "no_status": 0,
+        "failed": 3,
+        "retried": 4,
+        "pings": 14
+      },
+      "error_share": 0.06521739130434782,
+      "upstream_ms": {
+        "samples": 46,
+        "p50": 1557.19,
+        "p95": 3776.384,
+        "p99": 4112.452,
+        "max": 4112.452
+      },
+      "total_ms": {
+        "samples": 32,
+        "p50": 2360.384,
+        "p95": 4047.2329999999997,
+        "p99": 4173.7390000000005,
+        "max": 4173.7390000000005
+      }
+    }
+  ],
+  "timeline": [
+    {
+      "bucket_ms": 1700524800000,
+      "requests": 11,
+      "failed": 0,
+      "rate_limited": 0,
+      "server_error": 0,
+      "p95_upstream_ms": 4477.421
+    },
+    {
+      "bucket_ms": 1700527680000,
+      "requests": 2,
+      "failed": 0,
+      "rate_limited": 0,
+      "server_error": 0,
+      "p95_upstream_ms": 1070.89
+    },
+    {
+      "bucket_ms": 1700530560000,
+      "requests": 8,
+      "failed": 1,
+      "rate_limited": 0,
+      "server_error": 1,
+      "p95_upstream_ms": 4673.256
+    },
+    {
+      "bucket_ms": 1700533440000,
+      "requests": 2,
+      "failed": 0,
+      "rate_limited": 0,
+      "server_error": 0,
+      "p95_upstream_ms": 716.859
+    },
+    {
+      "bucket_ms": 1700536320000,
+      "requests": 6,
+      "failed": 0,
+      "rate_limited": 0,
+      "server_error": 0,
+      "p95_upstream_ms": 3303.881
+    },
+    {
+      "bucket_ms": 1700539200000,
+      "requests": 7,
+      "failed": 0,
+      "rate_limited": 0,
+      "server_error": 0,
+      "p95_upstream_ms": 4453.498
+    },
+    {
+      "bucket_ms": 1700542080000,
+      "requests": 6,
+      "failed": 1,
+      "rate_limited": 0,
+      "server_error": 0,
+      "p95_upstream_ms": null
+    },
+    {
+      "bucket_ms": 1700544960000,
+      "requests": 11,
+      "failed": 2,
+      "rate_limited": 1,
+      "server_error": 1,
+      "p95_upstream_ms": 4590.0
+    },
+    {
+      "bucket_ms": 1700550720000,
+      "requests": 11,
+      "failed": 0,
+      "rate_limited": 0,
+      "server_error": 0,
+      "p95_upstream_ms": 4676.291
+    },
+    {
+      "bucket_ms": 1700553600000,
+      "requests": 2,
+      "failed": 0,
+      "rate_limited": 0,
+      "server_error": 0,
+      "p95_upstream_ms": 1986.418
+    },
+    {
+      "bucket_ms": 1700556480000,
+      "requests": 8,
+      "failed": 1,
+      "rate_limited": 0,
+      "server_error": 1,
+      "p95_upstream_ms": 4657.959
+    },
+    {
+      "bucket_ms": 1700559360000,
+      "requests": 3,
+      "failed": 0,
+      "rate_limited": 0,
+      "server_error": 0,
+      "p95_upstream_ms": 2612.966
+    },
+    {
+      "bucket_ms": 1700562240000,
+      "requests": 4,
+      "failed": 0,
+      "rate_limited": 0,
+      "server_error": 0,
+      "p95_upstream_ms": 3998.22
+    },
+    {
+      "bucket_ms": 1700565120000,
+      "requests": 9,
+      "failed": 0,
+      "rate_limited": 0,
+      "server_error": 0,
+      "p95_upstream_ms": 4112.452
+    },
+    {
+      "bucket_ms": 1700570880000,
+      "requests": 10,
+      "failed": 1,
+      "rate_limited": 1,
+      "server_error": 0,
+      "p95_upstream_ms": 3468.71
+    },
+    {
+      "bucket_ms": 1700573760000,
+      "requests": 10,
+      "failed": 10,
+      "rate_limited": 4,
+      "server_error": 3,
+      "p95_upstream_ms": 914.125
+    },
+    {
+      "bucket_ms": 1700576640000,
+      "requests": 9,
+      "failed": 0,
+      "rate_limited": 0,
+      "server_error": 0,
+      "p95_upstream_ms": 3890.177
+    },
+    {
+      "bucket_ms": 1700579520000,
+      "requests": 4,
+      "failed": 0,
+      "rate_limited": 0,
+      "server_error": 0,
+      "p95_upstream_ms": 2391.447
+    },
+    {
+      "bucket_ms": 1700582400000,
+      "requests": 4,
+      "failed": 2,
+      "rate_limited": 0,
+      "server_error": 0,
+      "p95_upstream_ms": 2806.744
+    },
+    {
+      "bucket_ms": 1700585280000,
+      "requests": 8,
+      "failed": 1,
+      "rate_limited": 0,
+      "server_error": 1,
+      "p95_upstream_ms": 4155.243
+    },
+    {
+      "bucket_ms": 1700588160000,
+      "requests": 1,
+      "failed": 0,
+      "rate_limited": 0,
+      "server_error": 0,
+      "p95_upstream_ms": 2292.767
+    },
+    {
+      "bucket_ms": 1700591040000,
+      "requests": 12,
+      "failed": 0,
+      "rate_limited": 0,
+      "server_error": 0,
+      "p95_upstream_ms": 4484.746
+    },
+    {
+      "bucket_ms": 1700596800000,
+      "requests": 9,
+      "failed": 1,
+      "rate_limited": 1,
+      "server_error": 0,
+      "p95_upstream_ms": 4350.526
+    },
+    {
+      "bucket_ms": 1700599680000,
+      "requests": 1,
+      "failed": 0,
+      "rate_limited": 0,
+      "server_error": 0,
+      "p95_upstream_ms": 563.379
+    },
+    {
+      "bucket_ms": 1700611200000,
+      "requests": 11,
+      "failed": 0,
+      "rate_limited": 0,
+      "server_error": 0,
+      "p95_upstream_ms": 4206.641
+    },
+    {
+      "bucket_ms": 1700614080000,
+      "requests": 2,
+      "failed": 0,
+      "rate_limited": 0,
+      "server_error": 0,
+      "p95_upstream_ms": 1289.012
+    },
+    {
+      "bucket_ms": 1700616960000,
+      "requests": 8,
+      "failed": 1,
+      "rate_limited": 0,
+      "server_error": 1,
+      "p95_upstream_ms": 3564.798
+    },
+    {
+      "bucket_ms": 1700619840000,
+      "requests": 2,
+      "failed": 1,
+      "rate_limited": 0,
+      "server_error": 1,
+      "p95_upstream_ms": 678.708
+    },
+    {
+      "bucket_ms": 1700622720000,
+      "requests": 6,
+      "failed": 0,
+      "rate_limited": 0,
+      "server_error": 0,
+      "p95_upstream_ms": 4653.537
+    },
+    {
+      "bucket_ms": 1700625600000,
+      "requests": 7,
+      "failed": 0,
+      "rate_limited": 0,
+      "server_error": 0,
+      "p95_upstream_ms": 4014.113
+    },
+    {
+      "bucket_ms": 1700628480000,
+      "requests": 6,
+      "failed": 1,
+      "rate_limited": 0,
+      "server_error": 0,
+      "p95_upstream_ms": null
+    },
+    {
+      "bucket_ms": 1700631360000,
+      "requests": 11,
+      "failed": 3,
+      "rate_limited": 1,
+      "server_error": 2,
+      "p95_upstream_ms": 3901.623
+    },
+    {
+      "bucket_ms": 1700637120000,
+      "requests": 11,
+      "failed": 0,
+      "rate_limited": 0,
+      "server_error": 0,
+      "p95_upstream_ms": 3754.261
+    },
+    {
+      "bucket_ms": 1700640000000,
+      "requests": 2,
+      "failed": 0,
+      "rate_limited": 0,
+      "server_error": 0,
+      "p95_upstream_ms": 1684.487
+    },
+    {
+      "bucket_ms": 1700642880000,
+      "requests": 8,
+      "failed": 1,
+      "rate_limited": 0,
+      "server_error": 1,
+      "p95_upstream_ms": 4503.527
+    },
+    {
+      "bucket_ms": 1700645760000,
+      "requests": 3,
+      "failed": 1,
+      "rate_limited": 0,
+      "server_error": 1,
+      "p95_upstream_ms": 1720.34
+    },
+    {
+      "bucket_ms": 1700648640000,
+      "requests": 4,
+      "failed": 0,
+      "rate_limited": 0,
+      "server_error": 0,
+      "p95_upstream_ms": 3535.802
+    },
+    {
+      "bucket_ms": 1700651520000,
+      "requests": 9,
+      "failed": 0,
+      "rate_limited": 0,
+      "server_error": 0,
+      "p95_upstream_ms": 3420.171
+    },
+    {
+      "bucket_ms": 1700657280000,
+      "requests": 10,
+      "failed": 2,
+      "rate_limited": 1,
+      "server_error": 1,
+      "p95_upstream_ms": 3776.384
+    },
+    {
+      "bucket_ms": 1700660160000,
+      "requests": 11,
+      "failed": 11,
+      "rate_limited": 4,
+      "server_error": 4,
+      "p95_upstream_ms": 915.435
+    },
+    {
+      "bucket_ms": 1700663040000,
+      "requests": 9,
+      "failed": 0,
+      "rate_limited": 0,
+      "server_error": 0,
+      "p95_upstream_ms": 4629.445
+    },
+    {
+      "bucket_ms": 1700665920000,
+      "requests": 4,
+      "failed": 0,
+      "rate_limited": 0,
+      "server_error": 0,
+      "p95_upstream_ms": 4416.737
+    },
+    {
+      "bucket_ms": 1700668800000,
+      "requests": 4,
+      "failed": 2,
+      "rate_limited": 0,
+      "server_error": 0,
+      "p95_upstream_ms": 4321.65
+    },
+    {
+      "bucket_ms": 1700671680000,
+      "requests": 8,
+      "failed": 2,
+      "rate_limited": 0,
+      "server_error": 2,
+      "p95_upstream_ms": 4373.408
+    },
+    {
+      "bucket_ms": 1700674560000,
+      "requests": 1,
+      "failed": 0,
+      "rate_limited": 0,
+      "server_error": 0,
+      "p95_upstream_ms": 1607.744
+    },
+    {
+      "bucket_ms": 1700677440000,
+      "requests": 12,
+      "failed": 0,
+      "rate_limited": 0,
+      "server_error": 0,
+      "p95_upstream_ms": 4696.041
+    },
+    {
+      "bucket_ms": 1700683200000,
+      "requests": 9,
+      "failed": 1,
+      "rate_limited": 1,
+      "server_error": 0,
+      "p95_upstream_ms": 4673.214
+    },
+    {
+      "bucket_ms": 1700686080000,
+      "requests": 1,
+      "failed": 1,
+      "rate_limited": 0,
+      "server_error": 1,
+      "p95_upstream_ms": 611.384
+    }
+  ],
+  "bursts": [
+    {
+      "from_ms": 1700661600023,
+      "to_ms": 1700661710023,
+      "failures": 11,
+      "statuses": {
+        "429": 4,
+        "503": 4,
+        "none": 3
+      },
+      "upstreams": [
+        "https://api.openai.com"
+      ]
+    },
+    {
+      "from_ms": 1700575200023,
+      "to_ms": 1700575299023,
+      "failures": 10,
+      "statuses": {
+        "429": 4,
+        "503": 3,
+        "none": 3
+      },
+      "upstreams": [
+        "https://api.openai.com"
+      ]
+    }
+  ],
+  "failures": [
+    {
+      "time_ms": 1700686190723,
+      "request_id": "d7-c5-p6",
+      "upstream": "https://api.anthropic.com",
+      "model": null,
+      "status": 529,
+      "error": "overloaded_error",
+      "attempts": 1,
+      "upstream_ms": 611.384,
+      "keep_warm": true
+    },
+    {
+      "time_ms": 1700685160664,
+      "request_id": "d7-c5-t12",
+      "upstream": "https://api.anthropic.com",
+      "model": null,
+      "status": 429,
+      "error": "upstream error, request req_7512",
+      "attempts": 2,
+      "upstream_ms": 1956.838,
+      "keep_warm": false
+    },
+    {
+      "time_ms": 1700672988257,
+      "request_id": "d7-c4-p6",
+      "upstream": "https://bedrock.example",
+      "model": "claude-haiku-5-5",
+      "status": 529,
+      "error": "overloaded_error",
+      "attempts": 1,
+      "upstream_ms": 387.538,
+      "keep_warm": true
+    },
+    {
+      "time_ms": 1700671958604,
+      "request_id": "d7-c4-t12",
+      "upstream": "https://bedrock.example",
+      "model": "claude-haiku-5-5",
+      "status": 529,
+      "error": "upstream error, request req_7412",
+      "attempts": 2,
+      "upstream_ms": 3207.696,
+      "keep_warm": false
+    },
+    {
+      "time_ms": 1700668860041,
+      "request_id": "d7-cut1",
+      "upstream": "https://api.anthropic.com",
+      "model": "claude-opus-5-5",
+      "status": 200,
+      "error": "stream ended early",
+      "attempts": 1,
+      "upstream_ms": null,
+      "keep_warm": false
+    },
+    {
+      "time_ms": 1700668800041,
+      "request_id": "d7-cut0",
+      "upstream": "https://api.anthropic.com",
+      "model": "claude-opus-5-5",
+      "status": 200,
+      "error": "client disconnected after 3 events",
+      "attempts": 1,
+      "upstream_ms": null,
+      "keep_warm": false
+    },
+    {
+      "time_ms": 1700661710023,
+      "request_id": "d7-burst10",
+      "upstream": "https://api.openai.com",
+      "model": "gpt-5.5",
+      "status": 503,
+      "error": "service unavailable",
+      "attempts": 2,
+      "upstream_ms": 117.249,
+      "keep_warm": false
+    },
+    {
+      "time_ms": 1700661699023,
+      "request_id": "d7-burst9",
+      "upstream": "https://api.openai.com",
+      "model": "gpt-5.5",
+      "status": 429,
+      "error": "rate limited, retry in 12 s",
+      "attempts": 2,
+      "upstream_ms": 544.992,
+      "keep_warm": false
+    },
+    {
+      "time_ms": 1700661688023,
+      "request_id": "d7-burst8",
+      "upstream": "https://api.openai.com",
+      "model": "gpt-5.5",
+      "status": null,
+      "error": "connection reset by peer",
+      "attempts": 2,
+      "upstream_ms": 513.279,
+      "keep_warm": false
+    },
+    {
+      "time_ms": 1700661677023,
+      "request_id": "d7-burst7",
+      "upstream": "https://api.openai.com",
+      "model": "gpt-5.5",
+      "status": 503,
+      "error": "service unavailable",
+      "attempts": 2,
+      "upstream_ms": 915.435,
+      "keep_warm": false
+    },
+    {
+      "time_ms": 1700661666023,
+      "request_id": "d7-burst6",
+      "upstream": "https://api.openai.com",
+      "model": "gpt-5.5",
+      "status": 429,
+      "error": "rate limited, retry in 12 s",
+      "attempts": 2,
+      "upstream_ms": 813.179,
+      "keep_warm": false
+    },
+    {
+      "time_ms": 1700661655023,
+      "request_id": "d7-burst5",
+      "upstream": "https://api.openai.com",
+      "model": "gpt-5.5",
+      "status": null,
+      "error": "connection reset by peer",
+      "attempts": 2,
+      "upstream_ms": 798.576,
+      "keep_warm": false
+    },
+    {
+      "time_ms": 1700661644023,
+      "request_id": "d7-burst4",
+      "upstream": "https://api.openai.com",
+      "model": "gpt-5.5",
+      "status": 503,
+      "error": "service unavailable",
+      "attempts": 2,
+      "upstream_ms": 415.128,
+      "keep_warm": false
+    },
+    {
+      "time_ms": 1700661633023,
+      "request_id": "d7-burst3",
+      "upstream": "https://api.openai.com",
+      "model": "gpt-5.5",
+      "status": 429,
+      "error": "rate limited, retry in 12 s",
+      "attempts": 2,
+      "upstream_ms": 672.429,
+      "keep_warm": false
+    },
+    {
+      "time_ms": 1700661622023,
+      "request_id": "d7-burst2",
+      "upstream": "https://api.openai.com",
+      "model": "gpt-5.5",
+      "status": null,
+      "error": "connection reset by peer",
+      "attempts": 2,
+      "upstream_ms": 645.386,
+      "keep_warm": false
+    },
+    {
+      "time_ms": 1700661611023,
+      "request_id": "d7-burst1",
+      "upstream": "https://api.openai.com",
+      "model": "gpt-5.5",
+      "status": 503,
+      "error": "service unavailable",
+      "attempts": 2,
+      "upstream_ms": 738.476,
+      "keep_warm": false
+    },
+    {
+      "time_ms": 1700661600023,
+      "request_id": "d7-burst0",
+      "upstream": "https://api.openai.com",
+      "model": "gpt-5.5",
+      "status": 429,
+      "error": "rate limited, retry in 12 s",
+      "attempts": 2,
+      "upstream_ms": 436.519,
+      "keep_warm": false
+    },
+    {
+      "time_ms": 1700659779376,
+      "request_id": "d7-c3-p6",
+      "upstream": "https://openrouter.ai",
+      "model": "gpt-5.5-codex",
+      "status": 529,
+      "error": "overloaded_error",
+      "attempts": 1,
+      "upstream_ms": 344.544,
+      "keep_warm": true
+    },
+    {
+      "time_ms": 1700658747417,
+      "request_id": "d7-c3-t12",
+      "upstream": "https://openrouter.ai",
+      "model": "gpt-5.5-codex",
+      "status": 429,
+      "error": "upstream error, request req_7312",
+      "attempts": 2,
+      "upstream_ms": 3226.09,
+      "keep_warm": false
+    },
+    {
+      "time_ms": 1700646585192,
+      "request_id": "d7-c2-p6",
+      "upstream": "https://api.openai.com",
+      "model": "gpt-5.5",
+      "status": 529,
+      "error": "overloaded_error",
+      "attempts": 1,
+      "upstream_ms": 684.749,
+      "keep_warm": true
+    },
+    {
+      "time_ms": 1700645553338,
+      "request_id": "d7-c2-t12",
+      "upstream": "https://api.openai.com",
+      "model": "gpt-5.5",
+      "status": 529,
+      "error": "upstream error, request req_7212",
+      "attempts": 2,
+      "upstream_ms": 2130.194,
+      "keep_warm": false
+    },
+    {
+      "time_ms": 1700633384720,
+      "request_id": "d7-c1-p6",
+      "upstream": "https://api.anthropic.com",
+      "model": "claude-sonnet-5-5",
+      "status": 529,
+      "error": "overloaded_error",
+      "attempts": 1,
+      "upstream_ms": 756.403,
+      "keep_warm": true
+    },
+    {
+      "time_ms": 1700632355338,
+      "request_id": "d7-c1-t12",
+      "upstream": "https://api.anthropic.com",
+      "model": "claude-sonnet-5-5",
+      "status": 429,
+      "error": "upstream error, request req_7112",
+      "attempts": 2,
+      "upstream_ms": 3261.502,
+      "keep_warm": false
+    },
+    {
+      "time_ms": 1700631720003,
+      "request_id": "d7-relay6",
+      "upstream": "https://api.anthropic.com",
+      "model": null,
+      "status": 500,
+      "error": null,
+      "attempts": 1,
+      "upstream_ms": null,
+      "keep_warm": false
+    },
+    {
+      "time_ms": 1700630880003,
+      "request_id": "d7-relay4",
+      "upstream": "https://api.anthropic.com",
+      "model": null,
+      "status": 404,
+      "error": null,
+      "attempts": 1,
+      "upstream_ms": null,
+      "keep_warm": false
+    },
+    {
+      "time_ms": 1700620178726,
+      "request_id": "d7-c0-p6",
+      "upstream": "https://api.anthropic.com",
+      "model": "claude-opus-5-5",
+      "status": 529,
+      "error": "overloaded_error",
+      "attempts": 1,
+      "upstream_ms": 339.084,
+      "keep_warm": true
+    },
+    {
+      "time_ms": 1700619148581,
+      "request_id": "d7-c0-t12",
+      "upstream": "https://api.anthropic.com",
+      "model": "claude-opus-5-5",
+      "status": 529,
+      "error": "upstream error, request req_7012",
+      "attempts": 2,
+      "upstream_ms": 1958.348,
+      "keep_warm": false
+    },
+    {
+      "time_ms": 1700598748078,
+      "request_id": "d6-c5-t12",
+      "upstream": "https://api.anthropic.com",
+      "model": null,
+      "status": 429,
+      "error": "upstream error, request req_6512",
+      "attempts": 2,
+      "upstream_ms": 2068.501,
+      "keep_warm": false
+    },
+    {
+      "time_ms": 1700585549025,
+      "request_id": "d6-c4-t12",
+      "upstream": "https://bedrock.example",
+      "model": "claude-haiku-5-5",
+      "status": 529,
+      "error": "upstream error, request req_6412",
+      "attempts": 2,
+      "upstream_ms": 4155.243,
+      "keep_warm": false
+    },
+    {
+      "time_ms": 1700582460041,
+      "request_id": "d6-cut1",
+      "upstream": "https://api.anthropic.com",
+      "model": "claude-opus-5-5",
+      "status": 200,
+      "error": "stream ended early",
+      "attempts": 1,
+      "upstream_ms": null,
+      "keep_warm": false
+    },
+    {
+      "time_ms": 1700582400041,
+      "request_id": "d6-cut0",
+      "upstream": "https://api.anthropic.com",
+      "model": "claude-opus-5-5",
+      "status": 200,
+      "error": "client disconnected after 3 events",
+      "attempts": 1,
+      "upstream_ms": null,
+      "keep_warm": false
+    },
+    {
+      "time_ms": 1700575299023,
+      "request_id": "d6-burst9",
+      "upstream": "https://api.openai.com",
+      "model": "gpt-5.5",
+      "status": 429,
+      "error": "rate limited, retry in 12 s",
+      "attempts": 2,
+      "upstream_ms": 559.924,
+      "keep_warm": false
+    },
+    {
+      "time_ms": 1700575288023,
+      "request_id": "d6-burst8",
+      "upstream": "https://api.openai.com",
+      "model": "gpt-5.5",
+      "status": null,
+      "error": "connection reset by peer",
+      "attempts": 2,
+      "upstream_ms": 508.705,
+      "keep_warm": false
+    },
+    {
+      "time_ms": 1700575277023,
+      "request_id": "d6-burst7",
+      "upstream": "https://api.openai.com",
+      "model": "gpt-5.5",
+      "status": 503,
+      "error": "service unavailable",
+      "attempts": 2,
+      "upstream_ms": 822.061,
+      "keep_warm": false
+    },
+    {
+      "time_ms": 1700575266023,
+      "request_id": "d6-burst6",
+      "upstream": "https://api.openai.com",
+      "model": "gpt-5.5",
+      "status": 429,
+      "error": "rate limited, retry in 12 s",
+      "attempts": 2,
+      "upstream_ms": 354.65,
+      "keep_warm": false
+    },
+    {
+      "time_ms": 1700575255023,
+      "request_id": "d6-burst5",
+      "upstream": "https://api.openai.com",
+      "model": "gpt-5.5",
+      "status": null,
+      "error": "connection reset by peer",
+      "attempts": 2,
+      "upstream_ms": 861.645,
+      "keep_warm": false
+    },
+    {
+      "time_ms": 1700575244023,
+      "request_id": "d6-burst4",
+      "upstream": "https://api.openai.com",
+      "model": "gpt-5.5",
+      "status": 503,
+      "error": "service unavailable",
+      "attempts": 2,
+      "upstream_ms": 552.643,
+      "keep_warm": false
+    },
+    {
+      "time_ms": 1700575233023,
+      "request_id": "d6-burst3",
+      "upstream": "https://api.openai.com",
+      "model": "gpt-5.5",
+      "status": 429,
+      "error": "rate limited, retry in 12 s",
+      "attempts": 2,
+      "upstream_ms": 369.656,
+      "keep_warm": false
+    },
+    {
+      "time_ms": 1700575222023,
+      "request_id": "d6-burst2",
+      "upstream": "https://api.openai.com",
+      "model": "gpt-5.5",
+      "status": null,
+      "error": "connection reset by peer",
+      "attempts": 2,
+      "upstream_ms": 914.125,
+      "keep_warm": false
+    },
+    {
+      "time_ms": 1700575211023,
+      "request_id": "d6-burst1",
+      "upstream": "https://api.openai.com",
+      "model": "gpt-5.5",
+      "status": 503,
+      "error": "service unavailable",
+      "attempts": 2,
+      "upstream_ms": 754.302,
+      "keep_warm": false
+    },
+    {
+      "time_ms": 1700575200023,
+      "request_id": "d6-burst0",
+      "upstream": "https://api.openai.com",
+      "model": "gpt-5.5",
+      "status": 429,
+      "error": "rate limited, retry in 12 s",
+      "attempts": 2,
+      "upstream_ms": 386.334,
+      "keep_warm": false
+    },
+    {
+      "time_ms": 1700572347835,
+      "request_id": "d6-c3-t12",
+      "upstream": "https://openrouter.ai",
+      "model": "gpt-5.5-codex",
+      "status": 429,
+      "error": "upstream error, request req_6312",
+      "attempts": 2,
+      "upstream_ms": 1769.363,
+      "keep_warm": false
+    },
+    {
+      "time_ms": 1700559154535,
+      "request_id": "d6-c2-t12",
+      "upstream": "https://api.openai.com",
+      "model": "gpt-5.5",
+      "status": 529,
+      "error": "upstream error, request req_6212",
+      "attempts": 2,
+      "upstream_ms": 1421.793,
+      "keep_warm": false
+    },
+    {
+      "time_ms": 1700545950332,
+      "request_id": "d6-c1-t12",
+      "upstream": "https://api.anthropic.com",
+      "model": "claude-sonnet-5-5",
+      "status": 429,
+      "error": "upstream error, request req_6112",
+      "attempts": 2,
+      "upstream_ms": 2240.564,
+      "keep_warm": false
+    },
+    {
+      "time_ms": 1700545320003,
+      "request_id": "d6-relay6",
+      "upstream": "https://api.anthropic.com",
+      "model": null,
+      "status": 500,
+      "error": null,
+      "attempts": 1,
+      "upstream_ms": null,
+      "keep_warm": false
+    },
+    {
+      "time_ms": 1700544480003,
+      "request_id": "d6-relay4",
+      "upstream": "https://api.anthropic.com",
+      "model": null,
+      "status": 404,
+      "error": null,
+      "attempts": 1,
+      "upstream_ms": null,
+      "keep_warm": false
+    },
+    {
+      "time_ms": 1700532752945,
+      "request_id": "d6-c0-t12",
+      "upstream": "https://api.anthropic.com",
+      "model": "claude-opus-5-5",
+      "status": 529,
+      "error": "upstream error, request req_6012",
+      "attempts": 2,
+      "upstream_ms": 937.368,
+      "keep_warm": false
+    }
+  ]
+}

@@ -47,7 +47,7 @@ fmt: ## Format in place
 	$(CARGO) fmt --all
 
 .PHONY: lint
-lint: sync-check ## Formatting, clippy, the doc links and the org invariants, as CI runs them
+lint: sync-check size-check ## Formatting, clippy, the doc links and the org invariants, as CI runs them
 	$(CARGO) fmt --all --check
 	$(CARGO) clippy --workspace --all-targets -- -D warnings
 	# Clippy does not see intra-doc links. A dangling one sat in the websocket
@@ -100,6 +100,13 @@ sync-check: ## Org invariants: crates carry `repository`, CI uses only allowed a
 	if [ $$fail -ne 0 ]; then exit 1; fi; \
 	echo "sync-check: ok"
 
+# A ratchet: 800 lines of production code to a file, 1,200 of tests, 150 to a
+# function. What is longer is recorded by name in scripts/dev/module-size.json
+# with the reason, and may only get shorter.
+.PHONY: size-check
+size-check: ## No module or function past its size limit
+	@python3 scripts/dev/module-size.py --check
+
 .PHONY: check
 check: lint test bench bench-selftest docs-check ## Everything CI gates on (no docker; see `check-full`)
 
@@ -113,6 +120,7 @@ bench-selftest: ## The benchmark and replay scripts' own checks. No provider, no
 	# suite drives a built binary where there is one, and skips that where not.
 	python3 -m unittest discover -s scripts/harbor -p 'test_*.py'
 	python3 -m unittest discover -s scripts/bench -p 'test_*.py'
+	python3 -m unittest discover -s scripts/dev -p 'test_*.py'
 
 .PHONY: check-full
 check-full: check e2e ## `check` plus the hermetic end-to-end suite. Needs docker
@@ -163,6 +171,9 @@ test-cache-replay: ## Price a captured run through the proxy: make test-cache-re
 	  -p kompressor-proxy --test cachesavings a_captured_run -- --nocapture
 
 .PHONY: replay-diff
+# The comparison a refactor of the proxy is held to, on the committed capture:
+#   git worktree add /tmp/base <ref>, build it, copy its binary aside, then
+#   make replay-diff BODIES=fixtures/claude-capture.jsonl.gz BASE_BIN=<that binary>
 replay-diff: release ## Byte-compare upstream traffic of two binaries on a capture: make replay-diff BODIES=… BASE_BIN=… [CONFIG=…]
 	@[ -n "$(BODIES)" ] && [ -n "$(BASE_BIN)" ] || { echo "set BODIES (a kompressor-bodies.jsonl) and BASE_BIN (the binary to compare against)" >&2; exit 2; }
 	python3 scripts/bench/replay-bodies.py --bin "$(BASE_BIN)" --capture "$(BODIES)" --out target/replay/base $(if $(CONFIG),--config "$(CONFIG)")

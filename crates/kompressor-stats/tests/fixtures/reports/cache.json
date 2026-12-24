@@ -1,0 +1,882 @@
+{
+  "tenant": "acme",
+  "from_ms": 1700524800000,
+  "to_ms": 1700697600000,
+  "bucket_ms": 2880000,
+  "rows": 317,
+  "truncated": false,
+  "totals": {
+    "requests": 317,
+    "with_usage": 268,
+    "uncached": 1756605,
+    "read": 7383208,
+    "write_5m": 2623537,
+    "write_1h": 885739,
+    "output": 21498,
+    "input": 12649089,
+    "read_share": 0.5836948415810814,
+    "cost": 7423355.050000004,
+    "baseline": 12649089.0,
+    "saved_share": 0.41313125000543494
+  },
+  "clients": {
+    "requests": 233,
+    "with_usage": 184,
+    "uncached": 1566012,
+    "read": 3713127,
+    "write_5m": 2336566,
+    "write_1h": 788867,
+    "output": 21456,
+    "input": 8404572,
+    "read_share": 0.4417984639788915,
+    "cost": 6374176.449999999,
+    "baseline": 8404572.0,
+    "saved_share": 0.2415822661760766
+  },
+  "pings": {
+    "requests": 84,
+    "with_usage": 84,
+    "uncached": 190593,
+    "read": 3670081,
+    "write_5m": 286971,
+    "write_1h": 96872,
+    "output": 42,
+    "input": 4244517,
+    "read_share": 0.8646639888590386,
+    "cost": 1049178.6,
+    "baseline": 4244517.0,
+    "saved_share": 0.7528155500378488
+  },
+  "losses": {
+    "events": 112,
+    "tokens": 4296009,
+    "ttl_expiry_events": 50,
+    "ttl_expiry_tokens": 2201949,
+    "prefix_change_events": 62,
+    "prefix_change_tokens": 2094060,
+    "cost": 5204958.449999998
+  },
+  "keep_warm": {
+    "pings": 84,
+    "warm": 66,
+    "cold": 12,
+    "failed": 6,
+    "conversations": 12,
+    "read": 3244319,
+    "output": 42,
+    "cost": 1049178.6,
+    "bridged": 10,
+    "not_bridged": 12
+  },
+  "gaps": [
+    {
+      "label": "under 1m",
+      "upto_ms": 60000,
+      "turns": 0,
+      "hits": 0,
+      "losses": 0,
+      "lost_tokens": 0,
+      "with_pings": 0
+    },
+    {
+      "label": "1-5m",
+      "upto_ms": 300000,
+      "turns": 80,
+      "hits": 38,
+      "losses": 42,
+      "lost_tokens": 1187253,
+      "with_pings": 12
+    },
+    {
+      "label": "5-10m",
+      "upto_ms": 600000,
+      "turns": 46,
+      "hits": 12,
+      "losses": 34,
+      "lost_tokens": 1346618,
+      "with_pings": 0
+    },
+    {
+      "label": "10-30m",
+      "upto_ms": 1800000,
+      "turns": 22,
+      "hits": 10,
+      "losses": 12,
+      "lost_tokens": 574196,
+      "with_pings": 22
+    },
+    {
+      "label": "30-60m",
+      "upto_ms": 3600000,
+      "turns": 0,
+      "hits": 0,
+      "losses": 0,
+      "lost_tokens": 0,
+      "with_pings": 0
+    },
+    {
+      "label": "over 1h",
+      "upto_ms": null,
+      "turns": 12,
+      "hits": 0,
+      "losses": 12,
+      "lost_tokens": 613746,
+      "with_pings": 0
+    }
+  ],
+  "timeline": [
+    {
+      "bucket_ms": 1700524800000,
+      "uncached": 486,
+      "read": 277440,
+      "write": 136304,
+      "pings": 4,
+      "lost_tokens": 90948
+    },
+    {
+      "bucket_ms": 1700527680000,
+      "uncached": 93,
+      "read": 0,
+      "write": 93612,
+      "pings": 1,
+      "lost_tokens": 90712
+    },
+    {
+      "bucket_ms": 1700530560000,
+      "uncached": 352,
+      "read": 180679,
+      "write": 189817,
+      "pings": 0,
+      "lost_tokens": 169053
+    },
+    {
+      "bucket_ms": 1700533440000,
+      "uncached": 6,
+      "read": 138192,
+      "write": 0,
+      "pings": 2,
+      "lost_tokens": 0
+    },
+    {
+      "bucket_ms": 1700536320000,
+      "uncached": 181,
+      "read": 117181,
+      "write": 86947,
+      "pings": 2,
+      "lost_tokens": 49269
+    },
+    {
+      "bucket_ms": 1700539200000,
+      "uncached": 202,
+      "read": 170091,
+      "write": 158205,
+      "pings": 3,
+      "lost_tokens": 143911
+    },
+    {
+      "bucket_ms": 1700542080000,
+      "uncached": 0,
+      "read": 0,
+      "write": 0,
+      "pings": 0,
+      "lost_tokens": 0
+    },
+    {
+      "bucket_ms": 1700544960000,
+      "uncached": 374,
+      "read": 338451,
+      "write": 200543,
+      "pings": 2,
+      "lost_tokens": 180305
+    },
+    {
+      "bucket_ms": 1700550720000,
+      "uncached": 138419,
+      "read": 277319,
+      "write": 0,
+      "pings": 4,
+      "lost_tokens": 91364
+    },
+    {
+      "bucket_ms": 1700553600000,
+      "uncached": 97883,
+      "read": 0,
+      "write": 0,
+      "pings": 1,
+      "lost_tokens": 93806
+    },
+    {
+      "bucket_ms": 1700556480000,
+      "uncached": 147541,
+      "read": 165704,
+      "write": 0,
+      "pings": 0,
+      "lost_tokens": 129472
+    },
+    {
+      "bucket_ms": 1700559360000,
+      "uncached": 47628,
+      "read": 162560,
+      "write": 0,
+      "pings": 2,
+      "lost_tokens": 45019
+    },
+    {
+      "bucket_ms": 1700562240000,
+      "uncached": 86544,
+      "read": 41495,
+      "write": 0,
+      "pings": 0,
+      "lost_tokens": 49074
+    },
+    {
+      "bucket_ms": 1700565120000,
+      "uncached": 147933,
+      "read": 240208,
+      "write": 0,
+      "pings": 5,
+      "lost_tokens": 136124
+    },
+    {
+      "bucket_ms": 1700570880000,
+      "uncached": 189329,
+      "read": 317546,
+      "write": 0,
+      "pings": 2,
+      "lost_tokens": 168161
+    },
+    {
+      "bucket_ms": 1700573760000,
+      "uncached": 0,
+      "read": 0,
+      "write": 0,
+      "pings": 0,
+      "lost_tokens": 0
+    },
+    {
+      "bucket_ms": 1700576640000,
+      "uncached": 373,
+      "read": 239098,
+      "write": 94371,
+      "pings": 3,
+      "lost_tokens": 50094
+    },
+    {
+      "bucket_ms": 1700579520000,
+      "uncached": 123,
+      "read": 47938,
+      "write": 147510,
+      "pings": 2,
+      "lost_tokens": 140153
+    },
+    {
+      "bucket_ms": 1700582400000,
+      "uncached": 1891,
+      "read": 18336,
+      "write": 94627,
+      "pings": 0,
+      "lost_tokens": 88308
+    },
+    {
+      "bucket_ms": 1700585280000,
+      "uncached": 235,
+      "read": 319283,
+      "write": 106994,
+      "pings": 2,
+      "lost_tokens": 92226
+    },
+    {
+      "bucket_ms": 1700588160000,
+      "uncached": 33,
+      "read": 0,
+      "write": 27821,
+      "pings": 0,
+      "lost_tokens": 0
+    },
+    {
+      "bucket_ms": 1700591040000,
+      "uncached": 352,
+      "read": 291415,
+      "write": 218994,
+      "pings": 5,
+      "lost_tokens": 143287
+    },
+    {
+      "bucket_ms": 1700596800000,
+      "uncached": 443,
+      "read": 272191,
+      "write": 205966,
+      "pings": 1,
+      "lost_tokens": 184825
+    },
+    {
+      "bucket_ms": 1700599680000,
+      "uncached": 3,
+      "read": 74139,
+      "write": 0,
+      "pings": 1,
+      "lost_tokens": 0
+    },
+    {
+      "bucket_ms": 1700611200000,
+      "uncached": 389,
+      "read": 285144,
+      "write": 142868,
+      "pings": 4,
+      "lost_tokens": 94917
+    },
+    {
+      "bucket_ms": 1700614080000,
+      "uncached": 64,
+      "read": 0,
+      "write": 99159,
+      "pings": 1,
+      "lost_tokens": 95902
+    },
+    {
+      "bucket_ms": 1700616960000,
+      "uncached": 298,
+      "read": 185360,
+      "write": 192441,
+      "pings": 0,
+      "lost_tokens": 174254
+    },
+    {
+      "bucket_ms": 1700619840000,
+      "uncached": 6,
+      "read": 138870,
+      "write": 0,
+      "pings": 2,
+      "lost_tokens": 0
+    },
+    {
+      "bucket_ms": 1700622720000,
+      "uncached": 197,
+      "read": 115099,
+      "write": 86406,
+      "pings": 2,
+      "lost_tokens": 49378
+    },
+    {
+      "bucket_ms": 1700625600000,
+      "uncached": 199,
+      "read": 165339,
+      "write": 153662,
+      "pings": 3,
+      "lost_tokens": 139696
+    },
+    {
+      "bucket_ms": 1700628480000,
+      "uncached": 0,
+      "read": 0,
+      "write": 0,
+      "pings": 0,
+      "lost_tokens": 0
+    },
+    {
+      "bucket_ms": 1700631360000,
+      "uncached": 368,
+      "read": 337554,
+      "write": 199976,
+      "pings": 2,
+      "lost_tokens": 178707
+    },
+    {
+      "bucket_ms": 1700637120000,
+      "uncached": 146432,
+      "read": 289314,
+      "write": 0,
+      "pings": 4,
+      "lost_tokens": 96839
+    },
+    {
+      "bucket_ms": 1700640000000,
+      "uncached": 101877,
+      "read": 0,
+      "write": 0,
+      "pings": 1,
+      "lost_tokens": 98842
+    },
+    {
+      "bucket_ms": 1700642880000,
+      "uncached": 150346,
+      "read": 168449,
+      "write": 0,
+      "pings": 0,
+      "lost_tokens": 133239
+    },
+    {
+      "bucket_ms": 1700645760000,
+      "uncached": 48398,
+      "read": 164809,
+      "write": 0,
+      "pings": 2,
+      "lost_tokens": 45422
+    },
+    {
+      "bucket_ms": 1700648640000,
+      "uncached": 86469,
+      "read": 42166,
+      "write": 0,
+      "pings": 0,
+      "lost_tokens": 49725
+    },
+    {
+      "bucket_ms": 1700651520000,
+      "uncached": 155671,
+      "read": 239027,
+      "write": 0,
+      "pings": 5,
+      "lost_tokens": 140343
+    },
+    {
+      "bucket_ms": 1700657280000,
+      "uncached": 201911,
+      "read": 339315,
+      "write": 0,
+      "pings": 2,
+      "lost_tokens": 179586
+    },
+    {
+      "bucket_ms": 1700660160000,
+      "uncached": 0,
+      "read": 0,
+      "write": 0,
+      "pings": 0,
+      "lost_tokens": 0
+    },
+    {
+      "bucket_ms": 1700663040000,
+      "uncached": 307,
+      "read": 237766,
+      "write": 94294,
+      "pings": 3,
+      "lost_tokens": 49366
+    },
+    {
+      "bucket_ms": 1700665920000,
+      "uncached": 176,
+      "read": 49217,
+      "write": 150483,
+      "pings": 2,
+      "lost_tokens": 143362
+    },
+    {
+      "bucket_ms": 1700668800000,
+      "uncached": 1939,
+      "read": 18221,
+      "write": 95036,
+      "pings": 0,
+      "lost_tokens": 88493
+    },
+    {
+      "bucket_ms": 1700671680000,
+      "uncached": 308,
+      "read": 313336,
+      "write": 101334,
+      "pings": 2,
+      "lost_tokens": 89241
+    },
+    {
+      "bucket_ms": 1700674560000,
+      "uncached": 63,
+      "read": 0,
+      "write": 27263,
+      "pings": 0,
+      "lost_tokens": 0
+    },
+    {
+      "bucket_ms": 1700677440000,
+      "uncached": 368,
+      "read": 282553,
+      "write": 212066,
+      "pings": 5,
+      "lost_tokens": 139141
+    },
+    {
+      "bucket_ms": 1700683200000,
+      "uncached": 392,
+      "read": 252711,
+      "write": 192577,
+      "pings": 1,
+      "lost_tokens": 173445
+    },
+    {
+      "bucket_ms": 1700686080000,
+      "uncached": 3,
+      "read": 69692,
+      "write": 0,
+      "pings": 1,
+      "lost_tokens": 0
+    }
+  ],
+  "by_model": [
+    {
+      "model": "claude-sonnet-5-5",
+      "api_family": "anthropic_messages",
+      "requests": 46,
+      "with_usage": 44,
+      "uncached": 1521,
+      "read": 1243715,
+      "write_5m": 0,
+      "write_1h": 885739,
+      "output": 3590,
+      "input": 2130975,
+      "read_share": 0.5836365982707447,
+      "cost": 1835184.7499999995,
+      "baseline": 2130975.0,
+      "saved_share": 0.1388051244148807,
+      "rates": {
+        "read": 0.05,
+        "write_5m": 1.25,
+        "write_1h": 2.0
+      }
+    },
+    {
+      "model": "claude-haiku-5-5",
+      "api_family": "anthropic_messages",
+      "requests": 46,
+      "with_usage": 44,
+      "uncached": 1752,
+      "read": 1243195,
+      "write_5m": 884649,
+      "write_1h": 0,
+      "output": 3576,
+      "input": 2129596,
+      "read_share": 0.5837703489300318,
+      "cost": 1231882.75,
+      "baseline": 2129596.0,
+      "saved_share": 0.42154157408259596,
+      "rates": {
+        "read": 0.1,
+        "write_5m": 1.25,
+        "write_1h": 2.0
+      }
+    },
+    {
+      "model": "",
+      "api_family": "anthropic_messages",
+      "requests": 46,
+      "with_usage": 44,
+      "uncached": 1657,
+      "read": 1242701,
+      "write_5m": 884687,
+      "write_1h": 0,
+      "output": 3590,
+      "input": 2129045,
+      "read_share": 0.5836894006467689,
+      "cost": 1231785.85,
+      "baseline": 2129045.0,
+      "saved_share": 0.42143738154900434,
+      "rates": null
+    },
+    {
+      "model": "gpt-5.5",
+      "api_family": "openai_chat",
+      "requests": 67,
+      "with_usage": 44,
+      "uncached": 878524,
+      "read": 1228155,
+      "write_5m": 0,
+      "write_1h": 0,
+      "output": 3576,
+      "input": 2106679,
+      "read_share": 0.582981555329502,
+      "cost": 1001339.4999999998,
+      "baseline": 2106679.0,
+      "saved_share": 0.5246833997965519,
+      "rates": {
+        "read": 0.1,
+        "write_5m": 1.0,
+        "write_1h": 1.0
+      }
+    },
+    {
+      "model": "gpt-5.5-codex",
+      "api_family": "openai_responses",
+      "requests": 46,
+      "with_usage": 44,
+      "uncached": 867857,
+      "read": 1219757,
+      "write_5m": 0,
+      "write_1h": 0,
+      "output": 3590,
+      "input": 2087614,
+      "read_share": 0.58428282239916,
+      "cost": 989832.7000000003,
+      "baseline": 2087614.0,
+      "saved_share": 0.5258545401592438,
+      "rates": {
+        "read": 0.1,
+        "write_5m": 1.0,
+        "write_1h": 1.0
+      }
+    },
+    {
+      "model": "claude-opus-5-5",
+      "api_family": "anthropic_messages",
+      "requests": 50,
+      "with_usage": 48,
+      "uncached": 5294,
+      "read": 1205685,
+      "write_5m": 854201,
+      "write_1h": 0,
+      "output": 3576,
+      "input": 2065180,
+      "read_share": 0.5838159385622561,
+      "cost": 1133329.5000000002,
+      "baseline": 2065180.0,
+      "saved_share": 0.4512199905093017,
+      "rates": {
+        "read": 0.05,
+        "write_5m": 1.25,
+        "write_1h": 2.0
+      }
+    },
+    {
+      "model": "",
+      "api_family": "passthrough",
+      "requests": 16,
+      "with_usage": 0,
+      "uncached": 0,
+      "read": 0,
+      "write_5m": 0,
+      "write_1h": 0,
+      "output": 0,
+      "input": 0,
+      "read_share": 0.0,
+      "cost": 0.0,
+      "baseline": 0.0,
+      "saved_share": 0.0,
+      "rates": null
+    }
+  ],
+  "conversations": [
+    {
+      "conversation": "000000000000a061",
+      "model": "claude-sonnet-5-5",
+      "api_family": "anthropic_messages",
+      "first_ms": 1700538000048,
+      "last_ms": 1700546979469,
+      "turns": 16,
+      "pings": 7,
+      "branches": 0,
+      "tokens": {
+        "requests": 23,
+        "with_usage": 22,
+        "uncached": 757,
+        "read": 625723,
+        "write_5m": 0,
+        "write_1h": 445695,
+        "output": 1795,
+        "input": 1072175,
+        "read_share": 0.5836015575815515,
+        "cost": 923433.1500000001,
+        "baseline": 1072175.0,
+        "saved_share": 0.13872907874180973
+      },
+      "losses": {
+        "events": 10,
+        "tokens": 373485,
+        "ttl_expiry_events": 1,
+        "ttl_expiry_tokens": 51972,
+        "prefix_change_events": 9,
+        "prefix_change_tokens": 321513,
+        "cost": 728295.7499999998
+      },
+      "longest_gap_ms": 4500000,
+      "long_ttl": true
+    },
+    {
+      "conversation": "000000000000a071",
+      "model": "claude-sonnet-5-5",
+      "api_family": "anthropic_messages",
+      "first_ms": 1700624400048,
+      "last_ms": 1700633384720,
+      "turns": 16,
+      "pings": 7,
+      "branches": 0,
+      "tokens": {
+        "requests": 23,
+        "with_usage": 22,
+        "uncached": 764,
+        "read": 617992,
+        "write_5m": 0,
+        "write_1h": 440044,
+        "output": 1795,
+        "input": 1058800,
+        "read_share": 0.5836720816018134,
+        "cost": 911751.6,
+        "baseline": 1058800.0,
+        "saved_share": 0.1388821307140159
+      },
+      "losses": {
+        "events": 10,
+        "tokens": 367781,
+        "ttl_expiry_events": 1,
+        "ttl_expiry_tokens": 50994,
+        "prefix_change_events": 9,
+        "prefix_change_tokens": 316787,
+        "cost": 717172.95
+      },
+      "longest_gap_ms": 4500000,
+      "long_ttl": true
+    },
+    {
+      "conversation": "000000000000a070",
+      "model": "claude-opus-5-5",
+      "api_family": "anthropic_messages",
+      "first_ms": 1700611200011,
+      "last_ms": 1700620178726,
+      "turns": 16,
+      "pings": 7,
+      "branches": 0,
+      "tokens": {
+        "requests": 23,
+        "with_usage": 22,
+        "uncached": 757,
+        "read": 609374,
+        "write_5m": 434468,
+        "write_1h": 0,
+        "output": 1788,
+        "input": 1044599,
+        "read_share": 0.5833568670848813,
+        "cost": 574310.7,
+        "baseline": 1044599.0,
+        "saved_share": 0.4502094105010631
+      },
+      "losses": {
+        "events": 10,
+        "tokens": 365073,
+        "ttl_expiry_events": 5,
+        "ttl_expiry_tokens": 214873,
+        "prefix_change_events": 5,
+        "prefix_change_tokens": 150200,
+        "cost": 438087.5999999999
+      },
+      "longest_gap_ms": 4500000,
+      "long_ttl": false
+    },
+    {
+      "conversation": "000000000000a064",
+      "model": "claude-haiku-5-5",
+      "api_family": "anthropic_messages",
+      "first_ms": 1700577600159,
+      "last_ms": 1700586580673,
+      "turns": 16,
+      "pings": 7,
+      "branches": 0,
+      "tokens": {
+        "requests": 23,
+        "with_usage": 22,
+        "uncached": 822,
+        "read": 624655,
+        "write_5m": 443502,
+        "write_1h": 0,
+        "output": 1788,
+        "input": 1068979,
+        "read_share": 0.5843473071033201,
+        "cost": 617665.0000000002,
+        "baseline": 1068979.0,
+        "saved_share": 0.4221916426796034
+      },
+      "losses": {
+        "events": 10,
+        "tokens": 370781,
+        "ttl_expiry_events": 5,
+        "ttl_expiry_tokens": 217968,
+        "prefix_change_events": 5,
+        "prefix_change_tokens": 152813,
+        "cost": 426398.14999999997
+      },
+      "longest_gap_ms": 4500000,
+      "long_ttl": false
+    },
+    {
+      "conversation": "000000000000a074",
+      "model": "claude-haiku-5-5",
+      "api_family": "anthropic_messages",
+      "first_ms": 1700664000159,
+      "last_ms": 1700672988257,
+      "turns": 16,
+      "pings": 7,
+      "branches": 0,
+      "tokens": {
+        "requests": 23,
+        "with_usage": 22,
+        "uncached": 930,
+        "read": 618540,
+        "write_5m": 441147,
+        "write_1h": 0,
+        "output": 1788,
+        "input": 1060617,
+        "read_share": 0.5831888419665158,
+        "cost": 614217.7500000001,
+        "baseline": 1060617.0,
+        "saved_share": 0.42088638028619174
+      },
+      "losses": {
+        "events": 10,
+        "tokens": 370462,
+        "ttl_expiry_events": 5,
+        "ttl_expiry_tokens": 217848,
+        "prefix_change_events": 5,
+        "prefix_change_tokens": 152614,
+        "cost": 426031.3
+      },
+      "longest_gap_ms": 4500000,
+      "long_ttl": false
+    },
+    {
+      "conversation": "000000000000a060",
+      "model": "claude-opus-5-5",
+      "api_family": "anthropic_messages",
+      "first_ms": 1700524800011,
+      "last_ms": 1700533782821,
+      "turns": 16,
+      "pings": 7,
+      "branches": 0,
+      "tokens": {
+        "requests": 23,
+        "with_usage": 22,
+        "uncached": 937,
+        "read": 596311,
+        "write_5m": 419733,
+        "write_1h": 0,
+        "output": 1788,
+        "input": 1016981,
+        "read_share": 0.5863541206767875,
+        "cost": 555418.8,
+        "baseline": 1016981.0,
+        "saved_share": 0.4538552834320405
+      },
+      "losses": {
+        "events": 10,
+        "tokens": 350713,
+        "ttl_expiry_events": 5,
+        "ttl_expiry_tokens": 206015,
+        "prefix_change_events": 5,
+        "prefix_change_tokens": 144698,
+        "cost": 420855.60000000003
+      },
+      "longest_gap_ms": 4500000,
+      "long_ttl": false
+    }
+  ],
+  "conversations_total": 12,
+  "unattributed": {
+    "requests": 49,
+    "with_usage": 12,
+    "uncached": 4015,
+    "read": 84186,
+    "write_5m": 175845,
+    "write_1h": 0,
+    "output": 940,
+    "input": 264046,
+    "read_share": 0.3188308097831438,
+    "cost": 232239.85,
+    "baseline": 264046.0,
+    "saved_share": 0.12045685221514435
+  },
+  "turns": null
+}

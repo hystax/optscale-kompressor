@@ -172,6 +172,7 @@ impl ProxyState {
                 frozen,
                 one_hour,
                 keep_warm: keepwarm.armed(),
+                zero_refusals: keepwarm.zero_refusals(),
                 recompacted: recompact.tracked(),
                 predicting: recompact.predicting(),
                 wrong_predictions: recompact.wrong_predictions(),

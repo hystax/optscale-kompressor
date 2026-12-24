@@ -1,0 +1,11 @@
+Describe, check or checkpoint the databases, without stopping the service
+
+Usage: kompressor db <COMMAND>
+
+Commands:
+  status      Size, write-ahead log, schema version and reclaimable space of each
+  check       Run a full integrity check. Exits 1 if a database is damaged
+  checkpoint  Fold the write-ahead log into the database file
+
+Options:
+  -h, --help  Print help

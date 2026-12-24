@@ -1,0 +1,22 @@
+[
+  {
+    "bucket_ms": 1700524800000,
+    "label": "2023-11-21",
+    "requests": 86,
+    "tokens_in": 905134,
+    "tokens_out": 733468,
+    "saved_gross": 171666,
+    "retrieved_tokens": 23589,
+    "saved_net": 148077
+  },
+  {
+    "bucket_ms": 1700611200000,
+    "label": "2023-11-22",
+    "requests": 85,
+    "tokens_in": 873076,
+    "tokens_out": 706307,
+    "saved_gross": 166769,
+    "retrieved_tokens": 23139,
+    "saved_net": 143630
+  }
+]

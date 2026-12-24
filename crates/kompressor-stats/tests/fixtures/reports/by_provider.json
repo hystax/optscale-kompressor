@@ -1,0 +1,56 @@
+[
+  {
+    "provider": "anthropic",
+    "hosts": [
+      "https://api.anthropic.com"
+    ],
+    "requests": 77,
+    "tokens_in": 784440,
+    "tokens_out": 642006,
+    "saved": 142434,
+    "ratio": 0.18157411656723269
+  },
+  {
+    "provider": "openrouter",
+    "hosts": [
+      "https://api.anthropic.com",
+      "https://openrouter.ai"
+    ],
+    "requests": 34,
+    "tokens_in": 366871,
+    "tokens_out": 288992,
+    "saved": 77879,
+    "ratio": 0.21227897544368457
+  },
+  {
+    "provider": "openai",
+    "hosts": [
+      "https://api.openai.com"
+    ],
+    "requests": 28,
+    "tokens_in": 284219,
+    "tokens_out": 229336,
+    "saved": 54883,
+    "ratio": 0.19310109457847646
+  },
+  {
+    "provider": "bedrock",
+    "hosts": [
+      "https://bedrock.example"
+    ],
+    "requests": 26,
+    "tokens_in": 282304,
+    "tokens_out": 230840,
+    "saved": 51464,
+    "ratio": 0.1822999319882113
+  },
+  {
+    "provider": "",
+    "hosts": [],
+    "requests": 6,
+    "tokens_in": 60376,
+    "tokens_out": 48601,
+    "saved": 11775,
+    "ratio": 0.1950278256260766
+  }
+]

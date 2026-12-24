@@ -11,7 +11,9 @@
 
 use std::sync::Arc;
 
-use kompressor_core::config::{CacheTtl, FrozenPrefix, RetrieveTool};
+use kompressor_core::config::{
+    ApiKey, CacheTtl, FrozenPrefix, McpServerConfig, RetrieveTool, SubscriptionUpstream, Upstream,
+};
 use kompressor_core::{AppCore, Config, Identity};
 use kompressor_store::memory::MemoryRefStore;
 
@@ -384,4 +386,101 @@ fn a_provider_table_in_a_file_and_the_environment_merge() {
         "the file's setting stands"
     );
     assert!(!anthropic.engine.enable_code_aware);
+}
+
+/// Every field of a configuration, those no file can set left out: they say
+/// where it was read from, and a printed copy was read from somewhere else.
+///
+/// `Debug` rather than another printing: a field that serialisation loses is
+/// missing from both sides of a comparison of printed forms.
+fn fields(config: &Config) -> String {
+    let mut config = config.clone();
+    config.refused_env.clear();
+    config.env.clear();
+    config.source = None;
+    config.overlays.clear();
+    format!("{config:#?}")
+}
+
+#[test]
+fn every_fixture_survives_being_printed_and_parsed_again() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/configs");
+    let mut paths: Vec<_> = std::fs::read_dir(&dir)
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .collect();
+    paths.sort();
+    assert!(paths.len() > OLD.len(), "the fixtures are where they were");
+    for path in paths {
+        let name = path.display();
+        let config = Config::load(Some(&path)).unwrap_or_else(|e| panic!("{name}: {e}"));
+        let shown = config.redacted_toml();
+        // None of them holds a secret, so redaction changed nothing and the
+        // two have to be equal in full.
+        assert!(!shown.contains("<redacted>"), "{name} holds a secret");
+        let again = parse(&path.display().to_string(), &shown);
+        assert_eq!(fields(&again), fields(&config), "{name}");
+    }
+}
+
+/// The dotted path of every key in `value`, the keys of a list's tables under
+/// `name[]`.
+fn keys_of(value: &toml::Value, at: &str, into: &mut std::collections::BTreeSet<String>) {
+    match value {
+        toml::Value::Table(table) => {
+            for (key, value) in table {
+                let path = if at.is_empty() {
+                    key.clone()
+                } else {
+                    format!("{at}.{key}")
+                };
+                into.insert(path.clone());
+                keys_of(value, &path, into);
+            }
+        }
+        toml::Value::Array(items) => {
+            for item in items {
+                keys_of(item, &format!("{at}[]"), into);
+            }
+        }
+        _ => {}
+    }
+}
+
+#[test]
+fn the_keys_a_configuration_accepts_are_the_committed_ones() {
+    // The defaults print every key but the ones that are absent until set and
+    // the ones inside an empty list, so one of each of those is filled in.
+    // `proxy.providers` is left out: its keys are a subset of these.
+    let mut config = Config::default();
+    config.auth.keys.push(ApiKey {
+        mode: Some(kompressor_engine::Mode::Lossless),
+        ..ApiKey::default()
+    });
+    config.stats.experiment_id = Some(String::new());
+    config.stats.run_id = Some(String::new());
+    config.mcp.servers.push(McpServerConfig {
+        command: Some(String::new()),
+        url: Some(String::new()),
+        ..McpServerConfig::default()
+    });
+    config.proxy.intercept.listen = Some(String::new());
+    config.proxy.upstreams = vec![Upstream {
+        subscription: Some(SubscriptionUpstream::default()),
+        ..Upstream::default()
+    }];
+
+    let mut accepted = std::collections::BTreeSet::new();
+    keys_of(&toml::Value::try_from(&config).unwrap(), "", &mut accepted);
+    let committed: std::collections::BTreeSet<String> = include_str!("fixtures/keys.txt")
+        .lines()
+        .map(str::to_owned)
+        .collect();
+    let lost: Vec<_> = committed.difference(&accepted).collect();
+    let new: Vec<_> = accepted.difference(&committed).collect();
+    assert!(
+        lost.is_empty() && new.is_empty(),
+        "tests/fixtures/keys.txt no longer matches.\nno longer accepted: {lost:#?}\n\
+         not listed there: {new:#?}"
+    );
 }

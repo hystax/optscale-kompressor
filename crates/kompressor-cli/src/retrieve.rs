@@ -13,7 +13,7 @@ use crate::compress::print_json;
 use crate::error::{CliError, CliResult};
 
 /// Arguments of `kompressor retrieve`.
-pub struct RetrieveArgs {
+pub(crate) struct RetrieveArgs {
     pub reference: String,
     pub refs_path: Option<PathBuf>,
     pub config: Option<PathBuf>,
@@ -30,7 +30,7 @@ pub struct RetrieveArgs {
 /// the two ways a handle fails to resolve need different fixes: an expiry is a
 /// retention setting, a plain miss is a handle from another tenant or another
 /// conversation entirely.
-pub fn retrieve(args: RetrieveArgs) -> CliResult {
+pub(crate) fn retrieve(args: RetrieveArgs) -> CliResult {
     // From the configuration layer, not the compiled-in defaults: `compress`
     // writes its fragments to the store the configuration names, so reading
     // them back from `./data/refs.db` finds nothing on any install that ships

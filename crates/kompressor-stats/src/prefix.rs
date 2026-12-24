@@ -37,7 +37,7 @@ use crate::StatsError;
 use crate::cache::{CacheRows, Cause, LossRow, MAX_ROWS};
 use crate::context::{
     DRIFT_BETA, DRIFT_HISTORY, DRIFT_SYSTEM, DRIFT_TOOL_DEFS, DRIFT_TOOL_ORDER, DRIFT_TOOL_SET,
-    LapseOutcome, PrefixObservation,
+    LapseOutcome, PrefixObservation, Volatile,
 };
 use crate::reader::{StatsReader, ratio};
 
@@ -297,6 +297,236 @@ fn score(api_family: &str, lifetime_s: u32, asked: bool, margin_s: u32) -> ColdS
     }
 }
 
+/// Drift, recompactions and losses, counted into the report they belong to.
+impl PrefixReport {
+    fn count_drift(&mut self, seen: &PrefixObservation) {
+        if seen.compared {
+            self.compared += 1;
+            if (seen.drift_in & !seen.repaired) | seen.drift_out == 0 {
+                self.stable += 1;
+            }
+            for (slot, (bit, _)) in self.drift.iter_mut().zip(RENDER_ORDER) {
+                if seen.drift_in & bit != 0 {
+                    slot.client_turns += 1;
+                }
+                if seen.repaired & bit != 0 {
+                    slot.repaired_turns += 1;
+                }
+                if seen.drift_out & bit != 0 {
+                    slot.proxy_turns += 1;
+                }
+            }
+        }
+    }
+
+    /// Put every prefix-change loss down to what explains it.
+    fn attribute(&mut self, losses: &[LossRow], by_request: &HashMap<&str, &PrefixObservation>) {
+        for loss in losses
+            .iter()
+            .filter(|loss| loss.cause == Cause::PrefixChange)
+        {
+            let attribution = &mut self.losses;
+            attribution.total.add(loss.lost_tokens, loss.cost);
+            let seen = (!loss.keep_warm)
+                .then(|| by_request.get(loss.request_id.as_str()))
+                .flatten();
+            let Some(seen) = seen else {
+                attribution.unobserved.add(loss.lost_tokens, loss.cost);
+                continue;
+            };
+            if !seen.compared {
+                attribution.not_compared.add(loss.lost_tokens, loss.cost);
+                continue;
+            }
+            let Some((segment, by_proxy)) = blame(seen) else {
+                attribution.none_seen.add(loss.lost_tokens, loss.cost);
+                continue;
+            };
+            let slot = self
+                .drift
+                .iter_mut()
+                .find(|slot| slot.segment == segment)
+                .expect("every rendered segment has a row");
+            if by_proxy {
+                attribution.proxy.add(loss.lost_tokens, loss.cost);
+                slot.proxy_losses += 1;
+                slot.proxy_lost_tokens += loss.lost_tokens;
+                slot.proxy_cost += loss.cost;
+            } else {
+                attribution.client.add(loss.lost_tokens, loss.cost);
+                slot.client_losses += 1;
+                slot.client_lost_tokens += loss.lost_tokens;
+                slot.client_cost += loss.cost;
+            }
+        }
+    }
+}
+
+impl Recompactions {
+    fn add(&mut self, kind: &str, row: &Observed) {
+        let seen = &row.observation;
+        if kind == "predicted" {
+            self.predicted += 1;
+            // Counted as the proxy's breaker counted it when the
+            // answer arrived: the same classifier, on the same row.
+            let read = row.read.map(|read| u32::try_from(read).unwrap_or(u32::MAX));
+            let rounds = u32::try_from(row.rounds).unwrap_or(u32::MAX);
+            if seen.prediction_was_wrong(read, rounds) {
+                self.predicted_wrong += 1;
+            }
+        } else {
+            self.observed += 1;
+        }
+    }
+}
+
+impl VolatileSummary {
+    fn add(&mut self, volatile: Volatile) {
+        self.requests += 1;
+        self.with_timestamps += u64::from(volatile.timestamps > 0);
+        self.with_dates += u64::from(volatile.dates > 0);
+        self.with_uuids += u64::from(volatile.uuids > 0);
+        self.with_jwts += u64::from(volatile.jwts > 0);
+    }
+}
+
+/// What requests were made of, by API family and model.
+#[derive(Default)]
+struct Compositions {
+    by_model: BTreeMap<(String, String), Composition>,
+    /// Rendered tools, summed over the same requests.
+    tools_seen: HashMap<(String, String), u64>,
+}
+
+impl Compositions {
+    fn add(&mut self, row: &Observed) {
+        let seen = &row.observation;
+        let key = (row.api_family.clone(), row.model.clone());
+        let entry = self
+            .by_model
+            .entry(key.clone())
+            .or_insert_with(|| Composition {
+                api_family: row.api_family.clone(),
+                model: row.model.clone(),
+                ..Composition::default()
+            });
+        entry.requests += 1;
+        entry.body_bytes += u64::from(seen.body_bytes);
+        entry.system_bytes += u64::from(seen.system_bytes);
+        entry.tools_bytes += u64::from(seen.tools_bytes);
+        entry.messages_bytes += u64::from(seen.messages_bytes);
+        entry.text_bytes += u64::from(seen.text_bytes);
+        entry.reasoning_bytes += u64::from(seen.reasoning_bytes);
+        entry.reasoning_elided_bytes += u64::from(seen.reasoning_elided_bytes);
+        entry.tools_compacted_bytes += u64::from(seen.tools_compacted_bytes);
+        entry.tools_compacted_requests += u64::from(seen.tools_compacted_bytes > 0);
+        *self.tools_seen.entry(key).or_default() += u64::from(seen.tools_count);
+        entry.tool_search_requests += u64::from(seen.tool_search);
+        if seen.tools_deferred > 0 || seen.tool_search {
+            entry.deferring_requests += 1;
+        } else if seen.tools_count >= MANY_TOOLS {
+            entry.undeferred_requests += 1;
+            entry.undeferred_tools_bytes += u64::from(seen.tools_bytes);
+        }
+    }
+
+    fn finish(self) -> Vec<Composition> {
+        let mut composition: Vec<Composition> = self
+            .by_model
+            .into_iter()
+            .map(|(key, mut entry)| {
+                let body = entry.body_bytes as i64;
+                entry.tools_share = ratio(entry.tools_bytes as i64, body);
+                entry.system_share = ratio(entry.system_bytes as i64, body);
+                entry.reasoning_share = ratio(entry.reasoning_bytes as i64, body);
+                entry.opaque_share = ratio(
+                    entry.messages_bytes.saturating_sub(entry.text_bytes) as i64,
+                    entry.messages_bytes as i64,
+                );
+                entry.tools_per_request = ratio(
+                    self.tools_seen.get(&key).copied().unwrap_or(0) as i64,
+                    entry.requests as i64,
+                );
+                entry
+            })
+            .collect();
+        composition.sort_by_key(|entry| std::cmp::Reverse(entry.body_bytes));
+        composition
+    }
+}
+
+/// Predictions by API family, lifetime, whether it was asked for, and margin.
+type Scores = BTreeMap<(String, u32, bool, u32), ColdScore>;
+
+fn score_lapse(scores: &mut Scores, row: &Observed, lost: &HashSet<&str>) {
+    let seen = &row.observation;
+    // A lapse is scored on the requests the runtime could predict
+    // on — a warm conversation, continued by this request — where
+    // the provider said what it read, and not on a turn that was
+    // itself recompacted, whose read says what was rewritten rather
+    // than what had expired.
+    //
+    // Whether the prefix was lost is the cache walk's to say: the
+    // request failed to read back what the one before it left. What
+    // kind of loss is this row's: only one that took the whole of
+    // the conversation's own messages, with no segment seen to
+    // change, is what an expiry does. A loss that left part of the
+    // conversation readable, or fell on a request whose prefix had
+    // changed, would have happened whatever the idle time, and
+    // counting it would credit the prediction with a rewrite.
+    // On Anthropic the instructions and tools are often cached by
+    // other conversations too, so a bare zero read is not the test.
+    if let (true, Some(idle_ms), Some(read), None) = (
+        seen.could_predict(),
+        seen.idle_ms,
+        row.read,
+        seen.recompacted.as_ref(),
+    ) {
+        let outcome = seen.lapse_outcome(
+            lost.contains(row.request_id.as_str()),
+            u32::try_from(read).unwrap_or(u32::MAX),
+        );
+        let asked = seen.lifetime_s.map(|lifetime| vec![(lifetime, true)]);
+        let lifetimes = asked.unwrap_or_else(|| {
+            ASSUMED_LIFETIMES_S
+                .iter()
+                .map(|lifetime| (*lifetime, false))
+                .collect()
+        });
+        for (lifetime_s, asked) in lifetimes {
+            for margin_s in MARGINS_S {
+                let slot = scores
+                    .entry((row.api_family.clone(), lifetime_s, asked, margin_s))
+                    .or_insert_with(|| score(&row.api_family, lifetime_s, asked, margin_s));
+                let predicted =
+                    idle_ms > u64::from(lifetime_s.saturating_add(margin_s)).saturating_mul(1_000);
+                slot.scored += 1;
+                slot.predicted += u64::from(predicted);
+                match (predicted, outcome) {
+                    (true, LapseOutcome::Full) => slot.confirmed += 1,
+                    (true, LapseOutcome::ReadBack) => slot.wrong += 1,
+                    (true, LapseOutcome::Partial) => slot.partial += 1,
+                    (true, LapseOutcome::Drift) => slot.drift += 1,
+                    (true, LapseOutcome::Unknown) => slot.unknown += 1,
+                    (false, LapseOutcome::Full) => slot.missed += 1,
+                    (false, _) => {}
+                }
+            }
+        }
+    }
+}
+
+fn finish_scores(scores: Scores) -> Vec<ColdScore> {
+    scores
+        .into_values()
+        .map(|mut slot| {
+            slot.precision = ratio(slot.confirmed as i64, slot.predicted as i64);
+            slot.recall = ratio(slot.confirmed as i64, (slot.confirmed + slot.missed) as i64);
+            slot
+        })
+        .collect()
+}
+
 /// The rows a [`PrefixReport`] was made from.
 pub(crate) struct PrefixSource {
     pub(crate) observed: Vec<Observed>,
@@ -368,10 +598,9 @@ impl StatsReader {
             .map(|loss| loss.request_id.as_str())
             .collect();
 
-        let mut composition: BTreeMap<(String, String), Composition> = BTreeMap::new();
-        let mut tools_seen: HashMap<(String, String), u64> = HashMap::new();
+        let mut composition = Compositions::default();
         let mut volatile_conversations: HashSet<&str> = HashSet::new();
-        let mut scores: BTreeMap<(String, u32, bool, u32), ColdScore> = BTreeMap::new();
+        let mut scores = Scores::new();
         let mut by_request: HashMap<&str, &PrefixObservation> = HashMap::new();
         // The largest ledger each conversation reported: a ledger only grows.
         let mut ledgers: HashMap<&str, u32> = HashMap::new();
@@ -380,64 +609,10 @@ impl StatsReader {
             let seen = &row.observation;
             by_request.insert(row.request_id.as_str(), seen);
 
-            let key = (row.api_family.clone(), row.model.clone());
-            let entry = composition
-                .entry(key.clone())
-                .or_insert_with(|| Composition {
-                    api_family: row.api_family.clone(),
-                    model: row.model.clone(),
-                    ..Composition::default()
-                });
-            entry.requests += 1;
-            entry.body_bytes += u64::from(seen.body_bytes);
-            entry.system_bytes += u64::from(seen.system_bytes);
-            entry.tools_bytes += u64::from(seen.tools_bytes);
-            entry.messages_bytes += u64::from(seen.messages_bytes);
-            entry.text_bytes += u64::from(seen.text_bytes);
-            entry.reasoning_bytes += u64::from(seen.reasoning_bytes);
-            entry.reasoning_elided_bytes += u64::from(seen.reasoning_elided_bytes);
-            entry.tools_compacted_bytes += u64::from(seen.tools_compacted_bytes);
-            entry.tools_compacted_requests += u64::from(seen.tools_compacted_bytes > 0);
-            *tools_seen.entry(key).or_default() += u64::from(seen.tools_count);
-            entry.tool_search_requests += u64::from(seen.tool_search);
-            if seen.tools_deferred > 0 || seen.tool_search {
-                entry.deferring_requests += 1;
-            } else if seen.tools_count >= MANY_TOOLS {
-                entry.undeferred_requests += 1;
-                entry.undeferred_tools_bytes += u64::from(seen.tools_bytes);
-            }
-
-            if seen.compared {
-                report.compared += 1;
-                if (seen.drift_in & !seen.repaired) | seen.drift_out == 0 {
-                    report.stable += 1;
-                }
-                for (slot, (bit, _)) in report.drift.iter_mut().zip(RENDER_ORDER) {
-                    if seen.drift_in & bit != 0 {
-                        slot.client_turns += 1;
-                    }
-                    if seen.repaired & bit != 0 {
-                        slot.repaired_turns += 1;
-                    }
-                    if seen.drift_out & bit != 0 {
-                        slot.proxy_turns += 1;
-                    }
-                }
-            }
-
+            composition.add(row);
+            report.count_drift(seen);
             if let Some(kind) = seen.recompacted.as_deref() {
-                if kind == "predicted" {
-                    report.recompactions.predicted += 1;
-                    // Counted as the proxy's breaker counted it when the
-                    // answer arrived: the same classifier, on the same row.
-                    let read = row.read.map(|read| u32::try_from(read).unwrap_or(u32::MAX));
-                    let rounds = u32::try_from(row.rounds).unwrap_or(u32::MAX);
-                    if seen.prediction_was_wrong(read, rounds) {
-                        report.recompactions.predicted_wrong += 1;
-                    }
-                } else {
-                    report.recompactions.observed += 1;
-                }
+                report.recompactions.add(kind, row);
                 let held = ledgers
                     .entry(row.conversation.as_deref().unwrap_or(""))
                     .or_default();
@@ -445,143 +620,22 @@ impl StatsReader {
             }
 
             if let Some(volatile) = seen.volatile {
-                report.volatile.requests += 1;
-                report.volatile.with_timestamps += u64::from(volatile.timestamps > 0);
-                report.volatile.with_dates += u64::from(volatile.dates > 0);
-                report.volatile.with_uuids += u64::from(volatile.uuids > 0);
-                report.volatile.with_jwts += u64::from(volatile.jwts > 0);
+                report.volatile.add(volatile);
                 if let Some(conversation) = row.conversation.as_deref() {
                     volatile_conversations.insert(conversation);
                 }
             }
 
-            // A lapse is scored on the requests the runtime could predict
-            // on — a warm conversation, continued by this request — where
-            // the provider said what it read, and not on a turn that was
-            // itself recompacted, whose read says what was rewritten rather
-            // than what had expired.
-            //
-            // Whether the prefix was lost is the cache walk's to say: the
-            // request failed to read back what the one before it left. What
-            // kind of loss is this row's: only one that took the whole of
-            // the conversation's own messages, with no segment seen to
-            // change, is what an expiry does. A loss that left part of the
-            // conversation readable, or fell on a request whose prefix had
-            // changed, would have happened whatever the idle time, and
-            // counting it would credit the prediction with a rewrite.
-            // On Anthropic the instructions and tools are often cached by
-            // other conversations too, so a bare zero read is not the test.
-            if let (true, Some(idle_ms), Some(read), None) = (
-                seen.could_predict(),
-                seen.idle_ms,
-                row.read,
-                seen.recompacted.as_ref(),
-            ) {
-                let outcome = seen.lapse_outcome(
-                    lost.contains(row.request_id.as_str()),
-                    u32::try_from(read).unwrap_or(u32::MAX),
-                );
-                let asked = seen.lifetime_s.map(|lifetime| vec![(lifetime, true)]);
-                let lifetimes = asked.unwrap_or_else(|| {
-                    ASSUMED_LIFETIMES_S
-                        .iter()
-                        .map(|lifetime| (*lifetime, false))
-                        .collect()
-                });
-                for (lifetime_s, asked) in lifetimes {
-                    for margin_s in MARGINS_S {
-                        let slot = scores
-                            .entry((row.api_family.clone(), lifetime_s, asked, margin_s))
-                            .or_insert_with(|| score(&row.api_family, lifetime_s, asked, margin_s));
-                        let predicted = idle_ms
-                            > u64::from(lifetime_s.saturating_add(margin_s)).saturating_mul(1_000);
-                        slot.scored += 1;
-                        slot.predicted += u64::from(predicted);
-                        match (predicted, outcome) {
-                            (true, LapseOutcome::Full) => slot.confirmed += 1,
-                            (true, LapseOutcome::ReadBack) => slot.wrong += 1,
-                            (true, LapseOutcome::Partial) => slot.partial += 1,
-                            (true, LapseOutcome::Drift) => slot.drift += 1,
-                            (true, LapseOutcome::Unknown) => slot.unknown += 1,
-                            (false, LapseOutcome::Full) => slot.missed += 1,
-                            (false, _) => {}
-                        }
-                    }
-                }
-            }
+            score_lapse(&mut scores, row, &lost);
         }
         report.volatile.conversations = volatile_conversations.len() as u64;
         report.recompactions.conversations = ledgers.len() as u64;
         report.recompactions.stale_reads = ledgers.values().map(|held| u64::from(*held)).sum();
 
-        for loss in losses
-            .iter()
-            .filter(|loss| loss.cause == Cause::PrefixChange)
-        {
-            let attribution = &mut report.losses;
-            attribution.total.add(loss.lost_tokens, loss.cost);
-            let seen = (!loss.keep_warm)
-                .then(|| by_request.get(loss.request_id.as_str()))
-                .flatten();
-            let Some(seen) = seen else {
-                attribution.unobserved.add(loss.lost_tokens, loss.cost);
-                continue;
-            };
-            if !seen.compared {
-                attribution.not_compared.add(loss.lost_tokens, loss.cost);
-                continue;
-            }
-            let Some((segment, by_proxy)) = blame(seen) else {
-                attribution.none_seen.add(loss.lost_tokens, loss.cost);
-                continue;
-            };
-            let slot = report
-                .drift
-                .iter_mut()
-                .find(|slot| slot.segment == segment)
-                .expect("every rendered segment has a row");
-            if by_proxy {
-                attribution.proxy.add(loss.lost_tokens, loss.cost);
-                slot.proxy_losses += 1;
-                slot.proxy_lost_tokens += loss.lost_tokens;
-                slot.proxy_cost += loss.cost;
-            } else {
-                attribution.client.add(loss.lost_tokens, loss.cost);
-                slot.client_losses += 1;
-                slot.client_lost_tokens += loss.lost_tokens;
-                slot.client_cost += loss.cost;
-            }
-        }
+        report.attribute(&losses, &by_request);
 
-        report.composition = composition
-            .into_iter()
-            .map(|(key, mut entry)| {
-                let body = entry.body_bytes as i64;
-                entry.tools_share = ratio(entry.tools_bytes as i64, body);
-                entry.system_share = ratio(entry.system_bytes as i64, body);
-                entry.reasoning_share = ratio(entry.reasoning_bytes as i64, body);
-                entry.opaque_share = ratio(
-                    entry.messages_bytes.saturating_sub(entry.text_bytes) as i64,
-                    entry.messages_bytes as i64,
-                );
-                entry.tools_per_request = ratio(
-                    tools_seen.get(&key).copied().unwrap_or(0) as i64,
-                    entry.requests as i64,
-                );
-                entry
-            })
-            .collect();
-        report
-            .composition
-            .sort_by_key(|entry| std::cmp::Reverse(entry.body_bytes));
-        report.cold = scores
-            .into_values()
-            .map(|mut slot| {
-                slot.precision = ratio(slot.confirmed as i64, slot.predicted as i64);
-                slot.recall = ratio(slot.confirmed as i64, (slot.confirmed + slot.missed) as i64);
-                slot
-            })
-            .collect();
+        report.composition = composition.finish();
+        report.cold = finish_scores(scores);
         drop(volatile_conversations);
         let source = PrefixSource {
             observed,

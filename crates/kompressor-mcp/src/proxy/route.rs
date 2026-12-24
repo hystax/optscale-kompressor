@@ -10,10 +10,10 @@
 /// Two underscores rather than one: MCP tool names are conventionally
 /// snake_case, so a single underscore would make `fs_read_file` ambiguous
 /// between the `fs` server's `read_file` and an unprefixed `fs_read_file`.
-pub const SEPARATOR: &str = "__";
+pub(super) const SEPARATOR: &str = "__";
 
 /// The name a fronted tool is exported as.
-pub fn qualify(server: &str, tool: &str) -> String {
+pub(super) fn qualify(server: &str, tool: &str) -> String {
     format!("{server}{SEPARATOR}{tool}")
 }
 
@@ -23,7 +23,7 @@ pub fn qualify(server: &str, tool: &str) -> String {
 /// of our own tools is recognised. Splitting on the *first* separator matters:
 /// a tool legitimately named `read__file` behind server `fs` exports as
 /// `fs__read__file` and must route to `fs` with `read__file` intact.
-pub fn split<'a>(name: &'a str, servers: &[String]) -> Option<(&'a str, &'a str)> {
+pub(super) fn split<'a>(name: &'a str, servers: &[String]) -> Option<(&'a str, &'a str)> {
     for server in servers {
         let prefix = format!("{server}{SEPARATOR}");
         if let Some(tool) = name.strip_prefix(&prefix) {

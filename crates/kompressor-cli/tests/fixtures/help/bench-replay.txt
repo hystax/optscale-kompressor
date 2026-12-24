@@ -1,0 +1,13 @@
+Replay a corpus and score what came back
+
+Usage: kompressor bench replay [OPTIONS] --corpus <CORPUS>
+
+Options:
+      --corpus <CORPUS>    Corpus file, JSON lines, gzipped or plain
+      --mode <MODE>        [default: recoverable]
+      --save <SAVE>        Record this run as a baseline
+      --compare <COMPARE>  Check this run against a recorded baseline; exits 3 on a regression
+      --check-determinism  Re-compress every payload to prove the bytes are stable
+      --json               
+      --config <PATH>      Configuration whose `[engine]` section the replay runs under
+  -h, --help               Print help

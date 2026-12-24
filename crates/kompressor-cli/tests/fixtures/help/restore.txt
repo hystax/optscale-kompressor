@@ -1,0 +1,13 @@
+Put the databases in a backup back. The service must be stopped
+
+Usage: kompressor restore [OPTIONS] <ARCHIVE>
+
+Arguments:
+  <ARCHIVE>  The archive `kompressor backup` or the Maintenance page wrote
+
+Options:
+      --config <PATH>  The configuration naming where the databases are kept
+      --only <NAME>    Restore one database, `stats.db` or `refs.db`, and leave the other
+      --yes            Do it. Without this the archive is checked and what would happen is printed; nothing is changed
+      --json           Print the outcome as one JSON object instead of a summary
+  -h, --help           Print help

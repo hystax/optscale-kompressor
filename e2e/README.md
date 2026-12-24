@@ -20,6 +20,7 @@ So the mock provider records every request body, and the driver reads them back:
 
 | | |
 |---|---|
+| **Surfaces** | `/healthz`, `/readyz` and `/metrics` answer. |
 | **Proxy flow, per mode** | The provider received a smaller body than the client sent, in `aggressive`, `lossless` and `recoverable` alike — asserted on the recorded bytes, not on the engine's own report. |
 | **Mode guarantees** | `recoverable` announces every elision and keeps handles for what it drops; `aggressive` announces and retains nothing; `lossless` does neither, because it drops nothing. Run on the same payload, so a change that blurs two modes together fails. |
 | **The one elision without a handle** | The cross-message fold, checked separately: a run repeated across two messages is elided from the later one, with no handle, and the earlier message still carries it verbatim. That is what makes it recoverable without retention, and it is the only form in `recoverable` that is allowed to mint nothing. |
@@ -28,7 +29,12 @@ So the mock provider records every request body, and the driver reads them back:
 | **Subscription routing** | The same Responses body goes to `/backend-api/codex/responses` when the caller's credential reads as a ChatGPT plan and to `/v1/responses` when it reads as an API key — asserted on the path the provider recorded, plus that the rewrite left a path the compressor still recognises. |
 | **The retrieve loop** | For OpenAI Chat, OpenAI Responses and Anthropic Messages, buffered and streamed. The client gets one answer, never sees `optscale_kompressor_retrieve`, and the provider saw a second round carrying the fragment. |
 | **A stream the provider does not label** | The mock answers streamed Responses with **no `Content-Type`**, which is what chatgpt.com does. The relay has to recognise it anyway, or the whole response takes the buffered path and the retrieve loop cannot intercept anything. |
-| **Keep-warm** | With keep-warm on for Anthropic at a 2 s interval (`kompressor.toml`), the provider receives pings — the forwarded request with only `max_tokens: 1` and `stream: false` changed, each with its own `.keepwarmN` request id — after a `tool_use` stop up to the cap, and after an `end_turn` while a background task runs up to the lower background cap; none after an ordinary `end_turn` or once the task is reported, and none after the client's next request. The mock answers as a cached conversation only to requests carrying `KEEPWARM:`, so no other check can arm a timer. |
+| **Keep-warm** | With keep-warm on for Anthropic at a 2 s interval (`kompressor.toml`), the provider receives pings — the forwarded request with only `max_tokens: 0` and `stream: false` changed, each with its own `.keepwarmN` request id — after a `tool_use` stop up to the cap, and after an `end_turn` while a background task runs up to the lower background cap; none after an ordinary `end_turn` or once the task is reported, and none after the client's next request. A provider that refuses `max_tokens: 0` gets the ping again with `1` in the same slot, and every later ping on that upstream asks for one. The mock answers as a cached conversation only to requests carrying `KEEPWARM:`, so no other check can arm a timer. |
+| **The control arm** | A request marked `x-kompressor-mode: off` reaches the provider byte for byte, and the response says it was left alone. |
+| **Content behind a frame** | JSON behind an agent harness's own header lines is still compressed as JSON, and a frame cut short does not hide it. |
+| **HTML and generated text** | HTML, a generated configuration and generated log lines each shrink on their structure, not only where lines repeat exactly. |
+| **Declines** | A prompt the client pinned with `cache_control`, and prose with nothing to remove, reach the provider unchanged. |
+| **Strict lossless** | Folded lines are expanded again and compared with the original bytes. |
 | **Compression efficiency** | Every corpus payload, classified by `/v1/detect`, compressed in all three modes, reported per type and gated on `runner/floors.json`. |
 
 The streamed retrieve loop is the case worth having: a server-side loop that
@@ -75,7 +81,7 @@ e2e/
   Dockerfile.harness      python:3.12-slim, standard library only
   kompressor.toml         the configuration under test
   provider/               the mock upstream, and its request recorder
-  runner/                 the driver, and the floors it gates on
+  runner/                 the driver, one module per section, and the floors it gates on
 ```
 
 Both Python images install nothing. The provider and the driver are standard

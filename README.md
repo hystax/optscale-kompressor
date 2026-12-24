@@ -424,8 +424,8 @@ Kompressor's Anthropic profile answers it in three parts:
   Claude Code re-sends a large prefix.
 - **Keep the cache alive while tools run.** While the agent runs a tool,
   Kompressor re-sends the last request body every 4.5 minutes with
-  `max_tokens: 1`, so the provider reads the cached prefix and the entry's
-  five-minute clock restarts. Keep-warm stops at the agent's next request, after
+  `max_tokens: 0`, so the provider reads the cached prefix, generates nothing,
+  and the entry's five-minute clock restarts. Keep-warm stops at the agent's next request, after
   11 pings (about 50 minutes), at the first failed ping, or if a ping reads no
   cached tokens. After a conversation's first idle gap longer than five minutes,
   Kompressor switches it to one-hour cache entries.
@@ -627,7 +627,7 @@ Good first issues are labelled
 | `make harbor-gates` | every live-agent benchmark gate, with no provider spend                                        |
 
 
-`cargo test --workspace` runs **1,882 tests** across ten crates; clippy and rustfmt
+`cargo test --workspace` runs **2,416 tests** across ten crates; clippy and rustfmt
 are clean. `make bench-save` and `make golden` move what the tests compare against,
 so both ask before they run.
 

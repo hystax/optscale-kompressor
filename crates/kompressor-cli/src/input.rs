@@ -18,7 +18,7 @@ use crate::error::CliError;
 /// carries lone bytes from interrupted escape sequences fairly often; refusing
 /// the payload would make the CLI useless on exactly the captures worth
 /// inspecting, and the engine's own contract is in characters.
-pub fn read_input(path: Option<&str>, limit: usize) -> Result<String, CliError> {
+pub(crate) fn read_input(path: Option<&str>, limit: usize) -> Result<String, CliError> {
     let mut buffer = Vec::new();
     let take = (limit as u64).saturating_add(1);
     let (what, read) = match path {

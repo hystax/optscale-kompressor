@@ -1,0 +1,1680 @@
+{
+  "requests": 233,
+  "rows_total": 233,
+  "truncated": false,
+  "errors": 41,
+  "with_timing": 201,
+  "attempt_details_omitted": 0,
+  "total": {
+    "samples": 233,
+    "mean": 2241.2240901287555,
+    "p50": 2125.4860000000003,
+    "p95": 4517.089,
+    "p99": 4708.519,
+    "max": 4732.546
+  },
+  "upstream_head_wait": {
+    "samples": 213,
+    "mean": 2414.025342723006,
+    "p50": 2292.767,
+    "p95": 4503.527,
+    "p99": 4673.421,
+    "max": 4696.041
+  },
+  "first_head": {
+    "samples": 195,
+    "mean": 1196.4652358974365,
+    "p50": 1111.754,
+    "p95": 2275.53,
+    "p99": 2338.1455,
+    "max": 2348.0205
+  },
+  "engine": {
+    "samples": 157,
+    "mean": 20.7327898089172,
+    "p50": 18.403,
+    "p95": 39.237,
+    "p99": 62.016999999999996,
+    "max": 114.023
+  },
+  "retrieval_execution": {
+    "samples": 48,
+    "mean": 11.582124999999998,
+    "p50": 10.584,
+    "p95": 22.498,
+    "p99": 28.607,
+    "max": 28.607
+  },
+  "attempt_wait": {
+    "samples": 246,
+    "mean": 778.9999214092142,
+    "p50": 736.638,
+    "p95": 1557.807,
+    "p99": 3226.09,
+    "max": 4155.243
+  },
+  "groups": [
+    {
+      "dimension": "model",
+      "name": "claude-haiku-5-5",
+      "requests": 32,
+      "errors": 2,
+      "latency": {
+        "samples": 32,
+        "mean": 2769.6641875,
+        "p50": 2846.896,
+        "p95": 4477.799,
+        "p99": 4694.389999999999,
+        "max": 4694.389999999999
+      }
+    },
+    {
+      "dimension": "model",
+      "name": "claude-opus-5-5",
+      "requests": 36,
+      "errors": 6,
+      "latency": {
+        "samples": 36,
+        "mean": 2281.9589166666674,
+        "p50": 2125.4860000000003,
+        "p95": 4517.089,
+        "p99": 4708.4980000000005,
+        "max": 4708.4980000000005
+      }
+    },
+    {
+      "dimension": "model",
+      "name": "claude-sonnet-5-5",
+      "requests": 32,
+      "errors": 2,
+      "latency": {
+        "samples": 32,
+        "mean": 2628.51671875,
+        "p50": 2534.757,
+        "p95": 4604.446,
+        "p99": 4694.162,
+        "max": 4694.162
+      }
+    },
+    {
+      "dimension": "model",
+      "name": "gpt-5.5",
+      "requests": 53,
+      "errors": 23,
+      "latency": {
+        "samples": 53,
+        "mean": 1959.119981132075,
+        "p50": 1740.659,
+        "p95": 4697.322,
+        "p99": 4708.519,
+        "max": 4708.519
+      }
+    },
+    {
+      "dimension": "model",
+      "name": "gpt-5.5-codex",
+      "requests": 32,
+      "errors": 2,
+      "latency": {
+        "samples": 32,
+        "mean": 2400.6076875000003,
+        "p50": 2360.384,
+        "p95": 4047.2329999999997,
+        "p99": 4173.7390000000005,
+        "max": 4173.7390000000005
+      }
+    },
+    {
+      "dimension": "model",
+      "name": "unrecorded",
+      "requests": 48,
+      "errors": 6,
+      "latency": {
+        "samples": 48,
+        "mean": 1805.4187083333334,
+        "p50": 1601.088,
+        "p95": 4595.191000000001,
+        "p99": 4732.546,
+        "max": 4732.546
+      }
+    },
+    {
+      "dimension": "provider prompt tokens",
+      "name": "16K–64K",
+      "requests": 140,
+      "errors": 0,
+      "latency": {
+        "samples": 140,
+        "mean": 2653.282664285714,
+        "p50": 2507.231,
+        "p95": 4595.191000000001,
+        "p99": 4708.519,
+        "max": 4732.546
+      }
+    },
+    {
+      "dimension": "provider prompt tokens",
+      "name": "4K–16K",
+      "requests": 12,
+      "errors": 0,
+      "latency": {
+        "samples": 12,
+        "mean": 3001.2688333333335,
+        "p50": 3180.914,
+        "p95": 4514.809,
+        "p99": 4514.809,
+        "max": 4514.809
+      }
+    },
+    {
+      "dimension": "provider prompt tokens",
+      "name": "64K+",
+      "requests": 28,
+      "errors": 0,
+      "latency": {
+        "samples": 28,
+        "mean": 2577.3570357142858,
+        "p50": 2279.595,
+        "p95": 4604.446,
+        "p99": 4726.387,
+        "max": 4726.387
+      }
+    },
+    {
+      "dimension": "provider prompt tokens",
+      "name": "under 4K",
+      "requests": 4,
+      "errors": 4,
+      "latency": {
+        "samples": 4,
+        "mean": 152.6775,
+        "p50": 156.604,
+        "p95": 176.903,
+        "p99": 176.903,
+        "max": 176.903
+      }
+    },
+    {
+      "dimension": "provider prompt tokens",
+      "name": "unreported",
+      "requests": 49,
+      "errors": 37,
+      "latency": {
+        "samples": 49,
+        "mean": 856.1981020408163,
+        "p50": 544.992,
+        "p95": 3261.003,
+        "p99": 4198.634,
+        "max": 4198.634
+      }
+    },
+    {
+      "dimension": "retrieval rounds",
+      "name": "0",
+      "requests": 185,
+      "errors": 41,
+      "latency": {
+        "samples": 185,
+        "mean": 2066.917632432433,
+        "p50": 1872.01,
+        "p95": 4501.906,
+        "p99": 4708.4980000000005,
+        "max": 4732.546
+      }
+    },
+    {
+      "dimension": "retrieval rounds",
+      "name": "1",
+      "requests": 15,
+      "errors": 0,
+      "latency": {
+        "samples": 15,
+        "mean": 2763.780533333333,
+        "p50": 3345.412,
+        "p95": 4726.387,
+        "p99": 4726.387,
+        "max": 4726.387
+      }
+    },
+    {
+      "dimension": "retrieval rounds",
+      "name": "2",
+      "requests": 11,
+      "errors": 0,
+      "latency": {
+        "samples": 11,
+        "mean": 3077.5062727272725,
+        "p50": 3271.991,
+        "p95": 4492.4839999999995,
+        "p99": 4492.4839999999995,
+        "max": 4492.4839999999995
+      }
+    },
+    {
+      "dimension": "retrieval rounds",
+      "name": "3",
+      "requests": 12,
+      "errors": 0,
+      "latency": {
+        "samples": 12,
+        "mean": 3066.2779166666664,
+        "p50": 2832.357,
+        "p95": 4708.519,
+        "p99": 4708.519,
+        "max": 4708.519
+      }
+    },
+    {
+      "dimension": "retrieval rounds",
+      "name": "4",
+      "requests": 10,
+      "errors": 0,
+      "latency": {
+        "samples": 10,
+        "mean": 2772.0839,
+        "p50": 2565.328,
+        "p95": 4328.719,
+        "p99": 4328.719,
+        "max": 4328.719
+      }
+    },
+    {
+      "dimension": "status",
+      "name": "1xx",
+      "requests": 2,
+      "errors": 0,
+      "latency": {
+        "samples": 2,
+        "mean": 30.5,
+        "p50": 30.5,
+        "p95": 30.5,
+        "p99": 30.5,
+        "max": 30.5
+      }
+    },
+    {
+      "dimension": "status",
+      "name": "2xx",
+      "requests": 188,
+      "errors": 4,
+      "latency": {
+        "samples": 188,
+        "mean": 2555.1782234042557,
+        "p50": 2495.6009999999997,
+        "p95": 4595.191000000001,
+        "p99": 4726.387,
+        "max": 4732.546
+      }
+    },
+    {
+      "dimension": "status",
+      "name": "3xx",
+      "requests": 6,
+      "errors": 0,
+      "latency": {
+        "samples": 6,
+        "mean": 30.5,
+        "p50": 30.5,
+        "p95": 30.5,
+        "p99": 30.5,
+        "max": 30.5
+      }
+    },
+    {
+      "dimension": "status",
+      "name": "4xx",
+      "requests": 16,
+      "errors": 16,
+      "latency": {
+        "samples": 16,
+        "mean": 1182.473,
+        "p50": 559.924,
+        "p95": 3309.3669999999997,
+        "p99": 3309.3669999999997,
+        "max": 3309.3669999999997
+      }
+    },
+    {
+      "dimension": "status",
+      "name": "5xx",
+      "requests": 15,
+      "errors": 15,
+      "latency": {
+        "samples": 15,
+        "mean": 1228.4282,
+        "p50": 822.061,
+        "p95": 4198.634,
+        "p99": 4198.634,
+        "max": 4198.634
+      }
+    },
+    {
+      "dimension": "status",
+      "name": "no response",
+      "requests": 6,
+      "errors": 6,
+      "latency": {
+        "samples": 6,
+        "mean": 706.9526666666667,
+        "p50": 645.386,
+        "p95": 914.125,
+        "p99": 914.125,
+        "max": 914.125
+      }
+    }
+  ],
+  "slowest": [
+    {
+      "request_id": "d7-c5-t1",
+      "conversation": null,
+      "time_ms": 1700677621856,
+      "model": null,
+      "total_ms": 4732.546,
+      "rounds": 0,
+      "error": false,
+      "timing": {
+        "first_head_ms": 2348.0205,
+        "attempts_total": 1,
+        "attempts": [
+          {
+            "duration_ms": 1565.347,
+            "status": 200,
+            "failed": false
+          }
+        ],
+        "retrieval_calls": 0,
+        "retrieval_execution_ms": 0.0
+      }
+    },
+    {
+      "request_id": "d7-c5-t14",
+      "conversation": "000000000000a075",
+      "time_ms": 1700685343888,
+      "model": null,
+      "total_ms": 4726.387,
+      "rounds": 1,
+      "error": false,
+      "timing": {
+        "first_head_ms": 2336.607,
+        "attempts_total": 1,
+        "attempts": [
+          {
+            "duration_ms": 1557.738,
+            "status": 200,
+            "failed": false
+          }
+        ],
+        "retrieval_calls": 1,
+        "retrieval_execution_ms": 4.5440000000000005
+      }
+    },
+    {
+      "request_id": "d6-c2-t2",
+      "conversation": "000000000000a062",
+      "time_ms": 1700551683392,
+      "model": "gpt-5.5",
+      "total_ms": 4708.519,
+      "rounds": 3,
+      "error": false,
+      "timing": {
+        "first_head_ms": 2336.7105,
+        "attempts_total": 1,
+        "attempts": [
+          {
+            "duration_ms": 1557.807,
+            "status": 200,
+            "failed": false
+          }
+        ],
+        "retrieval_calls": 3,
+        "retrieval_execution_ms": 7.775
+      }
+    },
+    {
+      "request_id": "d6-c0-t8",
+      "conversation": "000000000000a060",
+      "time_ms": 1700532320918,
+      "model": "claude-opus-5-5",
+      "total_ms": 4708.4980000000005,
+      "rounds": 0,
+      "error": false,
+      "timing": {
+        "first_head_ms": 2336.628,
+        "attempts_total": 1,
+        "attempts": [
+          {
+            "duration_ms": 1557.7520000000002,
+            "status": 200,
+            "failed": false
+          }
+        ],
+        "retrieval_calls": 0,
+        "retrieval_execution_ms": 0.0
+      }
+    },
+    {
+      "request_id": "d6-c2-t13",
+      "conversation": "000000000000a062",
+      "time_ms": 1700559275971,
+      "model": "gpt-5.5",
+      "total_ms": 4701.696,
+      "rounds": 0,
+      "error": false,
+      "timing": {
+        "first_head_ms": 2328.9795,
+        "attempts_total": 1,
+        "attempts": [
+          {
+            "duration_ms": 1552.653,
+            "status": 200,
+            "failed": false
+          }
+        ],
+        "retrieval_calls": 0,
+        "retrieval_execution_ms": 0.0
+      }
+    },
+    {
+      "request_id": "d6-c2-t4",
+      "conversation": "000000000000a062",
+      "time_ms": 1700552529972,
+      "model": "gpt-5.5",
+      "total_ms": 4697.322,
+      "rounds": 0,
+      "error": false,
+      "timing": {
+        "first_head_ms": 2338.1455,
+        "attempts_total": 1,
+        "attempts": [
+          {
+            "duration_ms": 1558.7636666666667,
+            "status": 200,
+            "failed": false
+          }
+        ],
+        "retrieval_calls": 0,
+        "retrieval_execution_ms": 0.0
+      }
+    },
+    {
+      "request_id": "d7-c4-t1",
+      "conversation": "000000000000a074",
+      "time_ms": 1700664421360,
+      "model": "claude-haiku-5-5",
+      "total_ms": 4694.389999999999,
+      "rounds": 0,
+      "error": false,
+      "timing": {
+        "first_head_ms": 2314.7225,
+        "attempts_total": 1,
+        "attempts": [
+          {
+            "duration_ms": 1543.1483333333333,
+            "status": 200,
+            "failed": false
+          }
+        ],
+        "retrieval_calls": 0,
+        "retrieval_execution_ms": 0.0
+      }
+    },
+    {
+      "request_id": "d7-c1-t1",
+      "conversation": "000000000000a071",
+      "time_ms": 1700624821543,
+      "model": "claude-sonnet-5-5",
+      "total_ms": 4694.162,
+      "rounds": 0,
+      "error": false,
+      "timing": {
+        "first_head_ms": 2326.7685,
+        "attempts_total": 1,
+        "attempts": [
+          {
+            "duration_ms": 1551.179,
+            "status": 200,
+            "failed": false
+          }
+        ],
+        "retrieval_calls": 0,
+        "retrieval_execution_ms": 0.0
+      }
+    },
+    {
+      "request_id": "d6-c1-t14",
+      "conversation": "000000000000a061",
+      "time_ms": 1700546134018,
+      "model": "claude-sonnet-5-5",
+      "total_ms": 4604.446,
+      "rounds": 3,
+      "error": false,
+      "timing": {
+        "first_head_ms": 2295.0,
+        "attempts_total": 1,
+        "attempts": [
+          {
+            "duration_ms": 1530.0,
+            "status": 200,
+            "failed": false
+          }
+        ],
+        "retrieval_calls": 3,
+        "retrieval_execution_ms": 13.439
+      }
+    },
+    {
+      "request_id": "d7-c5-t4",
+      "conversation": "000000000000a075",
+      "time_ms": 1700678531767,
+      "model": null,
+      "total_ms": 4595.191000000001,
+      "rounds": 0,
+      "error": false,
+      "timing": {
+        "first_head_ms": 2275.53,
+        "attempts_total": 1,
+        "attempts": [
+          {
+            "duration_ms": 1517.0200000000002,
+            "status": 200,
+            "failed": false
+          }
+        ],
+        "retrieval_calls": 0,
+        "retrieval_execution_ms": 0.0
+      }
+    },
+    {
+      "request_id": "d6-c5-t5",
+      "conversation": "000000000000a065",
+      "time_ms": 1700592371506,
+      "model": null,
+      "total_ms": 4523.161,
+      "rounds": 0,
+      "error": false,
+      "timing": null
+    },
+    {
+      "request_id": "d6-c0-t6",
+      "conversation": "000000000000a060",
+      "time_ms": 1700526915306,
+      "model": "claude-opus-5-5",
+      "total_ms": 4517.089,
+      "rounds": 3,
+      "error": false,
+      "timing": {
+        "first_head_ms": 2238.7105,
+        "attempts_total": 1,
+        "attempts": [
+          {
+            "duration_ms": 1492.4736666666668,
+            "status": 200,
+            "failed": false
+          }
+        ],
+        "retrieval_calls": 3,
+        "retrieval_execution_ms": 17.913999999999998
+      }
+    },
+    {
+      "request_id": "d7-c2-t11",
+      "conversation": "000000000000a072",
+      "time_ms": 1700645368824,
+      "model": "gpt-5.5",
+      "total_ms": 4514.809,
+      "rounds": 0,
+      "error": false,
+      "timing": {
+        "first_head_ms": 2251.7635,
+        "attempts_total": 1,
+        "attempts": [
+          {
+            "duration_ms": 1501.1756666666668,
+            "status": 200,
+            "failed": false
+          }
+        ],
+        "retrieval_calls": 0,
+        "retrieval_execution_ms": 0.0
+      }
+    },
+    {
+      "request_id": "d6-c1-t4",
+      "conversation": "000000000000a061",
+      "time_ms": 1700539329559,
+      "model": "claude-sonnet-5-5",
+      "total_ms": 4501.906,
+      "rounds": 0,
+      "error": false,
+      "timing": {
+        "first_head_ms": 2226.749,
+        "attempts_total": 1,
+        "attempts": [
+          {
+            "duration_ms": 1484.4993333333332,
+            "status": 200,
+            "failed": false
+          }
+        ],
+        "retrieval_calls": 0,
+        "retrieval_execution_ms": 0.0
+      }
+    },
+    {
+      "request_id": "d7-c2-t14",
+      "conversation": "000000000000a072",
+      "time_ms": 1700645738930,
+      "model": "gpt-5.5",
+      "total_ms": 4492.4839999999995,
+      "rounds": 2,
+      "error": false,
+      "timing": {
+        "first_head_ms": 2241.3965,
+        "attempts_total": 1,
+        "attempts": [
+          {
+            "duration_ms": 1494.2643333333333,
+            "status": 200,
+            "failed": false
+          }
+        ],
+        "retrieval_calls": 2,
+        "retrieval_execution_ms": 7.681
+      }
+    },
+    {
+      "request_id": "d7-c4-t7",
+      "conversation": "000000000000a074",
+      "time_ms": 1700667018624,
+      "model": "claude-haiku-5-5",
+      "total_ms": 4477.799,
+      "rounds": 0,
+      "error": false,
+      "timing": {
+        "first_head_ms": 2208.3685,
+        "attempts_total": 1,
+        "attempts": [
+          {
+            "duration_ms": 1472.2456666666667,
+            "status": 200,
+            "failed": false
+          }
+        ],
+        "retrieval_calls": 0,
+        "retrieval_execution_ms": 0.0
+      }
+    },
+    {
+      "request_id": "d7-c4-t10",
+      "conversation": "000000000000a074",
+      "time_ms": 1700671710661,
+      "model": "claude-haiku-5-5",
+      "total_ms": 4407.396000000001,
+      "rounds": 3,
+      "error": false,
+      "timing": {
+        "first_head_ms": 2186.704,
+        "attempts_total": 2,
+        "attempts": [
+          {
+            "duration_ms": 200.0,
+            "status": null,
+            "failed": true
+          },
+          {
+            "duration_ms": 1457.8026666666667,
+            "status": 200,
+            "failed": false
+          }
+        ],
+        "retrieval_calls": 3,
+        "retrieval_execution_ms": 14.523
+      }
+    },
+    {
+      "request_id": "d7-c4-t9",
+      "conversation": "000000000000a074",
+      "time_ms": 1700671586276,
+      "model": "claude-haiku-5-5",
+      "total_ms": 4385.324,
+      "rounds": 0,
+      "error": false,
+      "timing": {
+        "first_head_ms": 2160.825,
+        "attempts_total": 1,
+        "attempts": [
+          {
+            "duration_ms": 1440.55,
+            "status": 200,
+            "failed": false
+          }
+        ],
+        "retrieval_calls": 0,
+        "retrieval_execution_ms": 0.0
+      }
+    },
+    {
+      "request_id": "d6-c2-t8",
+      "conversation": "000000000000a062",
+      "time_ms": 1700558721252,
+      "model": "gpt-5.5",
+      "total_ms": 4373.777,
+      "rounds": 0,
+      "error": false,
+      "timing": {
+        "first_head_ms": 2162.822,
+        "attempts_total": 1,
+        "attempts": [
+          {
+            "duration_ms": 1441.8813333333335,
+            "status": 200,
+            "failed": false
+          }
+        ],
+        "retrieval_calls": 0,
+        "retrieval_execution_ms": 0.0
+      }
+    },
+    {
+      "request_id": "d6-c5-t9",
+      "conversation": "000000000000a065",
+      "time_ms": 1700598379751,
+      "model": null,
+      "total_ms": 4371.795,
+      "rounds": 0,
+      "error": false,
+      "timing": {
+        "first_head_ms": 2175.263,
+        "attempts_total": 1,
+        "attempts": [
+          {
+            "duration_ms": 1450.1753333333334,
+            "status": 200,
+            "failed": false
+          }
+        ],
+        "retrieval_calls": 0,
+        "retrieval_execution_ms": 0.0
+      }
+    },
+    {
+      "request_id": "d6-c5-t2",
+      "conversation": null,
+      "time_ms": 1700591284133,
+      "model": null,
+      "total_ms": 4328.719,
+      "rounds": 4,
+      "error": false,
+      "timing": {
+        "first_head_ms": 2139.1255,
+        "attempts_total": 1,
+        "attempts": [
+          {
+            "duration_ms": 1426.0836666666669,
+            "status": 200,
+            "failed": false
+          }
+        ],
+        "retrieval_calls": 4,
+        "retrieval_execution_ms": 21.776
+      }
+    },
+    {
+      "request_id": "d7-c0-t2",
+      "conversation": "000000000000a070",
+      "time_ms": 1700611685754,
+      "model": "claude-opus-5-5",
+      "total_ms": 4229.244,
+      "rounds": 1,
+      "error": false,
+      "timing": {
+        "first_head_ms": 2103.3205,
+        "attempts_total": 1,
+        "attempts": [
+          {
+            "duration_ms": 1402.2136666666663,
+            "status": 200,
+            "failed": false
+          }
+        ],
+        "retrieval_calls": 1,
+        "retrieval_execution_ms": 3.497
+      }
+    },
+    {
+      "request_id": "d6-c4-t12",
+      "conversation": "000000000000a064",
+      "time_ms": 1700585549025,
+      "model": "claude-haiku-5-5",
+      "total_ms": 4198.634,
+      "rounds": 0,
+      "error": true,
+      "timing": {
+        "first_head_ms": 905.0,
+        "attempts_total": 2,
+        "attempts": [
+          {
+            "duration_ms": 900.0,
+            "status": 503,
+            "failed": false
+          },
+          {
+            "duration_ms": 4155.243,
+            "status": 529,
+            "failed": false
+          }
+        ],
+        "retrieval_calls": 0,
+        "retrieval_execution_ms": 0.0
+      }
+    },
+    {
+      "request_id": "d6-c3-t6",
+      "conversation": "000000000000a063",
+      "time_ms": 1700566515520,
+      "model": "gpt-5.5-codex",
+      "total_ms": 4173.7390000000005,
+      "rounds": 1,
+      "error": false,
+      "timing": {
+        "first_head_ms": 2056.226,
+        "attempts_total": 1,
+        "attempts": [
+          {
+            "duration_ms": 1370.8173333333334,
+            "status": 200,
+            "failed": false
+          }
+        ],
+        "retrieval_calls": 1,
+        "retrieval_execution_ms": 9.447
+      }
+    },
+    {
+      "request_id": "d6-c0-t3",
+      "conversation": "000000000000a060",
+      "time_ms": 1700525405980,
+      "model": "claude-opus-5-5",
+      "total_ms": 4164.426,
+      "rounds": 0,
+      "error": false,
+      "timing": {
+        "first_head_ms": 2061.9065,
+        "attempts_total": 1,
+        "attempts": [
+          {
+            "duration_ms": 1374.6043333333334,
+            "status": 200,
+            "failed": false
+          }
+        ],
+        "retrieval_calls": 0,
+        "retrieval_execution_ms": 0.0
+      }
+    },
+    {
+      "request_id": "d7-c5-t7",
+      "conversation": "000000000000a075",
+      "time_ms": 1700680223209,
+      "model": null,
+      "total_ms": 4116.868,
+      "rounds": 0,
+      "error": false,
+      "timing": {
+        "first_head_ms": 2048.0785,
+        "attempts_total": 1,
+        "attempts": [
+          {
+            "duration_ms": 1365.3856666666668,
+            "status": 200,
+            "failed": false
+          }
+        ],
+        "retrieval_calls": 0,
+        "retrieval_execution_ms": 0.0
+      }
+    },
+    {
+      "request_id": "d7-c0-t0",
+      "conversation": "000000000000a070",
+      "time_ms": 1700611200011,
+      "model": "claude-opus-5-5",
+      "total_ms": 4101.557,
+      "rounds": 0,
+      "error": false,
+      "timing": {
+        "first_head_ms": 2043.597,
+        "attempts_total": 1,
+        "attempts": [
+          {
+            "duration_ms": 1362.398,
+            "status": 200,
+            "failed": false
+          }
+        ],
+        "retrieval_calls": 0,
+        "retrieval_execution_ms": 0.0
+      }
+    },
+    {
+      "request_id": "d7-c2-t9",
+      "conversation": "000000000000a072",
+      "time_ms": 1700645182336,
+      "model": "gpt-5.5",
+      "total_ms": 4096.3150000000005,
+      "rounds": 0,
+      "error": false,
+      "timing": {
+        "first_head_ms": 2024.2705,
+        "attempts_total": 1,
+        "attempts": [
+          {
+            "duration_ms": 1349.5136666666667,
+            "status": 200,
+            "failed": false
+          }
+        ],
+        "retrieval_calls": 0,
+        "retrieval_execution_ms": 0.0
+      }
+    },
+    {
+      "request_id": "d7-c1-t5",
+      "conversation": "000000000000a071",
+      "time_ms": 1700625974643,
+      "model": "claude-sonnet-5-5",
+      "total_ms": 4076.911,
+      "rounds": 0,
+      "error": false,
+      "timing": null
+    },
+    {
+      "request_id": "d6-c3-t0",
+      "conversation": "000000000000a063",
+      "time_ms": 1700564400122,
+      "model": "gpt-5.5-codex",
+      "total_ms": 4047.2329999999997,
+      "rounds": 0,
+      "error": false,
+      "timing": {
+        "first_head_ms": 1999.11,
+        "attempts_total": 1,
+        "attempts": [
+          {
+            "duration_ms": 1332.74,
+            "status": 200,
+            "failed": false
+          }
+        ],
+        "retrieval_calls": 0,
+        "retrieval_execution_ms": 0.0
+      }
+    },
+    {
+      "request_id": "d6-c2-t10",
+      "conversation": "000000000000a062",
+      "time_ms": 1700558909133,
+      "model": "gpt-5.5",
+      "total_ms": 4002.039,
+      "rounds": 2,
+      "error": false,
+      "timing": {
+        "first_head_ms": 1993.796,
+        "attempts_total": 2,
+        "attempts": [
+          {
+            "duration_ms": 200.0,
+            "status": null,
+            "failed": true
+          },
+          {
+            "duration_ms": 1329.1973333333333,
+            "status": 200,
+            "failed": false
+          }
+        ],
+        "retrieval_calls": 2,
+        "retrieval_execution_ms": 9.436
+      }
+    },
+    {
+      "request_id": "d7-c5-t9",
+      "conversation": "000000000000a075",
+      "time_ms": 1700684790104,
+      "model": null,
+      "total_ms": 3991.685,
+      "rounds": 0,
+      "error": false,
+      "timing": {
+        "first_head_ms": 1967.8065,
+        "attempts_total": 1,
+        "attempts": [
+          {
+            "duration_ms": 1311.871,
+            "status": 200,
+            "failed": false
+          }
+        ],
+        "retrieval_calls": 0,
+        "retrieval_execution_ms": 0.0
+      }
+    },
+    {
+      "request_id": "d7-c1-t2",
+      "conversation": "000000000000a071",
+      "time_ms": 1700624886237,
+      "model": "claude-sonnet-5-5",
+      "total_ms": 3941.7889999999998,
+      "rounds": 2,
+      "error": false,
+      "timing": {
+        "first_head_ms": 1961.2855,
+        "attempts_total": 1,
+        "attempts": [
+          {
+            "duration_ms": 1307.5236666666667,
+            "status": 200,
+            "failed": false
+          }
+        ],
+        "retrieval_calls": 2,
+        "retrieval_execution_ms": 10.584
+      }
+    },
+    {
+      "request_id": "d7-c5-t2",
+      "conversation": null,
+      "time_ms": 1700677686588,
+      "model": null,
+      "total_ms": 3931.084,
+      "rounds": 4,
+      "error": false,
+      "timing": {
+        "first_head_ms": 1956.9475,
+        "attempts_total": 1,
+        "attempts": [
+          {
+            "duration_ms": 1304.631666666667,
+            "status": 200,
+            "failed": false
+          }
+        ],
+        "retrieval_calls": 4,
+        "retrieval_execution_ms": 19.768
+      }
+    },
+    {
+      "request_id": "d6-c4-t0",
+      "conversation": "000000000000a064",
+      "time_ms": 1700577600159,
+      "model": "claude-haiku-5-5",
+      "total_ms": 3922.759,
+      "rounds": 0,
+      "error": false,
+      "timing": {
+        "first_head_ms": 1945.0885,
+        "attempts_total": 1,
+        "attempts": [
+          {
+            "duration_ms": 1296.7256666666667,
+            "status": 200,
+            "failed": false
+          }
+        ],
+        "retrieval_calls": 0,
+        "retrieval_execution_ms": 0.0
+      }
+    },
+    {
+      "request_id": "d7-c1-t10",
+      "conversation": "000000000000a071",
+      "time_ms": 1700632107546,
+      "model": "claude-sonnet-5-5",
+      "total_ms": 3909.835,
+      "rounds": 1,
+      "error": false,
+      "timing": {
+        "first_head_ms": 1950.8115,
+        "attempts_total": 2,
+        "attempts": [
+          {
+            "duration_ms": 200.0,
+            "status": null,
+            "failed": true
+          },
+          {
+            "duration_ms": 1300.541,
+            "status": 200,
+            "failed": false
+          }
+        ],
+        "retrieval_calls": 1,
+        "retrieval_execution_ms": 7.01
+      }
+    },
+    {
+      "request_id": "d7-c1-t11",
+      "conversation": "000000000000a071",
+      "time_ms": 1700632171455,
+      "model": "claude-sonnet-5-5",
+      "total_ms": 3883.362,
+      "rounds": 0,
+      "error": false,
+      "timing": {
+        "first_head_ms": 1923.3225,
+        "attempts_total": 1,
+        "attempts": [
+          {
+            "duration_ms": 1282.215,
+            "status": 200,
+            "failed": false
+          }
+        ],
+        "retrieval_calls": 0,
+        "retrieval_execution_ms": 0.0
+      }
+    },
+    {
+      "request_id": "d7-c4-t4",
+      "conversation": "000000000000a074",
+      "time_ms": 1700665329964,
+      "model": "claude-haiku-5-5",
+      "total_ms": 3856.231,
+      "rounds": 0,
+      "error": false,
+      "timing": {
+        "first_head_ms": 1896.7535,
+        "attempts_total": 1,
+        "attempts": [
+          {
+            "duration_ms": 1264.5023333333334,
+            "status": 200,
+            "failed": false
+          }
+        ],
+        "retrieval_calls": 0,
+        "retrieval_execution_ms": 0.0
+      }
+    },
+    {
+      "request_id": "d6-c0-t11",
+      "conversation": "000000000000a060",
+      "time_ms": 1700532569094,
+      "model": "claude-opus-5-5",
+      "total_ms": 3851.5170000000003,
+      "rounds": 0,
+      "error": false,
+      "timing": {
+        "first_head_ms": 1894.371,
+        "attempts_total": 1,
+        "attempts": [
+          {
+            "duration_ms": 1262.914,
+            "status": 200,
+            "failed": false
+          }
+        ],
+        "retrieval_calls": 0,
+        "retrieval_execution_ms": 0.0
+      }
+    },
+    {
+      "request_id": "d6-c1-t9",
+      "conversation": "000000000000a061",
+      "time_ms": 1700545582916,
+      "model": "claude-sonnet-5-5",
+      "total_ms": 3850.663,
+      "rounds": 0,
+      "error": false,
+      "timing": {
+        "first_head_ms": 1922.1995,
+        "attempts_total": 1,
+        "attempts": [
+          {
+            "duration_ms": 1281.4663333333333,
+            "status": 200,
+            "failed": false
+          }
+        ],
+        "retrieval_calls": 0,
+        "retrieval_execution_ms": 0.0
+      }
+    },
+    {
+      "request_id": "d7-c0-t6",
+      "conversation": "000000000000a070",
+      "time_ms": 1700613317443,
+      "model": "claude-opus-5-5",
+      "total_ms": 3848.116,
+      "rounds": 1,
+      "error": false,
+      "timing": {
+        "first_head_ms": 1907.0745,
+        "attempts_total": 1,
+        "attempts": [
+          {
+            "duration_ms": 1271.383,
+            "status": 200,
+            "failed": false
+          }
+        ],
+        "retrieval_calls": 1,
+        "retrieval_execution_ms": 4.821
+      }
+    },
+    {
+      "request_id": "d6-c0-t4",
+      "conversation": "000000000000a060",
+      "time_ms": 1700526130144,
+      "model": "claude-opus-5-5",
+      "total_ms": 3844.138,
+      "rounds": 0,
+      "error": false,
+      "timing": {
+        "first_head_ms": 1911.248,
+        "attempts_total": 1,
+        "attempts": [
+          {
+            "duration_ms": 1274.1653333333334,
+            "status": 200,
+            "failed": false
+          }
+        ],
+        "retrieval_calls": 0,
+        "retrieval_execution_ms": 0.0
+      }
+    },
+    {
+      "request_id": "d6-c4-t11",
+      "conversation": "000000000000a064",
+      "time_ms": 1700585365189,
+      "model": "claude-haiku-5-5",
+      "total_ms": 3836.72,
+      "rounds": 0,
+      "error": false,
+      "timing": {
+        "first_head_ms": 1890.974,
+        "attempts_total": 1,
+        "attempts": [
+          {
+            "duration_ms": 1260.6493333333333,
+            "status": 200,
+            "failed": false
+          }
+        ],
+        "retrieval_calls": 0,
+        "retrieval_execution_ms": 0.0
+      }
+    },
+    {
+      "request_id": "d7-c3-t13",
+      "conversation": "000000000000a073",
+      "time_ms": 1700658870678,
+      "model": "gpt-5.5-codex",
+      "total_ms": 3834.488,
+      "rounds": 0,
+      "error": false,
+      "timing": {
+        "first_head_ms": 1888.192,
+        "attempts_total": 1,
+        "attempts": [
+          {
+            "duration_ms": 1258.794666666667,
+            "status": 200,
+            "failed": false
+          }
+        ],
+        "retrieval_calls": 0,
+        "retrieval_execution_ms": 0.0
+      }
+    },
+    {
+      "request_id": "d7-c2-t4",
+      "conversation": "000000000000a072",
+      "time_ms": 1700638928304,
+      "model": "gpt-5.5",
+      "total_ms": 3794.242,
+      "rounds": 0,
+      "error": false,
+      "timing": {
+        "first_head_ms": 1877.1305,
+        "attempts_total": 1,
+        "attempts": [
+          {
+            "duration_ms": 1251.4203333333332,
+            "status": 200,
+            "failed": false
+          }
+        ],
+        "retrieval_calls": 0,
+        "retrieval_execution_ms": 0.0
+      }
+    },
+    {
+      "request_id": "d7-c2-t0",
+      "conversation": "000000000000a072",
+      "time_ms": 1700637600085,
+      "model": "gpt-5.5",
+      "total_ms": 3776.929,
+      "rounds": 0,
+      "error": false,
+      "timing": {
+        "first_head_ms": 1865.1195,
+        "attempts_total": 1,
+        "attempts": [
+          {
+            "duration_ms": 1243.413,
+            "status": 200,
+            "failed": false
+          }
+        ],
+        "retrieval_calls": 0,
+        "retrieval_execution_ms": 0.0
+      }
+    },
+    {
+      "request_id": "d7-c1-t8",
+      "conversation": "000000000000a071",
+      "time_ms": 1700631920623,
+      "model": "claude-sonnet-5-5",
+      "total_ms": 3761.984,
+      "rounds": 0,
+      "error": false,
+      "timing": {
+        "first_head_ms": 1865.117,
+        "attempts_total": 1,
+        "attempts": [
+          {
+            "duration_ms": 1243.4113333333332,
+            "status": 200,
+            "failed": false
+          }
+        ],
+        "retrieval_calls": 0,
+        "retrieval_execution_ms": 0.0
+      }
+    },
+    {
+      "request_id": "d6-c4-t10",
+      "conversation": "000000000000a064",
+      "time_ms": 1700585301478,
+      "model": "claude-haiku-5-5",
+      "total_ms": 3711.3880000000004,
+      "rounds": 3,
+      "error": false,
+      "timing": {
+        "first_head_ms": 1826.3665,
+        "attempts_total": 2,
+        "attempts": [
+          {
+            "duration_ms": 200.0,
+            "status": null,
+            "failed": true
+          },
+          {
+            "duration_ms": 1217.5776666666668,
+            "status": 200,
+            "failed": false
+          }
+        ],
+        "retrieval_calls": 3,
+        "retrieval_execution_ms": 13.277
+      }
+    },
+    {
+      "request_id": "d6-c3-t4",
+      "conversation": "000000000000a063",
+      "time_ms": 1700565728721,
+      "model": "gpt-5.5-codex",
+      "total_ms": 3695.156,
+      "rounds": 0,
+      "error": false,
+      "timing": {
+        "first_head_ms": 1840.0855,
+        "attempts_total": 1,
+        "attempts": [
+          {
+            "duration_ms": 1226.7236666666663,
+            "status": 200,
+            "failed": false
+          }
+        ],
+        "retrieval_calls": 0,
+        "retrieval_execution_ms": 0.0
+      }
+    },
+    {
+      "request_id": "d7-c5-t5",
+      "conversation": "000000000000a075",
+      "time_ms": 1700678776362,
+      "model": null,
+      "total_ms": 3665.381,
+      "rounds": 0,
+      "error": false,
+      "timing": null
+    }
+  ],
+  "errors_over_time": [
+    {
+      "time_ms": 1700524800000,
+      "requests": 7,
+      "errors": 0
+    },
+    {
+      "time_ms": 1700527680000,
+      "requests": 1,
+      "errors": 0
+    },
+    {
+      "time_ms": 1700530560000,
+      "requests": 8,
+      "errors": 1
+    },
+    {
+      "time_ms": 1700536320000,
+      "requests": 4,
+      "errors": 0
+    },
+    {
+      "time_ms": 1700539200000,
+      "requests": 4,
+      "errors": 0
+    },
+    {
+      "time_ms": 1700542080000,
+      "requests": 6,
+      "errors": 1
+    },
+    {
+      "time_ms": 1700544960000,
+      "requests": 9,
+      "errors": 2
+    },
+    {
+      "time_ms": 1700550720000,
+      "requests": 7,
+      "errors": 0
+    },
+    {
+      "time_ms": 1700553600000,
+      "requests": 1,
+      "errors": 0
+    },
+    {
+      "time_ms": 1700556480000,
+      "requests": 8,
+      "errors": 1
+    },
+    {
+      "time_ms": 1700559360000,
+      "requests": 1,
+      "errors": 0
+    },
+    {
+      "time_ms": 1700562240000,
+      "requests": 4,
+      "errors": 0
+    },
+    {
+      "time_ms": 1700565120000,
+      "requests": 4,
+      "errors": 0
+    },
+    {
+      "time_ms": 1700570880000,
+      "requests": 8,
+      "errors": 1
+    },
+    {
+      "time_ms": 1700573760000,
+      "requests": 10,
+      "errors": 10
+    },
+    {
+      "time_ms": 1700576640000,
+      "requests": 6,
+      "errors": 0
+    },
+    {
+      "time_ms": 1700579520000,
+      "requests": 2,
+      "errors": 0
+    },
+    {
+      "time_ms": 1700582400000,
+      "requests": 4,
+      "errors": 2
+    },
+    {
+      "time_ms": 1700585280000,
+      "requests": 6,
+      "errors": 1
+    },
+    {
+      "time_ms": 1700588160000,
+      "requests": 1,
+      "errors": 0
+    },
+    {
+      "time_ms": 1700591040000,
+      "requests": 7,
+      "errors": 0
+    },
+    {
+      "time_ms": 1700596800000,
+      "requests": 8,
+      "errors": 1
+    },
+    {
+      "time_ms": 1700611200000,
+      "requests": 7,
+      "errors": 0
+    },
+    {
+      "time_ms": 1700614080000,
+      "requests": 1,
+      "errors": 0
+    },
+    {
+      "time_ms": 1700616960000,
+      "requests": 8,
+      "errors": 1
+    },
+    {
+      "time_ms": 1700622720000,
+      "requests": 4,
+      "errors": 0
+    },
+    {
+      "time_ms": 1700625600000,
+      "requests": 4,
+      "errors": 0
+    },
+    {
+      "time_ms": 1700628480000,
+      "requests": 6,
+      "errors": 1
+    },
+    {
+      "time_ms": 1700631360000,
+      "requests": 9,
+      "errors": 2
+    },
+    {
+      "time_ms": 1700637120000,
+      "requests": 7,
+      "errors": 0
+    },
+    {
+      "time_ms": 1700640000000,
+      "requests": 1,
+      "errors": 0
+    },
+    {
+      "time_ms": 1700642880000,
+      "requests": 8,
+      "errors": 1
+    },
+    {
+      "time_ms": 1700645760000,
+      "requests": 1,
+      "errors": 0
+    },
+    {
+      "time_ms": 1700648640000,
+      "requests": 4,
+      "errors": 0
+    },
+    {
+      "time_ms": 1700651520000,
+      "requests": 4,
+      "errors": 0
+    },
+    {
+      "time_ms": 1700657280000,
+      "requests": 8,
+      "errors": 1
+    },
+    {
+      "time_ms": 1700660160000,
+      "requests": 11,
+      "errors": 11
+    },
+    {
+      "time_ms": 1700663040000,
+      "requests": 6,
+      "errors": 0
+    },
+    {
+      "time_ms": 1700665920000,
+      "requests": 2,
+      "errors": 0
+    },
+    {
+      "time_ms": 1700668800000,
+      "requests": 4,
+      "errors": 2
+    },
+    {
+      "time_ms": 1700671680000,
+      "requests": 6,
+      "errors": 1
+    },
+    {
+      "time_ms": 1700674560000,
+      "requests": 1,
+      "errors": 0
+    },
+    {
+      "time_ms": 1700677440000,
+      "requests": 7,
+      "errors": 0
+    },
+    {
+      "time_ms": 1700683200000,
+      "requests": 8,
+      "errors": 1
+    }
+  ],
+  "raw_only": true
+}

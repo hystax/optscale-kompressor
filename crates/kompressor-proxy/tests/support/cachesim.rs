@@ -40,18 +40,18 @@ use serde_json::{Value, json};
 use wiremock::{Request, Respond, ResponseTemplate};
 
 /// How far back from a breakpoint the provider looks for an earlier entry.
-pub const LOOKBACK: usize = 20;
+pub(crate) const LOOKBACK: usize = 20;
 /// The shortest prefix the provider caches, in tokens.
-pub const MIN_CACHEABLE: u64 = 1024;
+pub(crate) const MIN_CACHEABLE: u64 = 1024;
 /// Output tokens every answer reports. The same in every arm.
-pub const OUTPUT_TOKENS: u64 = 1;
+pub(crate) const OUTPUT_TOKENS: u64 = 1;
 
 const FIVE_MINUTES_MS: u64 = 5 * 60 * 1000;
 const ONE_HOUR_MS: u64 = 60 * 60 * 1000;
 
 /// What the provider billed one request for.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Usage {
+pub(crate) struct Usage {
     /// Input neither read from nor written to the cache.
     pub fresh: u64,
     pub read: u64,
@@ -64,14 +64,14 @@ pub struct Usage {
 }
 
 impl Usage {
-    pub fn prompt(&self) -> u64 {
+    pub(crate) fn prompt(&self) -> u64 {
         self.fresh + self.read + self.write_5m + self.write_1h
     }
 }
 
 /// Published per-million-token prices, in dollars.
 #[derive(Clone, Copy, Debug)]
-pub struct Prices {
+pub(crate) struct Prices {
     pub fresh: f64,
     pub read: f64,
     pub write_5m: f64,
@@ -82,7 +82,7 @@ impl Prices {
     /// Anthropic's list prices for `model`, checked 2026-11-02. An unknown
     /// model is priced as Opus 5 / 4.8, the most expensive of the three rows,
     /// which keeps a saving from looking larger than it is.
-    pub fn for_model(model: &str) -> Prices {
+    pub(crate) fn for_model(model: &str) -> Prices {
         let model = model.strip_prefix("anthropic/").unwrap_or(model);
         if model.starts_with("claude-opus-5-5") {
             Prices {
@@ -109,7 +109,7 @@ impl Prices {
     }
 
     /// Input-side dollars for `usage`.
-    pub fn input_cost(&self, usage: &Usage) -> f64 {
+    pub(crate) fn input_cost(&self, usage: &Usage) -> f64 {
         (usage.fresh as f64 * self.fresh
             + usage.read as f64 * self.read
             + usage.write_5m as f64 * self.write_5m
@@ -120,14 +120,14 @@ impl Prices {
 
 /// Usage summed over many requests, with what it cost.
 #[derive(Clone, Copy, Debug, Default)]
-pub struct Ledger {
+pub(crate) struct Ledger {
     pub requests: u64,
     pub usage: Usage,
     pub dollars: f64,
 }
 
 impl Ledger {
-    pub fn add(&mut self, model: &str, usage: &Usage) {
+    pub(crate) fn add(&mut self, model: &str, usage: &Usage) {
         self.requests += 1;
         self.usage.fresh += usage.fresh;
         self.usage.read += usage.read;
@@ -137,11 +137,11 @@ impl Ledger {
     }
 
     /// Cache reads as a share of the billed prompt.
-    pub fn read_share(&self) -> f64 {
+    pub(crate) fn read_share(&self) -> f64 {
         self.usage.read as f64 / self.usage.prompt().max(1) as f64
     }
 
-    pub fn row(&self, name: &str) -> String {
+    pub(crate) fn row(&self, name: &str) -> String {
         format!(
             "{name:<10} {:>5} req  prompt {:>10}  fresh {:>9}  read {:>10}  write5m {:>9}  write1h {:>9}  read share {:>6.2}%  input ${:.4}",
             self.requests,
@@ -167,32 +167,32 @@ struct State {
 
 /// The simulated provider. Clones share one cache.
 #[derive(Clone, Default)]
-pub struct CacheSim {
+pub(crate) struct CacheSim {
     state: Arc<Mutex<State>>,
 }
 
 impl CacheSim {
-    pub fn new() -> CacheSim {
+    pub(crate) fn new() -> CacheSim {
         CacheSim::default()
     }
 
     /// Move the simulated clock forward.
-    pub fn advance_ms(&self, ms: u64) {
+    pub(crate) fn advance_ms(&self, ms: u64) {
         self.state.lock().unwrap().now_ms += ms;
     }
 
     /// Set the simulated clock, never backwards.
-    pub fn at_ms(&self, ms: u64) {
+    pub(crate) fn at_ms(&self, ms: u64) {
         let mut state = self.state.lock().unwrap();
         state.now_ms = state.now_ms.max(ms);
     }
 
     /// Every request answered so far, in order.
-    pub fn log(&self) -> Vec<(String, Usage)> {
+    pub(crate) fn log(&self) -> Vec<(String, Usage)> {
         self.state.lock().unwrap().log.clone()
     }
 
-    pub fn ledger(&self) -> Ledger {
+    pub(crate) fn ledger(&self) -> Ledger {
         let mut ledger = Ledger::default();
         for (model, usage) in self.log() {
             ledger.add(&model, &usage);
@@ -201,7 +201,7 @@ impl CacheSim {
     }
 
     /// Bill one Messages request against the cache and remember what it wrote.
-    pub fn bill(&self, body: &Value) -> Usage {
+    pub(crate) fn bill(&self, body: &Value) -> Usage {
         let blocks = blocks(body);
         let model = body["model"].as_str().unwrap_or_default().to_string();
 

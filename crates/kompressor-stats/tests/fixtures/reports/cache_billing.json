@@ -1,0 +1,257 @@
+{
+  "tenant": "acme",
+  "from_ms": 1700524800000,
+  "to_ms": 1700697600000,
+  "models": [
+    {
+      "api_family": "anthropic_messages",
+      "model": "claude-sonnet-5-5",
+      "client_requests": 32,
+      "pings": 14,
+      "clients": {
+        "requests": 30,
+        "uncached": 1479,
+        "read": 626317,
+        "write_5m": 0,
+        "write_1h": 788867,
+        "output": 3576,
+        "input": 1416663,
+        "read_share": 0.4421072619246779,
+        "cost": 1610528.85,
+        "baseline": 1416663.0,
+        "saved_share": -0.1368468365447535
+      },
+      "ping_usage": {
+        "requests": 14,
+        "uncached": 42,
+        "read": 617398,
+        "write_5m": 0,
+        "write_1h": 96872,
+        "output": 14,
+        "input": 714312,
+        "read_share": 0.864325392825544,
+        "cost": 224655.9,
+        "baseline": 714312.0,
+        "saved_share": 0.6854933138460505
+      }
+    },
+    {
+      "api_family": "anthropic_messages",
+      "model": "claude-haiku-5-5",
+      "client_requests": 32,
+      "pings": 14,
+      "clients": {
+        "requests": 30,
+        "uncached": 1710,
+        "read": 624500,
+        "write_5m": 787494,
+        "write_1h": 0,
+        "output": 3576,
+        "input": 1413704,
+        "read_share": 0.44174735305269,
+        "cost": 1048527.5,
+        "baseline": 1413704.0,
+        "saved_share": 0.2583118531177673
+      },
+      "ping_usage": {
+        "requests": 14,
+        "uncached": 42,
+        "read": 618695,
+        "write_5m": 97155,
+        "write_1h": 0,
+        "output": 0,
+        "input": 715892,
+        "read_share": 0.8642295206539534,
+        "cost": 183355.25,
+        "baseline": 715892.0,
+        "saved_share": 0.743878615768859
+      }
+    },
+    {
+      "api_family": "anthropic_messages",
+      "model": "",
+      "client_requests": 32,
+      "pings": 14,
+      "clients": {
+        "requests": 30,
+        "uncached": 1615,
+        "read": 624118,
+        "write_5m": 788178,
+        "write_1h": 0,
+        "output": 3576,
+        "input": 1413911,
+        "read_share": 0.44141250757650236,
+        "cost": 1049249.3,
+        "baseline": 1413911.0,
+        "saved_share": 0.2579099391687313
+      },
+      "ping_usage": {
+        "requests": 14,
+        "uncached": 42,
+        "read": 618583,
+        "write_5m": 96509,
+        "write_1h": 0,
+        "output": 14,
+        "input": 715134,
+        "read_share": 0.8649889391358823,
+        "cost": 182536.55,
+        "baseline": 715134.0,
+        "saved_share": 0.7447519625692527
+      }
+    },
+    {
+      "api_family": "anthropic_messages",
+      "model": "claude-opus-5-5",
+      "client_requests": 36,
+      "pings": 14,
+      "clients": {
+        "requests": 34,
+        "uncached": 5252,
+        "read": 605478,
+        "write_5m": 760894,
+        "write_1h": 0,
+        "output": 3576,
+        "input": 1371624,
+        "read_share": 0.44143147101538033,
+        "cost": 986643.4,
+        "baseline": 1371624.0,
+        "saved_share": 0.28067502464232175
+      },
+      "ping_usage": {
+        "requests": 14,
+        "uncached": 42,
+        "read": 600207,
+        "write_5m": 93307,
+        "write_1h": 0,
+        "output": 0,
+        "input": 693556,
+        "read_share": 0.8654052448540565,
+        "cost": 146686.1,
+        "baseline": 693556.0,
+        "saved_share": 0.7885014331935705
+      }
+    },
+    {
+      "api_family": "openai_chat",
+      "model": "gpt-5.5",
+      "client_requests": 53,
+      "pings": 14,
+      "clients": {
+        "requests": 30,
+        "uncached": 782164,
+        "read": 619100,
+        "write_5m": 0,
+        "write_1h": 0,
+        "output": 3576,
+        "input": 1401264,
+        "read_share": 0.4418153895340207,
+        "cost": 844074.0,
+        "baseline": 1401264.0,
+        "saved_share": 0.3976338505806186
+      },
+      "ping_usage": {
+        "requests": 14,
+        "uncached": 96360,
+        "read": 609055,
+        "write_5m": 0,
+        "write_1h": 0,
+        "output": 0,
+        "input": 705415,
+        "read_share": 0.8633995591247705,
+        "cost": 157265.5,
+        "baseline": 705415.0,
+        "saved_share": 0.7770596032122935
+      }
+    },
+    {
+      "api_family": "openai_responses",
+      "model": "gpt-5.5-codex",
+      "client_requests": 32,
+      "pings": 14,
+      "clients": {
+        "requests": 30,
+        "uncached": 773792,
+        "read": 613614,
+        "write_5m": 0,
+        "write_1h": 0,
+        "output": 3576,
+        "input": 1387406,
+        "read_share": 0.4422742874111832,
+        "cost": 835153.4,
+        "baseline": 1387406.0,
+        "saved_share": 0.39804685867006484
+      },
+      "ping_usage": {
+        "requests": 14,
+        "uncached": 94065,
+        "read": 606143,
+        "write_5m": 0,
+        "write_1h": 0,
+        "output": 14,
+        "input": 700208,
+        "read_share": 0.865661346342801,
+        "cost": 154679.3,
+        "baseline": 700208.0,
+        "saved_share": 0.7790952117085209
+      }
+    },
+    {
+      "api_family": "passthrough",
+      "model": "",
+      "client_requests": 16,
+      "pings": 0,
+      "clients": {
+        "requests": 0,
+        "uncached": 0,
+        "read": 0,
+        "write_5m": 0,
+        "write_1h": 0,
+        "output": 0,
+        "input": 0,
+        "read_share": 0.0,
+        "cost": 0.0,
+        "baseline": 0.0,
+        "saved_share": 0.0
+      },
+      "ping_usage": {
+        "requests": 0,
+        "uncached": 0,
+        "read": 0,
+        "write_5m": 0,
+        "write_1h": 0,
+        "output": 0,
+        "input": 0,
+        "read_share": 0.0,
+        "cost": 0.0,
+        "baseline": 0.0,
+        "saved_share": 0.0
+      }
+    }
+  ],
+  "total": {
+    "requests": 268,
+    "uncached": 1756605,
+    "read": 7383208,
+    "write_5m": 2623537,
+    "write_1h": 885739,
+    "output": 21498,
+    "input": 12649089,
+    "read_share": 0.5836948415810814,
+    "cost": 7423355.050000001,
+    "baseline": 12649089.0,
+    "saved_share": 0.41313125000543516
+  },
+  "pings": {
+    "requests": 84,
+    "uncached": 190593,
+    "read": 3670081,
+    "write_5m": 286971,
+    "write_1h": 96872,
+    "output": 42,
+    "input": 4244517,
+    "read_share": 0.8646639888590386,
+    "cost": 1049178.6,
+    "baseline": 4244517.0,
+    "saved_share": 0.7528155500378488
+  }
+}

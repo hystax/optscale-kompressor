@@ -174,6 +174,141 @@ fn u(n: i64) -> u64 {
     n.max(0) as u64
 }
 
+/// Tenant, start and end of the window.
+type Window<'a> = (&'a str, i64, i64);
+
+/// The window's engine runs by what their request id is.
+struct RepeatedRuns {
+    /// Runs the one-run-a-request rule applies to.
+    judged: u64,
+    duplicates: i64,
+    session_runs: i64,
+    sessions: i64,
+    unfinished: i64,
+}
+
+fn check_duplicate_runs(c: &mut Checks, repeated: &RepeatedRuns) {
+    let RepeatedRuns {
+        judged,
+        duplicates,
+        session_runs,
+        sessions,
+        unfinished,
+    } = *repeated;
+    let dup_share = (judged > 0).then(|| u(duplicates) as f64 / judged as f64);
+    let mut dup_detail = format!(
+        "{} extra runs under a request id already seen, of {judged} runs; per-request joins keep one",
+        u(duplicates)
+    );
+    if session_runs > 0 {
+        dup_detail.push_str(&format!(
+            "; {} more runs are frames of {} WebSocket sessions, one id a session, and are not counted",
+            u(session_runs),
+            u(sessions)
+        ));
+    }
+    if unfinished > 0 {
+        dup_detail.push_str(&format!(
+            "; {} under ids with no request row yet are not judged",
+            u(unfinished)
+        ));
+    }
+    c.add(
+        "duplicate_runs",
+        "engine",
+        "Requests with more than one run",
+        match dup_share {
+            Some(v) if judged >= MIN_SAMPLES && v >= 0.10 => Level::Bad,
+            Some(v) if judged >= MIN_SAMPLES && v >= 0.02 => Level::Warn,
+            Some(_) if judged >= MIN_SAMPLES => Level::Ok,
+            _ => Level::Info,
+        },
+        dup_share,
+        Unit::Share,
+        dup_detail,
+        (Some(0.02), Some(0.10)),
+        false,
+        "engine",
+    );
+}
+
+/// The dropped-statistics count, warned about from the first one.
+fn check_dropped(c: &mut Checks, runtime: &QualityRuntime) {
+    c.add(
+        "stats_dropped",
+        "limits",
+        "Dropped statistics",
+        if runtime.stats_dropped > 0 {
+            Level::Warn
+        } else {
+            Level::Ok
+        },
+        Some(runtime.stats_dropped as f64),
+        Unit::Count,
+        if runtime.stats_dropped > 0 {
+            "events the queue dropped since start never reached the database".into()
+        } else {
+            "none since start".into()
+        },
+        (Some(1.0), None),
+        false,
+        "engine",
+    );
+}
+
+fn check_retention(
+    c: &mut Checks,
+    from_ms: i64,
+    raw_from_ms: Option<i64>,
+    runtime: &QualityRuntime,
+) {
+    let pruned = raw_from_ms.is_some_and(|first| first > from_ms)
+        && runtime.retention_days > 0
+        && from_ms < runtime.now_ms - i64::from(runtime.retention_days) * 86_400_000;
+    c.add(
+        "retention", "limits", "Window within retention",
+        if pruned { Level::Warn } else { Level::Ok },
+        raw_from_ms.map(|first| (runtime.now_ms - first).max(0) as f64), Unit::Ms,
+        match (pruned, runtime.retention_days) {
+            (true, days) => format!("raw rows are kept {days} days; the start of this window was pruned and only archived days remain"),
+            (false, 0) => "pruning is off; the value is the age of the oldest raw row".into(),
+            (false, days) => format!("raw rows are kept {days} days; the value is the age of the oldest"),
+        },
+        (None, None), false, "trends",
+    );
+}
+
+fn check_row_limit(c: &mut Checks, tables: &[TableRows]) {
+    let busy: Vec<&str> = tables
+        .iter()
+        .filter(|t| t.over_limit)
+        .map(|t| t.table.as_str())
+        .collect();
+    c.add(
+        "row_limit",
+        "limits",
+        "Window small enough to read whole",
+        if busy.is_empty() {
+            Level::Ok
+        } else {
+            Level::Warn
+        },
+        None,
+        Unit::Count,
+        if busy.is_empty() {
+            format!("every table under {MAX_ROWS} rows; no report is truncated")
+        } else {
+            format!(
+                "{} over {MAX_ROWS} rows: reports read only the newest; pick a shorter window",
+                busy.join(", ")
+            )
+        },
+        (None, None),
+        false,
+        "trends",
+    );
+}
+
 impl StatsReader {
     /// Column coverage and the database's limits for `tenant` over
     /// `[from_ms, to_ms)`.
@@ -187,7 +322,41 @@ impl StatsReader {
         let _snapshot = self.conn.unchecked_transaction()?;
         let window = (tenant, from_ms, to_ms);
         let mut c = Checks(Vec::new());
+        self.check_requests(&mut c, window)?;
+        self.check_engine_runs(&mut c, window, runtime)?;
+        self.check_retrievals(&mut c, window)?;
 
+        // ---- what the database cannot hold
+        check_dropped(&mut c, runtime);
+        let raw_from_ms = self.first_raw_row(tenant)?;
+        check_retention(&mut c, from_ms, raw_from_ms, runtime);
+        let archived_through = self.last_archived_day(tenant)?;
+
+        // ---- the tables themselves
+        let tables = self.table_rows(window)?;
+        check_row_limit(&mut c, &tables);
+
+        let checks = c.0;
+        let level = checks
+            .iter()
+            .map(|c| c.level)
+            .filter(|l| *l != Level::Info)
+            .max()
+            .unwrap_or(Level::Ok);
+        Ok(QualityReport {
+            tenant: tenant.to_string(),
+            from_ms,
+            to_ms,
+            level,
+            checks,
+            tables,
+            raw_from_ms,
+            archived_through,
+            retention_days: runtime.retention_days,
+        })
+    }
+
+    fn check_requests(&self, c: &mut Checks, window: Window<'_>) -> Result<(), StatsError> {
         // ---- proxied requests. "Answered model calls" are the rows that
         // should carry usage: a model call (not a pass-through, upgrade or
         // ping) the upstream answered 2xx without an error.
@@ -286,7 +455,15 @@ impl StatsReader {
             (None, None), false, "cache",
         );
         c.optional("shadow", "requests", "Uncompressed prompt measured", (u(shadow), answered), "answered model calls", "this build does not measure the uncompressed prompt, so savings are the engine's estimate", "trends");
+        Ok(())
+    }
 
+    fn check_engine_runs(
+        &self,
+        c: &mut Checks,
+        window: Window<'_>,
+        runtime: &QualityRuntime,
+    ) -> Result<(), StatsError> {
         // ---- engine runs
         let (runs, outcome, skips): (i64, i64, i64) = self.conn.query_row(
             "SELECT COUNT(*), COALESCE(SUM(outcome IS NOT NULL), 0),
@@ -296,6 +473,38 @@ impl StatsReader {
             |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
         )?;
         let runs = u(runs);
+        let repeated = self.repeated_runs(window, runtime)?;
+        c.coverage(
+            "outcome",
+            "engine",
+            "Outcome recorded",
+            (u(outcome), runs),
+            "engine runs",
+            0.99,
+            Some(0.90),
+            "engine",
+        );
+        c.coverage(
+            "skip_reasons",
+            "engine",
+            "Skip reasons recorded",
+            (u(skips), runs),
+            "engine runs",
+            0.99,
+            Some(0.90),
+            "yield",
+        );
+        check_duplicate_runs(c, &repeated);
+        Ok(())
+    }
+
+    /// How the window's runs fall on request ids.
+    fn repeated_runs(
+        &self,
+        window: Window<'_>,
+        runtime: &QualityRuntime,
+    ) -> Result<RepeatedRuns, StatsError> {
+        let (tenant, from_ms, to_ms) = window;
         // Runs per request id, sorted by what the id is. One run a request is
         // the rule on HTTP, and more than one there means a per-request join
         // silently keeps one of them. A relayed WebSocket session is the
@@ -338,63 +547,16 @@ impl StatsReader {
                 (tenant, from_ms, to_ms, runtime.now_ms - UNFINISHED_MS),
                 |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
             )?;
-        let judged = u(judged);
-        c.coverage(
-            "outcome",
-            "engine",
-            "Outcome recorded",
-            (u(outcome), runs),
-            "engine runs",
-            0.99,
-            Some(0.90),
-            "engine",
-        );
-        c.coverage(
-            "skip_reasons",
-            "engine",
-            "Skip reasons recorded",
-            (u(skips), runs),
-            "engine runs",
-            0.99,
-            Some(0.90),
-            "yield",
-        );
-        let dup_share = (judged > 0).then(|| u(duplicates) as f64 / judged as f64);
-        let mut dup_detail = format!(
-            "{} extra runs under a request id already seen, of {judged} runs; per-request joins keep one",
-            u(duplicates)
-        );
-        if session_runs > 0 {
-            dup_detail.push_str(&format!(
-                "; {} more runs are frames of {} WebSocket sessions, one id a session, and are not counted",
-                u(session_runs),
-                u(sessions)
-            ));
-        }
-        if unfinished > 0 {
-            dup_detail.push_str(&format!(
-                "; {} under ids with no request row yet are not judged",
-                u(unfinished)
-            ));
-        }
-        c.add(
-            "duplicate_runs",
-            "engine",
-            "Requests with more than one run",
-            match dup_share {
-                Some(v) if judged >= MIN_SAMPLES && v >= 0.10 => Level::Bad,
-                Some(v) if judged >= MIN_SAMPLES && v >= 0.02 => Level::Warn,
-                Some(_) if judged >= MIN_SAMPLES => Level::Ok,
-                _ => Level::Info,
-            },
-            dup_share,
-            Unit::Share,
-            dup_detail,
-            (Some(0.02), Some(0.10)),
-            false,
-            "engine",
-        );
+        Ok(RepeatedRuns {
+            judged: u(judged),
+            duplicates,
+            session_runs,
+            sessions,
+            unfinished,
+        })
+    }
 
+    fn check_retrievals(&self, c: &mut Checks, window: Window<'_>) -> Result<(), StatsError> {
         // ---- retrievals
         let (asks, with_request, with_context, ranged, ranged_status): (i64, i64, i64, i64, i64) =
             self.conn.query_row(
@@ -435,28 +597,11 @@ impl StatsReader {
             "recorded only by builds that know the range outcome",
             "store",
         );
+        Ok(())
+    }
 
-        // ---- what the database cannot hold
-        c.add(
-            "stats_dropped",
-            "limits",
-            "Dropped statistics",
-            if runtime.stats_dropped > 0 {
-                Level::Warn
-            } else {
-                Level::Ok
-            },
-            Some(runtime.stats_dropped as f64),
-            Unit::Count,
-            if runtime.stats_dropped > 0 {
-                "events the queue dropped since start never reached the database".into()
-            } else {
-                "none since start".into()
-            },
-            (Some(1.0), None),
-            false,
-            "engine",
-        );
+    /// The tenant's earliest raw row in any table.
+    fn first_raw_row(&self, tenant: &str) -> Result<Option<i64>, StatsError> {
         let raw_from_ms: Option<i64> = self.conn.query_row(
             "SELECT MIN(t) FROM (SELECT MIN(time_ms) t FROM optimization_events WHERE tenant = ?1
                UNION ALL SELECT MIN(time_ms) FROM retrieval_events WHERE tenant = ?1
@@ -464,20 +609,11 @@ impl StatsReader {
             [tenant],
             |r| r.get(0),
         )?;
-        let pruned = raw_from_ms.is_some_and(|first| first > from_ms)
-            && runtime.retention_days > 0
-            && from_ms < runtime.now_ms - i64::from(runtime.retention_days) * 86_400_000;
-        c.add(
-            "retention", "limits", "Window within retention",
-            if pruned { Level::Warn } else { Level::Ok },
-            raw_from_ms.map(|first| (runtime.now_ms - first).max(0) as f64), Unit::Ms,
-            match (pruned, runtime.retention_days) {
-                (true, days) => format!("raw rows are kept {days} days; the start of this window was pruned and only archived days remain"),
-                (false, 0) => "pruning is off; the value is the age of the oldest raw row".into(),
-                (false, days) => format!("raw rows are kept {days} days; the value is the age of the oldest"),
-            },
-            (None, None), false, "trends",
-        );
+        Ok(raw_from_ms)
+    }
+
+    /// The last day either daily archive holds.
+    fn last_archived_day(&self, tenant: &str) -> Result<Option<String>, StatsError> {
         let archived_through: Option<String> = self
             .conn
             .query_row(
@@ -488,8 +624,10 @@ impl StatsReader {
             )
             .optional()?
             .flatten();
+        Ok(archived_through)
+    }
 
-        // ---- the tables themselves
+    fn table_rows(&self, window: Window<'_>) -> Result<Vec<TableRows>, StatsError> {
         let mut tables = Vec::new();
         for (table, limited) in [
             ("proxy_requests", true),
@@ -514,53 +652,7 @@ impl StatsReader {
                 over_limit: limited && u(n) > MAX_ROWS as u64,
             });
         }
-        let busy: Vec<&str> = tables
-            .iter()
-            .filter(|t| t.over_limit)
-            .map(|t| t.table.as_str())
-            .collect();
-        c.add(
-            "row_limit",
-            "limits",
-            "Window small enough to read whole",
-            if busy.is_empty() {
-                Level::Ok
-            } else {
-                Level::Warn
-            },
-            None,
-            Unit::Count,
-            if busy.is_empty() {
-                format!("every table under {MAX_ROWS} rows; no report is truncated")
-            } else {
-                format!(
-                    "{} over {MAX_ROWS} rows: reports read only the newest; pick a shorter window",
-                    busy.join(", ")
-                )
-            },
-            (None, None),
-            false,
-            "trends",
-        );
-
-        let checks = c.0;
-        let level = checks
-            .iter()
-            .map(|c| c.level)
-            .filter(|l| *l != Level::Info)
-            .max()
-            .unwrap_or(Level::Ok);
-        Ok(QualityReport {
-            tenant: tenant.to_string(),
-            from_ms,
-            to_ms,
-            level,
-            checks,
-            tables,
-            raw_from_ms,
-            archived_through,
-            retention_days: runtime.retention_days,
-        })
+        Ok(tables)
     }
 }
 

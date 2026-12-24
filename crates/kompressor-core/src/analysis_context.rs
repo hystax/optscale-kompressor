@@ -33,6 +33,7 @@ pub(crate) fn context(config: &Config) -> RunContext {
             "matured_min_bytes":p.matured_min_bytes,
             "cold_recompact_margin_ms":p.cold_recompact_margin.as_millis(),
             "cache_keep_warm":p.cache_keep_warm,
+            "cache_keep_warm_zero_tokens":p.cache_keep_warm_zero_tokens,
             "cache_keep_warm_interval_ms":p.cache_keep_warm_interval.as_millis(),
             "cache_keep_warm_max_pings":p.cache_keep_warm_max_pings,
             "cache_keep_warm_background_pings":p.cache_keep_warm_background_pings,

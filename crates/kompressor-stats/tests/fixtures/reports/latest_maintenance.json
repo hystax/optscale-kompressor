@@ -1,0 +1,28 @@
+[
+  {
+    "time_ms": 1700622000000,
+    "action": "vacuum",
+    "target": "stats",
+    "origin": "schedule",
+    "actor": null,
+    "took_ms": 127,
+    "ok": true,
+    "bytes_before": 9000000,
+    "bytes_after": 7993000,
+    "detail": null,
+    "error": null
+  },
+  {
+    "time_ms": 1700535600000,
+    "action": "optimize",
+    "target": "stats",
+    "origin": "schedule",
+    "actor": null,
+    "took_ms": 126,
+    "ok": true,
+    "bytes_before": 9000000,
+    "bytes_after": 7994000,
+    "detail": null,
+    "error": null
+  }
+]

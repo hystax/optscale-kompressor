@@ -1,0 +1,44 @@
+Compress one payload and print the result
+
+Usage: kompressor compress [OPTIONS] [FILE]
+
+Arguments:
+  [FILE]
+          Payload to compress; `-` or omitted reads standard input
+
+Options:
+      --config <CONFIG>
+          Configuration to take engine options from. Without it the usual search path and `KOMPRESSOR__*` environment apply, so this command compresses the way the server would
+
+      --mode <MODE>
+          aggressive, lossless or recoverable. Omit it to use the configured mode
+
+      --role <ROLE>
+          Role the payload arrived as. A protected role is left untouched
+          
+          [default: tool]
+
+      --type <FORCED_TYPE>
+          Force a content type instead of detecting one: json, log, text, config
+
+      --json
+          Print one JSON object instead of the payload
+
+      --explain
+          Explain every decision. Without --json this goes to standard error, so the compressed payload on standard output stays pipeable
+
+      --show-output
+          Also show the compressed payload on standard error, numbered and highlighted: omission markers and their handles, plus JSON, log, diff, search, code and config structure. Standard output is unchanged
+
+      --color <COLOR>
+          Colour on standard error: auto (a terminal, unless NO_COLOR or TERM=dumb), always or never. Standard output is never coloured
+
+          Possible values:
+          - auto:   When standard error is a terminal that takes colour, and neither `NO_COLOR` nor `TERM=dumb` says otherwise
+          - always
+          - never
+          
+          [default: auto]
+
+  -h, --help
+          Print help (see a summary with '-h')

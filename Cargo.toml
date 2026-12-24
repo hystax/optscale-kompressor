@@ -13,6 +13,14 @@ rust-version = "1.95"
 license = "MIT"
 repository = "https://github.com/hystax/optscale-kompressor"
 
+# `pub` on an item nothing outside the crate can reach says something false
+# about the API, and a module split is where it creeps in: an item that was
+# private to a file becomes `pub` because `pub(super)` was one word longer.
+# Every crate inherits this with `[lints] workspace = true`, and `make lint`
+# turns the warning into an error.
+[workspace.lints.rust]
+unreachable_pub = "warn"
+
 [workspace.dependencies]
 # --- engine ---
 serde = { version = "1", features = ["derive"] }

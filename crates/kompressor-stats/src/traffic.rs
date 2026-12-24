@@ -207,6 +207,75 @@ fn error_key(error: &str) -> String {
     out
 }
 
+/// Rows by class, upstream, API family, status and outcome.
+type Endpoints =
+    HashMap<(&'static str, String, String, Option<i64>, &'static str), EndpointTraffic>;
+/// Rows by [`error_key`] and outcome.
+type Errors = HashMap<(String, &'static str), ErrorMessage>;
+
+fn empty_classes() -> HashMap<&'static str, ClassTraffic> {
+    CLASSES
+        .iter()
+        .map(|c| {
+            (
+                *c,
+                ClassTraffic {
+                    class: c.to_string(),
+                    ..Default::default()
+                },
+            )
+        })
+        .collect()
+}
+
+impl ClassTraffic {
+    fn count(&mut self, outcome: &str, kind: &str, n: u64) {
+        self.requests += n;
+        *self.outcomes.entry(outcome.to_string()).or_default() += n;
+        match kind {
+            "expected" => self.expected += n,
+            "client" => self.client += n,
+            _ => self.upstream += n,
+        }
+    }
+}
+
+impl TrafficPoint {
+    fn count(&mut self, class: &str, kind: &str, n: u64) {
+        match class {
+            "model" => self.model += n,
+            "keep_warm" => self.keep_warm += n,
+            "websocket" => self.websocket += n,
+            _ => self.passthrough += n,
+        }
+        match kind {
+            "client" => self.client += n,
+            "upstream" => self.upstream += n,
+            _ => {}
+        }
+    }
+}
+
+/// Every endpoint group, most frequent first.
+fn ranked_endpoints(endpoints: Endpoints) -> Vec<EndpointTraffic> {
+    let mut list: Vec<EndpointTraffic> = endpoints.into_values().collect();
+    list.sort_by(|a, b| {
+        b.requests
+            .cmp(&a.requests)
+            .then(b.last_ms.cmp(&a.last_ms))
+            .then(a.upstream.cmp(&b.upstream))
+    });
+    list
+}
+
+/// The [`MAX_ERRORS`] most frequent messages.
+fn top_errors(errors: Errors) -> Vec<ErrorMessage> {
+    let mut list: Vec<ErrorMessage> = errors.into_values().collect();
+    list.sort_by(|a, b| b.requests.cmp(&a.requests).then(b.last_ms.cmp(&a.last_ms)));
+    list.truncate(MAX_ERRORS);
+    list
+}
+
 impl StatsReader {
     /// What the proxy relayed for `tenant` over `[from_ms, to_ms)`.
     pub fn traffic(
@@ -224,23 +293,9 @@ impl StatsReader {
             bucket_ms,
             ..Default::default()
         };
-        let mut classes: HashMap<&'static str, ClassTraffic> = CLASSES
-            .iter()
-            .map(|c| {
-                (
-                    *c,
-                    ClassTraffic {
-                        class: c.to_string(),
-                        ..Default::default()
-                    },
-                )
-            })
-            .collect();
-        let mut endpoints: HashMap<
-            (&'static str, String, String, Option<i64>, &'static str),
-            EndpointTraffic,
-        > = HashMap::new();
-        let mut errors: HashMap<(String, &'static str), ErrorMessage> = HashMap::new();
+        let mut classes = empty_classes();
+        let mut endpoints: Endpoints = HashMap::new();
+        let mut errors: Errors = HashMap::new();
         let mut timeline: BTreeMap<i64, TrafficPoint> = BTreeMap::new();
         let mut model_and_pings = 0_u64;
 
@@ -303,13 +358,7 @@ impl StatsReader {
             }
 
             let c = classes.get_mut(class).expect("every class is listed");
-            c.requests += n;
-            *c.outcomes.entry(outcome.to_string()).or_default() += n;
-            match kind {
-                "expected" => c.expected += n,
-                "client" => c.client += n,
-                _ => c.upstream += n,
-            }
+            c.count(outcome, kind, n);
             c.prompt_tokens += prompt;
             c.completion_tokens += completion;
 
@@ -340,17 +389,7 @@ impl StatsReader {
             }
 
             let point = timeline.entry(from_ms + bucket * bucket_ms).or_default();
-            match class {
-                "model" => point.model += n,
-                "keep_warm" => point.keep_warm += n,
-                "websocket" => point.websocket += n,
-                _ => point.passthrough += n,
-            }
-            match kind {
-                "client" => point.client += n,
-                "upstream" => point.upstream += n,
-                _ => {}
-            }
+            point.count(class, kind, n);
         }
 
         report.naive_error_share = share(report.naive_failures, report.requests);
@@ -364,20 +403,11 @@ impl StatsReader {
                 c
             })
             .collect();
-        let mut list: Vec<EndpointTraffic> = endpoints.into_values().collect();
-        list.sort_by(|a, b| {
-            b.requests
-                .cmp(&a.requests)
-                .then(b.last_ms.cmp(&a.last_ms))
-                .then(a.upstream.cmp(&b.upstream))
-        });
+        let mut list = ranked_endpoints(endpoints);
         report.endpoints_total = list.len() as u64;
         list.truncate(MAX_ENDPOINTS);
         report.endpoints = list;
-        let mut list: Vec<ErrorMessage> = errors.into_values().collect();
-        list.sort_by(|a, b| b.requests.cmp(&a.requests).then(b.last_ms.cmp(&a.last_ms)));
-        list.truncate(MAX_ERRORS);
-        report.errors = list;
+        report.errors = top_errors(errors);
         report.timeline = timeline
             .into_iter()
             .map(|(bucket_ms, point)| TrafficPoint { bucket_ms, ..point })

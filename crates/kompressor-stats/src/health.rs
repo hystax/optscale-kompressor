@@ -224,15 +224,7 @@ impl Builder {
     }
 }
 
-/// Judge the window's reports. Pure, so the thresholds can be tested
-/// without a database.
-pub fn assess(
-    upstream: &UpstreamReport,
-    engine: &EngineReport,
-    store: &StoreHealth,
-    runtime: &Runtime,
-) -> HealthReport {
-    let mut b = Builder(Vec::new());
+fn judge_upstream(b: &mut Builder, upstream: &UpstreamReport, runtime: &Runtime) {
     let t = &upstream.totals;
 
     // ---- upstream
@@ -327,7 +319,9 @@ pub fn assess(
         (None, None),
         "upstream",
     );
+}
 
+fn judge_engine(b: &mut Builder, engine: &EngineReport, runtime: &Runtime) {
     // ---- engine
     let engine_level = match engine.latency.p95 {
         Some(p95) if engine.runs >= MIN_SAMPLES => judge(p95, 500.0, Some(2_000.0)),
@@ -366,7 +360,9 @@ pub fn assess(
             "engine",
         );
     }
+}
 
+fn judge_retrieval(b: &mut Builder, store: &StoreHealth) {
     // ---- retrieval
     let asks = store.asks;
     b.share(
@@ -391,7 +387,9 @@ pub fn assess(
         None,
         "store",
     );
+}
 
+fn judge_store_fill(b: &mut Builder, store: &StoreHealth, runtime: &Runtime) {
     // ---- store
     // The cap is the whole store's, so compare it with the sampler's
     // all-tenant size; fall back to this tenant's census before any sample.
@@ -429,7 +427,9 @@ pub fn assess(
             "store",
         );
     }
+}
 
+fn judge_dropped(b: &mut Builder, runtime: &Runtime) {
     // ---- data
     b.push(
         "stats_dropped",
@@ -450,6 +450,9 @@ pub fn assess(
         (Some(1.0), None),
         "engine",
     );
+}
+
+fn judge_backup(b: &mut Builder, runtime: &Runtime) {
     // The last backup. Judged only where the deployment has said how old is
     // too old; a failed attempt since is a warning whatever the age.
     let watch = &runtime.backup;
@@ -496,7 +499,9 @@ pub fn assess(
         ),
         "maintenance",
     );
-    let truncated = upstream.truncated || engine.truncated || store.store_truncated;
+}
+
+fn judge_rows_read(b: &mut Builder, truncated: bool) {
     b.push(
         "coverage",
         "data",
@@ -512,6 +517,25 @@ pub fn assess(
         (None, None),
         "trends",
     );
+}
+
+/// Judge the window's reports. Pure, so the thresholds can be tested
+/// without a database.
+pub fn assess(
+    upstream: &UpstreamReport,
+    engine: &EngineReport,
+    store: &StoreHealth,
+    runtime: &Runtime,
+) -> HealthReport {
+    let mut b = Builder(Vec::new());
+    judge_upstream(&mut b, upstream, runtime);
+    judge_engine(&mut b, engine, runtime);
+    judge_retrieval(&mut b, store);
+    judge_store_fill(&mut b, store, runtime);
+    judge_dropped(&mut b, runtime);
+    judge_backup(&mut b, runtime);
+    let truncated = upstream.truncated || engine.truncated || store.store_truncated;
+    judge_rows_read(&mut b, truncated);
 
     let checks = b.0;
     let level = checks

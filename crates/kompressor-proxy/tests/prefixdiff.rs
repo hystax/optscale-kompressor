@@ -261,7 +261,7 @@ async fn which_shapes_rewrite_a_message_that_was_already_sent() {
 /// Does the warm-to-cold flip rewrite content the provider already cached?
 ///
 /// The fourth suspect, and the last one that was still standing on paper.
-/// `handler.rs` lifts `Protection::WhileCached` when the prefix tracker reports
+/// `handler/rewrite.rs` lifts `Protection::WhileCached` when the prefix tracker reports
 /// `PrefixCache::Cold`, which is a mechanism for the same message being
 /// protected on one turn and compressible on the next — exactly the shape the
 /// field losses have, and exactly what the three earlier cases here could not

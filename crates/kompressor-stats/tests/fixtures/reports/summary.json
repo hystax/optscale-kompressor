@@ -1,0 +1,72 @@
+{
+  "tenant": "acme",
+  "from_ms": 1700524800000,
+  "to_ms": 1700697600000,
+  "requests": 171,
+  "messages_total": 3235,
+  "messages_compressed": 215,
+  "tokens_in": 1778210,
+  "tokens_out": 1439775,
+  "saved_gross": 338435,
+  "retrieved_tokens": 46728,
+  "saved_net": 291707,
+  "retrievals": 104,
+  "retrieval_hits": 81,
+  "hit_rate": 0.7788461538461539,
+  "by_mode": [
+    {
+      "mode": "aggressive",
+      "requests": 28,
+      "tokens_in": 284219,
+      "tokens_out": 229336,
+      "saved_gross": 54883,
+      "retrieved_tokens": 8804
+    },
+    {
+      "mode": "lossless",
+      "requests": 32,
+      "tokens_in": 342680,
+      "tokens_out": 279441,
+      "saved_gross": 63239,
+      "retrieved_tokens": 12070
+    },
+    {
+      "mode": "recoverable",
+      "requests": 111,
+      "tokens_in": 1151311,
+      "tokens_out": 930998,
+      "saved_gross": 220313,
+      "retrieved_tokens": 24854
+    }
+  ],
+  "by_surface": [
+    {
+      "surface": "api",
+      "requests": 2,
+      "tokens_in": 22880,
+      "tokens_out": 16340,
+      "saved_gross": 6540
+    },
+    {
+      "surface": "cli",
+      "requests": 2,
+      "tokens_in": 18340,
+      "tokens_out": 18340,
+      "saved_gross": 0
+    },
+    {
+      "surface": "mcp",
+      "requests": 2,
+      "tokens_in": 19156,
+      "tokens_out": 13921,
+      "saved_gross": 5235
+    },
+    {
+      "surface": "proxy",
+      "requests": 165,
+      "tokens_in": 1717834,
+      "tokens_out": 1391174,
+      "saved_gross": 326660
+    }
+  ]
+}

@@ -61,7 +61,12 @@ fn summary(manifest: &Manifest, archive: &Path, archived: u64) -> String {
     lines.join("\n")
 }
 
-pub fn run(config: Option<&Path>, out: Option<&Path>, json: bool, keep: Option<u32>) -> CliResult {
+pub(crate) fn run(
+    config: Option<&Path>,
+    out: Option<&Path>,
+    json: bool,
+    keep: Option<u32>,
+) -> CliResult {
     let config = Config::load(config).map_err(|e| CliError::Usage(e.to_string()))?;
     let now_ms = SystemTime::now()
         .duration_since(UNIX_EPOCH)

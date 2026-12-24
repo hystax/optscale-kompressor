@@ -5,16 +5,26 @@
 
 # Runtime state: fragment store, statistics database, and their WAL sidecars.
 # `data/` is the default when no configuration says otherwise, so it appears the
-# first time anyone runs the binary.
+# first time anyone runs the binary. It is relative to the working directory, and
+# `cargo test` runs a crate's tests from the crate, so it appears there too. The
+# intercept's CA key also lives in it.
 /data/
+/crates/*/data/
 *.sqlite
 *.sqlite-wal
 *.sqlite-shm
 *.db
 *.db-wal
 *.db-shm
-*.db.restore-lock
-*.sqlite.restore-lock
+
+# Backup and restore: the archives, which hold the databases and the
+# configuration, the directory one is built in, and what a restore leaves beside
+# each file it replaces (its lock, its unfinished marker, the old copy).
+kompressor-backup-*.tar.gz
+.kompressor-backup-*
+*.restore-lock
+*.restore-pending
+*.before-restore-*
 
 # Local configuration, which usually carries an upstream key
 /kompressor.toml
@@ -38,6 +48,12 @@ runs/
 *.jsonl.gz
 !fixtures/*.jsonl
 !fixtures/*.jsonl.gz
+!/crates/*/tests/fixtures/**/*.jsonl
+!/crates/*/tests/fixtures/**/*.jsonl.gz
+# The offline lab (`make harbor-lab`): its run directory, and the request
+# make_codex_payload.py generates for it.
+/scripts/harbor/lab/lab/
+/scripts/harbor/lab/payload*.json
 
 # Python tooling. `scripts/` is a package-less pile of executables, so importing
 # one (which the benchmark tooling does) leaves a __pycache__ beside it holding
@@ -49,12 +65,6 @@ __pycache__/
 venv/
 .pytest_cache/
 *.egg-info/
-
-# Claude Desktop compression check: per-run state. The planted token must stay
-# unseen by the session under test, and start-ms only scopes one run's stats.
-# Experiment directories from prepare.py live outside the checkout (/tmp).
-/scripts/claude-desktop-experiment/kd-check/.check/expected-token.txt
-/scripts/claude-desktop-experiment/kd-check/.check/start-ms
 
 # Agent tooling state. Serena writes a per-project symbol cache and config here
 # the first time it activates on the repo; its own .gitignore covers only

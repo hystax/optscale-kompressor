@@ -29,6 +29,34 @@ negotiable:
    If you change behaviour, replace the number with the one you measured and say
    how. A plausible claim with no measurement behind it is worse than silence.
 
+## Module layout
+
+- **A file that grows becomes a directory of the same name.** Its `mod.rs` says
+  what the parts are and re-exports what moved into them, so no `use` outside
+  the directory changes.
+- **Visibility widens by one step.** An item two halves share is `pub(super)`;
+  `pub(crate)` is for a caller outside the directory, and `pub` for another
+  crate. The `unreachable_pub` lint holds this.
+- **Dependencies inside a directory go one way.** What two siblings both need
+  lives in `mod.rs` or in a file both import.
+- **Unit tests sit beside the code**, in `bar_tests.rs` for `bar.rs`:
+
+  ```rust
+  #[cfg(test)]
+  #[path = "bar_tests.rs"]
+  mod tests;
+  ```
+
+- **Sizes have limits**: 800 lines of production code to a file, 1,200 to a test
+  file, 150 to a function. `make size-check` enforces them, and `make lint` runs
+  it. An exception is recorded by name, with its reason, in
+  `scripts/dev/module-size.json`; it may shrink and not grow.
+  `scripts/dev/module-size.py --update` re-records after it shrinks.
+
+A change that moves code moves it unedited, and a change to what the code does
+comes separately. For the proxy, `make replay-diff` shows that nothing the
+provider receives has changed.
+
 ## Things that move a gate
 
 `make bench-save` re-records `fixtures/baseline.json`, and `make golden`

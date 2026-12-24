@@ -369,8 +369,8 @@ pub struct ProxyRequestEvent {
     pub error: Option<String>,
     /// A keep-warm ping the proxy sent on its own, not a client request.
     ///
-    /// Its usage is real spend — cache reads plus one output token — and is
-    /// filed so a cost report includes it. Anything that counts *client*
+    /// Its usage is real spend — cache reads, plus one output token where the
+    /// ping could not ask for none — and is filed so a cost report includes it. Anything that counts *client*
     /// requests, or reads a turn's latency, should leave these rows out.
     #[serde(default)]
     pub keep_warm: bool,

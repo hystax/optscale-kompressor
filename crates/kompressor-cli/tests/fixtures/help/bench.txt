@@ -1,0 +1,10 @@
+Replay a corpus through the engine
+
+Usage: kompressor bench <COMMAND>
+
+Commands:
+  replay   Replay a corpus and score what came back
+  extract  Build a corpus from what real runs elided, so floors track real traffic
+
+Options:
+  -h, --help  Print help

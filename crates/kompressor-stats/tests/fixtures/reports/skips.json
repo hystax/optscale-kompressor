@@ -1,0 +1,81 @@
+{
+  "tenant": "acme",
+  "from_ms": 1700524800000,
+  "to_ms": 1700697600000,
+  "compressions": 171,
+  "messages_total": 3235,
+  "messages_compressed": 215,
+  "messages_skipped": 3020,
+  "frozen_messages": 2473,
+  "skipped_tokens": 460403,
+  "reasons": [
+    {
+      "reason": "protected:frozen",
+      "messages": 1535,
+      "tokens": 312067,
+      "token_share": 0.6778126988746815
+    },
+    {
+      "reason": "declined:text",
+      "messages": 171,
+      "tokens": 102206,
+      "token_share": 0.22199247181273796
+    },
+    {
+      "reason": "retrieved_before",
+      "messages": 37,
+      "tokens": 17850,
+      "token_share": 0.03877038160046742
+    },
+    {
+      "reason": "protected:recent",
+      "messages": 48,
+      "tokens": 12480,
+      "token_share": 0.027106686967721758
+    },
+    {
+      "reason": "below_min_chars",
+      "messages": 342,
+      "tokens": 7500,
+      "token_share": 0.0162900763027174
+    },
+    {
+      "reason": "below_min_saving",
+      "messages": 36,
+      "tokens": 4160,
+      "token_share": 0.00903556232257392
+    },
+    {
+      "reason": "opaque",
+      "messages": 50,
+      "tokens": 4140,
+      "token_share": 0.008992122119100006
+    }
+  ],
+  "outcomes": [
+    {
+      "outcome": "compressed",
+      "requests": 109,
+      "tokens_in": 1162099,
+      "saved": 331895
+    },
+    {
+      "outcome": "unchanged",
+      "requests": 46,
+      "tokens_in": 450050,
+      "saved": 0
+    },
+    {
+      "outcome": "discarded",
+      "requests": 14,
+      "tokens_in": 143181,
+      "saved": 33107
+    },
+    {
+      "outcome": "unrecorded",
+      "requests": 2,
+      "tokens_in": 22880,
+      "saved": 6540
+    }
+  ]
+}

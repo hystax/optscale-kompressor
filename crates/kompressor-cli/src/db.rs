@@ -105,7 +105,7 @@ fn print(json: bool, report: &[Value], line: impl Fn(&Value) -> String) {
     }
 }
 
-pub fn status(config: Option<&Path>, only: Option<&str>, as_json: bool) -> CliResult {
+pub(crate) fn status(config: Option<&Path>, only: Option<&str>, as_json: bool) -> CliResult {
     let config = load(config)?;
     let report: Vec<Value> = chosen(&config, only)?
         .into_iter()
@@ -166,7 +166,7 @@ pub fn status(config: Option<&Path>, only: Option<&str>, as_json: bool) -> CliRe
     Ok(())
 }
 
-pub fn check(config: Option<&Path>, only: Option<&str>, as_json: bool) -> CliResult {
+pub(crate) fn check(config: Option<&Path>, only: Option<&str>, as_json: bool) -> CliResult {
     let config = load(config)?;
     let mut damaged = Vec::new();
     let report: Vec<Value> = chosen(&config, only)?
@@ -220,7 +220,7 @@ pub fn check(config: Option<&Path>, only: Option<&str>, as_json: bool) -> CliRes
     }
 }
 
-pub fn checkpoint(config: Option<&Path>, only: Option<&str>, as_json: bool) -> CliResult {
+pub(crate) fn checkpoint(config: Option<&Path>, only: Option<&str>, as_json: bool) -> CliResult {
     let config = load(config)?;
     let mut failed = Vec::new();
     let report: Vec<Value> = chosen(&config, only)?

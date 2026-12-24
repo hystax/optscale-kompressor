@@ -1,0 +1,994 @@
+{
+  "tenant": "acme",
+  "from_ms": 1700524800000,
+  "to_ms": 1700697600000,
+  "bucket_ms": 2880000,
+  "runs": 161,
+  "unrecorded": 10,
+  "tokens_in": 1666887,
+  "saved": 323416,
+  "reduction": 0.19402395003380554,
+  "skipped": {
+    "frozen": 312067,
+    "protected": 12480,
+    "declined": 102206,
+    "small": 11660,
+    "kept": 17850,
+    "other": 4140
+  },
+  "reachable": 131716,
+  "reachable_share": 0.0790191536678851,
+  "reachable_distinct": 32895,
+  "half_ms": 1700611200000,
+  "reasons": [
+    {
+      "reason": "protected:frozen",
+      "group": "frozen",
+      "messages": 1371,
+      "tokens": 312067,
+      "distinct_tokens": 73047,
+      "input_share": 0.18721545011749446,
+      "first_half_share": 0.188553549189064,
+      "second_half_share": 0.18583540198956594
+    },
+    {
+      "reason": "declined:text",
+      "group": "declined",
+      "messages": 161,
+      "tokens": 102206,
+      "distinct_tokens": 21707,
+      "input_share": 0.06131549409168108,
+      "first_half_share": 0.06220090605525661,
+      "second_half_share": 0.06040232469433243
+    },
+    {
+      "reason": "retrieved_before",
+      "group": "kept",
+      "messages": 35,
+      "tokens": 17850,
+      "distinct_tokens": 8160,
+      "input_share": 0.010708584325152214,
+      "first_half_share": 0.01084714039602697,
+      "second_half_share": 0.010565684557648787
+    },
+    {
+      "reason": "protected:recent",
+      "group": "protected",
+      "messages": 48,
+      "tokens": 12480,
+      "distinct_tokens": 6240,
+      "input_share": 0.00748701021724928,
+      "first_half_share": 0.007373219615600031,
+      "second_half_share": 0.007604368124536152
+    },
+    {
+      "reason": "below_min_saving",
+      "group": "small",
+      "messages": 32,
+      "tokens": 4160,
+      "distinct_tokens": 1560,
+      "input_share": 0.0024956700724164263,
+      "first_half_share": 0.002457739871866677,
+      "second_half_share": 0.002534789374845384
+    },
+    {
+      "reason": "below_min_chars",
+      "group": "small",
+      "messages": 322,
+      "tokens": 7500,
+      "distinct_tokens": 1468,
+      "input_share": 0.004499405178635384,
+      "first_half_share": 0.004454653517758352,
+      "second_half_share": 0.004545559792391001
+    },
+    {
+      "reason": "opaque",
+      "group": "other",
+      "messages": 46,
+      "tokens": 4140,
+      "distinct_tokens": 1440,
+      "input_share": 0.0024836716586067323,
+      "first_half_share": 0.002445923814790395,
+      "second_half_share": 0.0025226028874663197
+    }
+  ],
+  "builds": [
+    {
+      "build_version": "2.7.0",
+      "first_ms": 1700525221740,
+      "last_ms": 1700671586236,
+      "runs": 69,
+      "tokens_in": 700688,
+      "saved": 136790,
+      "reduction": 0.1952224099741968,
+      "skipped": {
+        "frozen": 135829,
+        "protected": 5200,
+        "declined": 45640,
+        "small": 5050,
+        "kept": 7650,
+        "other": 1800
+      },
+      "reachable_share": 0.0832610234512365
+    },
+    {
+      "build_version": "2.7.1",
+      "first_ms": 1700538000008,
+      "last_ms": 1700685708574,
+      "runs": 86,
+      "tokens_in": 905823,
+      "saved": 174851,
+      "reduction": 0.1930299848866721,
+      "skipped": {
+        "frozen": 164202,
+        "protected": 6760,
+        "declined": 53617,
+        "small": 6364,
+        "kept": 9180,
+        "other": 2160
+      },
+      "reachable_share": 0.07635156095616914
+    },
+    {
+      "build_version": "",
+      "first_ms": 1700589600059,
+      "last_ms": 1700677560059,
+      "runs": 6,
+      "tokens_in": 60376,
+      "saved": 11775,
+      "reduction": 0.1950278256260766,
+      "skipped": {
+        "frozen": 12036,
+        "protected": 520,
+        "declined": 2949,
+        "small": 246,
+        "kept": 1020,
+        "other": 180
+      },
+      "reachable_share": 0.06981250828143633
+    }
+  ],
+  "timeline": [
+    {
+      "bucket_ms": 1700524800000,
+      "runs": 5,
+      "tokens_in": 52974,
+      "saved": 9556,
+      "skipped": {
+        "frozen": 11706,
+        "protected": 520,
+        "declined": 3814,
+        "small": 218,
+        "kept": 510,
+        "other": 180
+      },
+      "reachable_share": 0.08574017442518972
+    },
+    {
+      "bucket_ms": 1700527680000,
+      "runs": 1,
+      "tokens_in": 8795,
+      "saved": 2919,
+      "skipped": {
+        "frozen": 1286,
+        "protected": 0,
+        "declined": 466,
+        "small": 177,
+        "kept": 0,
+        "other": 0
+      },
+      "reachable_share": 0.07310972143263218
+    },
+    {
+      "bucket_ms": 1700530560000,
+      "runs": 6,
+      "tokens_in": 67925,
+      "saved": 10163,
+      "skipped": {
+        "frozen": 10534,
+        "protected": 260,
+        "declined": 4122,
+        "small": 571,
+        "kept": 510,
+        "other": 180
+      },
+      "reachable_share": 0.07659919028340081
+    },
+    {
+      "bucket_ms": 1700533440000,
+      "runs": 0,
+      "tokens_in": 0,
+      "saved": 0,
+      "skipped": {
+        "frozen": 0,
+        "protected": 0,
+        "declined": 0,
+        "small": 0,
+        "kept": 0,
+        "other": 0
+      },
+      "reachable_share": null
+    },
+    {
+      "bucket_ms": 1700536320000,
+      "runs": 3,
+      "tokens_in": 34766,
+      "saved": 7937,
+      "skipped": {
+        "frozen": 6165,
+        "protected": 260,
+        "declined": 2511,
+        "small": 123,
+        "kept": 510,
+        "other": 90
+      },
+      "reachable_share": 0.09043318184433066
+    },
+    {
+      "bucket_ms": 1700539200000,
+      "runs": 4,
+      "tokens_in": 40960,
+      "saved": 8578,
+      "skipped": {
+        "frozen": 7932,
+        "protected": 260,
+        "declined": 2681,
+        "small": 312,
+        "kept": 510,
+        "other": 90
+      },
+      "reachable_share": 0.0855224609375
+    },
+    {
+      "bucket_ms": 1700542080000,
+      "runs": 0,
+      "tokens_in": 0,
+      "saved": 0,
+      "skipped": {
+        "frozen": 0,
+        "protected": 0,
+        "declined": 0,
+        "small": 0,
+        "kept": 0,
+        "other": 0
+      },
+      "reachable_share": null
+    },
+    {
+      "bucket_ms": 1700544960000,
+      "runs": 6,
+      "tokens_in": 53354,
+      "saved": 8151,
+      "skipped": {
+        "frozen": 13786,
+        "protected": 260,
+        "declined": 3863,
+        "small": 571,
+        "kept": 510,
+        "other": 180
+      },
+      "reachable_share": 0.09266409266409266
+    },
+    {
+      "bucket_ms": 1700547840000,
+      "runs": 0,
+      "tokens_in": 0,
+      "saved": 0,
+      "skipped": {
+        "frozen": 0,
+        "protected": 0,
+        "declined": 0,
+        "small": 0,
+        "kept": 0,
+        "other": 0
+      },
+      "reachable_share": null
+    },
+    {
+      "bucket_ms": 1700550720000,
+      "runs": 6,
+      "tokens_in": 51460,
+      "saved": 10149,
+      "skipped": {
+        "frozen": 9688,
+        "protected": 520,
+        "declined": 3814,
+        "small": 258,
+        "kept": 1020,
+        "other": 180
+      },
+      "reachable_share": 0.09895064127477653
+    },
+    {
+      "bucket_ms": 1700553600000,
+      "runs": 1,
+      "tokens_in": 7983,
+      "saved": 2600,
+      "skipped": {
+        "frozen": 2882,
+        "protected": 0,
+        "declined": 491,
+        "small": 177,
+        "kept": 0,
+        "other": 0
+      },
+      "reachable_share": 0.08367781535763498
+    },
+    {
+      "bucket_ms": 1700556480000,
+      "runs": 10,
+      "tokens_in": 127452,
+      "saved": 25303,
+      "skipped": {
+        "frozen": 17761,
+        "protected": 1560,
+        "declined": 5570,
+        "small": 599,
+        "kept": 510,
+        "other": 180
+      },
+      "reachable_share": 0.05240404230612309
+    },
+    {
+      "bucket_ms": 1700559360000,
+      "runs": 1,
+      "tokens_in": 9254,
+      "saved": 3053,
+      "skipped": {
+        "frozen": 2471,
+        "protected": 0,
+        "declined": 544,
+        "small": 185,
+        "kept": 0,
+        "other": 0
+      },
+      "reachable_share": 0.07877674519126864
+    },
+    {
+      "bucket_ms": 1700562240000,
+      "runs": 3,
+      "tokens_in": 28198,
+      "saved": 5264,
+      "skipped": {
+        "frozen": 6103,
+        "protected": 260,
+        "declined": 2023,
+        "small": 123,
+        "kept": 510,
+        "other": 90
+      },
+      "reachable_share": 0.09419107738137457
+    },
+    {
+      "bucket_ms": 1700565120000,
+      "runs": 4,
+      "tokens_in": 42161,
+      "saved": 8109,
+      "skipped": {
+        "frozen": 8190,
+        "protected": 260,
+        "declined": 2638,
+        "small": 312,
+        "kept": 510,
+        "other": 90
+      },
+      "reachable_share": 0.08206636464979483
+    },
+    {
+      "bucket_ms": 1700568000000,
+      "runs": 0,
+      "tokens_in": 0,
+      "saved": 0,
+      "skipped": {
+        "frozen": 0,
+        "protected": 0,
+        "declined": 0,
+        "small": 0,
+        "kept": 0,
+        "other": 0
+      },
+      "reachable_share": null
+    },
+    {
+      "bucket_ms": 1700570880000,
+      "runs": 6,
+      "tokens_in": 56768,
+      "saved": 8838,
+      "skipped": {
+        "frozen": 10213,
+        "protected": 260,
+        "declined": 3775,
+        "small": 571,
+        "kept": 510,
+        "other": 180
+      },
+      "reachable_share": 0.08554114994363021
+    },
+    {
+      "bucket_ms": 1700573760000,
+      "runs": 0,
+      "tokens_in": 0,
+      "saved": 0,
+      "skipped": {
+        "frozen": 0,
+        "protected": 0,
+        "declined": 0,
+        "small": 0,
+        "kept": 0,
+        "other": 0
+      },
+      "reachable_share": null
+    },
+    {
+      "bucket_ms": 1700576640000,
+      "runs": 5,
+      "tokens_in": 49090,
+      "saved": 11926,
+      "skipped": {
+        "frozen": 11671,
+        "protected": 520,
+        "declined": 2946,
+        "small": 212,
+        "kept": 1020,
+        "other": 90
+      },
+      "reachable_share": 0.08510898349969444
+    },
+    {
+      "bucket_ms": 1700579520000,
+      "runs": 2,
+      "tokens_in": 22405,
+      "saved": 3177,
+      "skipped": {
+        "frozen": 4375,
+        "protected": 0,
+        "declined": 1368,
+        "small": 223,
+        "kept": 0,
+        "other": 90
+      },
+      "reachable_share": 0.07101093505913858
+    },
+    {
+      "bucket_ms": 1700582400000,
+      "runs": 1,
+      "tokens_in": 8867,
+      "saved": 2983,
+      "skipped": {
+        "frozen": 1030,
+        "protected": 260,
+        "declined": 861,
+        "small": 49,
+        "kept": 0,
+        "other": 0
+      },
+      "reachable_share": 0.10262772076237735
+    },
+    {
+      "bucket_ms": 1700585280000,
+      "runs": 0,
+      "tokens_in": 0,
+      "saved": 0,
+      "skipped": {
+        "frozen": 0,
+        "protected": 0,
+        "declined": 0,
+        "small": 0,
+        "kept": 0,
+        "other": 0
+      },
+      "reachable_share": null
+    },
+    {
+      "bucket_ms": 1700588160000,
+      "runs": 3,
+      "tokens_in": 32692,
+      "saved": 9907,
+      "skipped": {
+        "frozen": 6103,
+        "protected": 260,
+        "declined": 1897,
+        "small": 121,
+        "kept": 1020,
+        "other": 0
+      },
+      "reachable_share": 0.09292793343937354
+    },
+    {
+      "bucket_ms": 1700591040000,
+      "runs": 7,
+      "tokens_in": 80247,
+      "saved": 12564,
+      "skipped": {
+        "frozen": 13901,
+        "protected": 520,
+        "declined": 4428,
+        "small": 437,
+        "kept": 510,
+        "other": 270
+      },
+      "reachable_share": 0.06698069709771082
+    },
+    {
+      "bucket_ms": 1700593920000,
+      "runs": 0,
+      "tokens_in": 0,
+      "saved": 0,
+      "skipped": {
+        "frozen": 0,
+        "protected": 0,
+        "declined": 0,
+        "small": 0,
+        "kept": 0,
+        "other": 0
+      },
+      "reachable_share": null
+    },
+    {
+      "bucket_ms": 1700596800000,
+      "runs": 6,
+      "tokens_in": 62881,
+      "saved": 10227,
+      "skipped": {
+        "frozen": 11238,
+        "protected": 260,
+        "declined": 3848,
+        "small": 571,
+        "kept": 510,
+        "other": 180
+      },
+      "reachable_share": 0.07838615798094814
+    },
+    {
+      "bucket_ms": 1700599680000,
+      "runs": 0,
+      "tokens_in": 0,
+      "saved": 0,
+      "skipped": {
+        "frozen": 0,
+        "protected": 0,
+        "declined": 0,
+        "small": 0,
+        "kept": 0,
+        "other": 0
+      },
+      "reachable_share": null
+    },
+    {
+      "bucket_ms": 1700602560000,
+      "runs": 0,
+      "tokens_in": 0,
+      "saved": 0,
+      "skipped": {
+        "frozen": 0,
+        "protected": 0,
+        "declined": 0,
+        "small": 0,
+        "kept": 0,
+        "other": 0
+      },
+      "reachable_share": null
+    },
+    {
+      "bucket_ms": 1700605440000,
+      "runs": 0,
+      "tokens_in": 0,
+      "saved": 0,
+      "skipped": {
+        "frozen": 0,
+        "protected": 0,
+        "declined": 0,
+        "small": 0,
+        "kept": 0,
+        "other": 0
+      },
+      "reachable_share": null
+    },
+    {
+      "bucket_ms": 1700608320000,
+      "runs": 1,
+      "tokens_in": 8074,
+      "saved": 2725,
+      "skipped": {
+        "frozen": 2539,
+        "protected": 0,
+        "declined": 981,
+        "small": 40,
+        "kept": 510,
+        "other": 0
+      },
+      "reachable_share": 0.18962100569729998
+    },
+    {
+      "bucket_ms": 1700611200000,
+      "runs": 5,
+      "tokens_in": 41712,
+      "saved": 8241,
+      "skipped": {
+        "frozen": 8620,
+        "protected": 520,
+        "declined": 3609,
+        "small": 218,
+        "kept": 510,
+        "other": 180
+      },
+      "reachable_share": 0.10397487533563483
+    },
+    {
+      "bucket_ms": 1700614080000,
+      "runs": 1,
+      "tokens_in": 10446,
+      "saved": 3080,
+      "skipped": {
+        "frozen": 1715,
+        "protected": 0,
+        "declined": 679,
+        "small": 177,
+        "kept": 0,
+        "other": 0
+      },
+      "reachable_share": 0.08194524219797052
+    },
+    {
+      "bucket_ms": 1700616960000,
+      "runs": 6,
+      "tokens_in": 55562,
+      "saved": 8778,
+      "skipped": {
+        "frozen": 12489,
+        "protected": 260,
+        "declined": 3745,
+        "small": 571,
+        "kept": 510,
+        "other": 180
+      },
+      "reachable_share": 0.08685792448076023
+    },
+    {
+      "bucket_ms": 1700619840000,
+      "runs": 0,
+      "tokens_in": 0,
+      "saved": 0,
+      "skipped": {
+        "frozen": 0,
+        "protected": 0,
+        "declined": 0,
+        "small": 0,
+        "kept": 0,
+        "other": 0
+      },
+      "reachable_share": null
+    },
+    {
+      "bucket_ms": 1700622720000,
+      "runs": 3,
+      "tokens_in": 30626,
+      "saved": 4963,
+      "skipped": {
+        "frozen": 7175,
+        "protected": 260,
+        "declined": 1893,
+        "small": 123,
+        "kept": 510,
+        "other": 90
+      },
+      "reachable_share": 0.0824789394632012
+    },
+    {
+      "bucket_ms": 1700625600000,
+      "runs": 4,
+      "tokens_in": 42216,
+      "saved": 9754,
+      "skipped": {
+        "frozen": 6747,
+        "protected": 260,
+        "declined": 2219,
+        "small": 312,
+        "kept": 510,
+        "other": 90
+      },
+      "reachable_share": 0.07203429979154823
+    },
+    {
+      "bucket_ms": 1700628480000,
+      "runs": 0,
+      "tokens_in": 0,
+      "saved": 0,
+      "skipped": {
+        "frozen": 0,
+        "protected": 0,
+        "declined": 0,
+        "small": 0,
+        "kept": 0,
+        "other": 0
+      },
+      "reachable_share": null
+    },
+    {
+      "bucket_ms": 1700631360000,
+      "runs": 6,
+      "tokens_in": 57775,
+      "saved": 7625,
+      "skipped": {
+        "frozen": 10853,
+        "protected": 260,
+        "declined": 3821,
+        "small": 571,
+        "kept": 510,
+        "other": 180
+      },
+      "reachable_share": 0.08484638684552141
+    },
+    {
+      "bucket_ms": 1700634240000,
+      "runs": 0,
+      "tokens_in": 0,
+      "saved": 0,
+      "skipped": {
+        "frozen": 0,
+        "protected": 0,
+        "declined": 0,
+        "small": 0,
+        "kept": 0,
+        "other": 0
+      },
+      "reachable_share": null
+    },
+    {
+      "bucket_ms": 1700637120000,
+      "runs": 6,
+      "tokens_in": 48011,
+      "saved": 10646,
+      "skipped": {
+        "frozen": 12642,
+        "protected": 520,
+        "declined": 3937,
+        "small": 258,
+        "kept": 1020,
+        "other": 180
+      },
+      "reachable_share": 0.1086209410343463
+    },
+    {
+      "bucket_ms": 1700640000000,
+      "runs": 1,
+      "tokens_in": 11462,
+      "saved": 3119,
+      "skipped": {
+        "frozen": 2903,
+        "protected": 0,
+        "declined": 950,
+        "small": 177,
+        "kept": 0,
+        "other": 0
+      },
+      "reachable_share": 0.09832489966846973
+    },
+    {
+      "bucket_ms": 1700642880000,
+      "runs": 10,
+      "tokens_in": 114674,
+      "saved": 24503,
+      "skipped": {
+        "frozen": 19259,
+        "protected": 1560,
+        "declined": 5331,
+        "small": 599,
+        "kept": 510,
+        "other": 180
+      },
+      "reachable_share": 0.05615919912098645
+    },
+    {
+      "bucket_ms": 1700645760000,
+      "runs": 1,
+      "tokens_in": 11435,
+      "saved": 3561,
+      "skipped": {
+        "frozen": 2860,
+        "protected": 0,
+        "declined": 832,
+        "small": 185,
+        "kept": 0,
+        "other": 0
+      },
+      "reachable_share": 0.0889374726716222
+    },
+    {
+      "bucket_ms": 1700648640000,
+      "runs": 3,
+      "tokens_in": 35049,
+      "saved": 7943,
+      "skipped": {
+        "frozen": 4509,
+        "protected": 260,
+        "declined": 1413,
+        "small": 123,
+        "kept": 510,
+        "other": 90
+      },
+      "reachable_share": 0.058375417272960715
+    },
+    {
+      "bucket_ms": 1700651520000,
+      "runs": 4,
+      "tokens_in": 43286,
+      "saved": 9063,
+      "skipped": {
+        "frozen": 6834,
+        "protected": 260,
+        "declined": 2549,
+        "small": 312,
+        "kept": 510,
+        "other": 90
+      },
+      "reachable_share": 0.07787737374670795
+    },
+    {
+      "bucket_ms": 1700654400000,
+      "runs": 0,
+      "tokens_in": 0,
+      "saved": 0,
+      "skipped": {
+        "frozen": 0,
+        "protected": 0,
+        "declined": 0,
+        "small": 0,
+        "kept": 0,
+        "other": 0
+      },
+      "reachable_share": null
+    },
+    {
+      "bucket_ms": 1700657280000,
+      "runs": 6,
+      "tokens_in": 63897,
+      "saved": 10611,
+      "skipped": {
+        "frozen": 11080,
+        "protected": 260,
+        "declined": 3848,
+        "small": 571,
+        "kept": 510,
+        "other": 180
+      },
+      "reachable_share": 0.07713977182027325
+    },
+    {
+      "bucket_ms": 1700660160000,
+      "runs": 0,
+      "tokens_in": 0,
+      "saved": 0,
+      "skipped": {
+        "frozen": 0,
+        "protected": 0,
+        "declined": 0,
+        "small": 0,
+        "kept": 0,
+        "other": 0
+      },
+      "reachable_share": null
+    },
+    {
+      "bucket_ms": 1700663040000,
+      "runs": 5,
+      "tokens_in": 53797,
+      "saved": 12454,
+      "skipped": {
+        "frozen": 10107,
+        "protected": 520,
+        "declined": 3506,
+        "small": 212,
+        "kept": 1020,
+        "other": 90
+      },
+      "reachable_share": 0.0880718255664814
+    },
+    {
+      "bucket_ms": 1700665920000,
+      "runs": 2,
+      "tokens_in": 26844,
+      "saved": 3061,
+      "skipped": {
+        "frozen": 3525,
+        "protected": 0,
+        "declined": 1631,
+        "small": 223,
+        "kept": 0,
+        "other": 90
+      },
+      "reachable_share": 0.06906571300849351
+    },
+    {
+      "bucket_ms": 1700668800000,
+      "runs": 1,
+      "tokens_in": 9978,
+      "saved": 2844,
+      "skipped": {
+        "frozen": 1707,
+        "protected": 260,
+        "declined": 446,
+        "small": 49,
+        "kept": 0,
+        "other": 0
+      },
+      "reachable_share": 0.04960914010823812
+    },
+    {
+      "bucket_ms": 1700671680000,
+      "runs": 0,
+      "tokens_in": 0,
+      "saved": 0,
+      "skipped": {
+        "frozen": 0,
+        "protected": 0,
+        "declined": 0,
+        "small": 0,
+        "kept": 0,
+        "other": 0
+      },
+      "reachable_share": null
+    },
+    {
+      "bucket_ms": 1700674560000,
+      "runs": 3,
+      "tokens_in": 32629,
+      "saved": 8934,
+      "skipped": {
+        "frozen": 5679,
+        "protected": 260,
+        "declined": 1151,
+        "small": 121,
+        "kept": 1020,
+        "other": 0
+      },
+      "reachable_share": 0.07024426124000123
+    },
+    {
+      "bucket_ms": 1700677440000,
+      "runs": 7,
+      "tokens_in": 78394,
+      "saved": 13097,
+      "skipped": {
+        "frozen": 12887,
+        "protected": 520,
+        "declined": 3702,
+        "small": 437,
+        "kept": 510,
+        "other": 270
+      },
+      "reachable_share": 0.05930300788325637
+    },
+    {
+      "bucket_ms": 1700680320000,
+      "runs": 0,
+      "tokens_in": 0,
+      "saved": 0,
+      "skipped": {
+        "frozen": 0,
+        "protected": 0,
+        "declined": 0,
+        "small": 0,
+        "kept": 0,
+        "other": 0
+      },
+      "reachable_share": null
+    },
+    {
+      "bucket_ms": 1700683200000,
+      "runs": 6,
+      "tokens_in": 52788,
+      "saved": 7010,
+      "skipped": {
+        "frozen": 10902,
+        "protected": 260,
+        "declined": 4303,
+        "small": 571,
+        "kept": 510,
+        "other": 180
+      },
+      "reachable_share": 0.10199287716905357
+    }
+  ],
+  "truncated": false
+}

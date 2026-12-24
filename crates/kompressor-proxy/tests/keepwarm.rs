@@ -2,7 +2,7 @@
 //!
 //! What these pin down is what the provider sees and what the bill records:
 //! pings go out only after a `tool_use` stop, at the configured interval, as
-//! the same request with `max_tokens` of 1; they stop when the client comes
+//! the same request with `max_tokens` of 0; they stop when the client comes
 //! back, when the cap is reached, and when a ping finds the cache gone; and
 //! each one is filed as its own `keep_warm` row.
 
@@ -12,11 +12,31 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 use wiremock::matchers::{body_partial_json, method, path};
-use wiremock::{Mock, ResponseTemplate};
+use wiremock::{Mock, Request, ResponseTemplate};
 
 use support::{Harness, anthropic_body, first_handle, log_payload, proxy_rows};
 
 const INTERVAL: Duration = Duration::from_millis(150);
+
+/// A request the proxy sent on its own. No client request here asks for so
+/// little.
+fn is_ping(body: &Value) -> bool {
+    body["max_tokens"]
+        .as_u64()
+        .is_some_and(|tokens| tokens <= 1)
+}
+
+/// [`is_ping`] as a matcher.
+fn is_a_ping(request: &Request) -> bool {
+    serde_json::from_slice(&request.body).is_ok_and(|body| is_ping(&body))
+}
+
+fn budgets(pings: &[Value]) -> Vec<u64> {
+    pings
+        .iter()
+        .map(|ping| ping["max_tokens"].as_u64().unwrap())
+        .collect()
+}
 
 async fn keeping_warm(max_pings: u32) -> Harness {
     Harness::with(|config| {
@@ -63,12 +83,12 @@ fn answer(stop_reason: &str) -> Value {
 async fn answering(harness: &Harness, stop_reason: &str, ping_reads: u32) {
     Mock::given(method("POST"))
         .and(path("/v1/messages"))
-        .and(body_partial_json(json!({"max_tokens": 1})))
+        .and(is_a_ping)
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
             "id": "msg_ping", "type": "message", "role": "assistant",
-            "content": [{"type": "text", "text": "o"}], "stop_reason": "max_tokens",
+            "content": [], "stop_reason": "max_tokens",
             "usage": {"input_tokens": 3, "cache_read_input_tokens": ping_reads,
-                      "cache_creation_input_tokens": 0, "output_tokens": 1}
+                      "cache_creation_input_tokens": 0, "output_tokens": 0}
         })))
         .with_priority(1)
         .mount(&harness.server)
@@ -86,7 +106,7 @@ async fn pings(harness: &Harness) -> Vec<Value> {
         .upstream_json()
         .await
         .into_iter()
-        .filter(|body| body["max_tokens"] == 1)
+        .filter(is_ping)
         .collect()
 }
 
@@ -103,7 +123,7 @@ async fn a_tool_use_stop_is_kept_warm_until_the_cap_with_the_request_the_provide
     assert_eq!(pings.len(), 3, "stops at the cap");
     for ping in &pings {
         let mut expected = sent[0].clone();
-        expected["max_tokens"] = json!(1);
+        expected["max_tokens"] = json!(0);
         expected["stream"] = json!(false);
         assert_eq!(
             ping, &expected,
@@ -133,7 +153,7 @@ async fn a_tool_use_stop_is_kept_warm_until_the_cap_with_the_request_the_provide
             "filed to its conversation"
         );
         assert_eq!(row.cache_read_tokens, Some(4000));
-        assert_eq!(row.completion_tokens, Some(1));
+        assert_eq!(row.completion_tokens, Some(0));
         assert_eq!(row.status, Some(200));
     }
 }
@@ -328,10 +348,10 @@ async fn a_streamed_tool_use_stop_is_kept_warm() {
     let harness = keeping_warm(1).await;
     Mock::given(method("POST"))
         .and(path("/v1/messages"))
-        .and(body_partial_json(json!({"max_tokens": 1})))
+        .and(is_a_ping)
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
             "type": "message", "content": [], "stop_reason": "max_tokens",
-            "usage": {"input_tokens": 3, "cache_read_input_tokens": 4000, "output_tokens": 1}
+            "usage": {"input_tokens": 3, "cache_read_input_tokens": 4000, "output_tokens": 0}
         })))
         .with_priority(1)
         .mount(&harness.server)
@@ -367,6 +387,7 @@ async fn a_streamed_tool_use_stop_is_kept_warm() {
     let pings = pings(&harness).await;
     assert_eq!(pings.len(), 1);
     assert_eq!(pings[0]["stream"], false);
+    assert_eq!(pings[0]["max_tokens"], 0);
 }
 
 #[tokio::test]
@@ -648,10 +669,10 @@ async fn a_streamed_end_turn_with_a_background_task_running_is_kept_warm() {
     let harness = keeping_background_warm(1).await;
     Mock::given(method("POST"))
         .and(path("/v1/messages"))
-        .and(body_partial_json(json!({"max_tokens": 1})))
+        .and(is_a_ping)
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
             "type": "message", "content": [], "stop_reason": "max_tokens",
-            "usage": {"input_tokens": 3, "cache_read_input_tokens": 4000, "output_tokens": 1}
+            "usage": {"input_tokens": 3, "cache_read_input_tokens": 4000, "output_tokens": 0}
         })))
         .with_priority(1)
         .mount(&harness.server)
@@ -694,7 +715,7 @@ async fn a_ping_reply_that_cannot_be_read_is_recorded_as_a_failure() {
     let harness = keeping_warm(3).await;
     Mock::given(method("POST"))
         .and(path("/v1/messages"))
-        .and(body_partial_json(json!({"max_tokens": 1})))
+        .and(is_a_ping)
         .respond_with(
             ResponseTemplate::new(200)
                 .set_body_raw(vec![b' '; 2 * 1024 * 1024], "application/json"),
@@ -751,7 +772,7 @@ async fn a_ping_the_edge_refused_on_a_stale_connection_goes_again_on_a_new_one()
     // The first ping lands on a connection the VPN left behind.
     Mock::given(method("POST"))
         .and(path("/v1/messages"))
-        .and(body_partial_json(json!({"max_tokens": 1})))
+        .and(is_a_ping)
         .respond_with(ResponseTemplate::new(403).set_body_json(json!({
             "error": {"type": "forbidden", "message": "Request not allowed"}
         })))
@@ -857,4 +878,173 @@ async fn a_conversation_with_replayed_retrieves_still_stops_its_own_pings() {
         "the exchanges were replayed, or this shows nothing"
     );
     assert_eq!(harness.state.keepwarm().armed(), 0, "the turn is over");
+}
+
+#[tokio::test]
+async fn a_ping_asks_for_no_output_and_its_empty_reply_keeps_the_cache_warm() {
+    let harness = keeping_warm(2).await;
+    answering(&harness, "tool_use", 4000).await;
+    harness.post("/v1/messages", &conversation(1)).await;
+
+    tokio::time::sleep(INTERVAL * 5).await;
+    assert_eq!(
+        budgets(&pings(&harness).await),
+        [0, 0],
+        "the first reply, empty, kept the timer going"
+    );
+    let rows = proxy_rows(&harness.events);
+    let warm: Vec<_> = rows.iter().filter(|row| row.keep_warm).collect();
+    assert_eq!(warm.len(), 2);
+    for row in warm {
+        assert_eq!(row.completion_tokens, Some(0));
+        assert_eq!(row.cache_read_tokens, Some(4000));
+        assert_eq!(row.error, None);
+    }
+}
+
+#[tokio::test]
+async fn a_request_the_provider_refuses_at_zero_is_pinged_for_one_token() {
+    for (field, value) in [
+        ("tool_choice", json!({"type": "any"})),
+        ("tool_choice", json!({"type": "tool", "name": "bash"})),
+        (
+            "output_config",
+            json!({"format": {"type": "json_schema", "schema": {"type": "object"}}}),
+        ),
+    ] {
+        let harness = keeping_warm(2).await;
+        answering(&harness, "tool_use", 4000).await;
+        let mut body = conversation(1);
+        body[field] = value;
+        harness.post("/v1/messages", &body).await;
+        tokio::time::sleep(INTERVAL * 5).await;
+        assert_eq!(budgets(&pings(&harness).await), [1, 1], "{field}");
+    }
+}
+
+/// An upstream that answers a ping for zero tokens with `status`.
+async fn refusing_zero(harness: &Harness, status: u16) {
+    Mock::given(method("POST"))
+        .and(path("/v1/messages"))
+        .and(body_partial_json(json!({"max_tokens": 0})))
+        .respond_with(ResponseTemplate::new(status).set_body_json(json!({
+            "type": "error",
+            "error": {"type": "invalid_request_error",
+                      "message": "max_tokens: must be greater than or equal to 1"}
+        })))
+        .with_priority(1)
+        .mount(&harness.server)
+        .await;
+}
+
+#[tokio::test]
+async fn a_refused_zero_ping_goes_again_for_one_token_at_once() {
+    let harness = keeping_warm(3).await;
+    refusing_zero(&harness, 400).await;
+    answering(&harness, "tool_use", 4000).await;
+    harness.post("/v1/messages", &conversation(1)).await;
+
+    // Inside the first slot: the second ping is not due yet.
+    tokio::time::sleep(INTERVAL + INTERVAL / 2).await;
+    assert_eq!(budgets(&pings(&harness).await), [0, 1]);
+
+    tokio::time::sleep(INTERVAL * 4).await;
+    assert_eq!(
+        budgets(&pings(&harness).await),
+        [0, 1, 1, 1],
+        "and zero is not tried again in this wait"
+    );
+    let rows = proxy_rows(&harness.events);
+    let warm: Vec<_> = rows.iter().filter(|row| row.keep_warm).collect();
+    assert_eq!(warm.len(), 3, "one row a slot; the refusal is not one");
+    assert!(warm.iter().all(|row| row.status == Some(200)
+        && row.error.is_none()
+        && row.cache_read_tokens.unwrap() > 0));
+
+    // The client comes back to a cache that is still warm.
+    harness.post("/v1/messages", &conversation(2)).await;
+    let rows = proxy_rows(&harness.events);
+    let client = rows.iter().rfind(|row| !row.keep_warm).unwrap();
+    assert!(client.cache_read_tokens.unwrap() > 0);
+}
+
+#[tokio::test]
+async fn after_a_refusal_other_conversations_on_that_upstream_start_at_one() {
+    let harness = keeping_warm(1).await;
+    refusing_zero(&harness, 400).await;
+    answering(&harness, "tool_use", 4000).await;
+    harness.post("/v1/messages", &conversation(1)).await;
+    tokio::time::sleep(INTERVAL * 2).await;
+    assert_eq!(budgets(&pings(&harness).await), [0, 1]);
+
+    let mut other = conversation(1);
+    other["messages"][0]["content"] = json!("Run the linter.");
+    harness.post("/v1/messages", &other).await;
+    tokio::time::sleep(INTERVAL * 2).await;
+    assert_eq!(budgets(&pings(&harness).await), [0, 1, 1]);
+}
+
+/// The fallback is for a refused budget, not for a ping that failed.
+#[tokio::test]
+async fn a_ping_refused_for_another_reason_still_ends_the_wait() {
+    for status in [401, 429, 529] {
+        let harness = keeping_warm(3).await;
+        refusing_zero(&harness, status).await;
+        answering(&harness, "tool_use", 4000).await;
+        harness.post("/v1/messages", &conversation(1)).await;
+        tokio::time::sleep(INTERVAL * 5).await;
+        assert_eq!(budgets(&pings(&harness).await), [0], "{status}");
+        let rows = proxy_rows(&harness.events);
+        let warm: Vec<_> = rows.iter().filter(|row| row.keep_warm).collect();
+        assert_eq!(warm.len(), 1);
+        assert_eq!(warm[0].status, Some(status));
+    }
+}
+
+/// A 400 to both budgets is about the request, not the budget: the wait ends,
+/// and the next conversation still asks for zero.
+#[tokio::test]
+async fn a_ping_refused_at_both_budgets_says_nothing_about_the_upstream() {
+    let harness = keeping_warm(3).await;
+    Mock::given(method("POST"))
+        .and(path("/v1/messages"))
+        .and(is_a_ping)
+        .respond_with(ResponseTemplate::new(400))
+        .up_to_n_times(2)
+        .with_priority(1)
+        .mount(&harness.server)
+        .await;
+    answering(&harness, "tool_use", 4000).await;
+    harness.post("/v1/messages", &conversation(1)).await;
+    tokio::time::sleep(INTERVAL * 3).await;
+    assert_eq!(budgets(&pings(&harness).await), [0, 1]);
+
+    let mut other = conversation(1);
+    other["messages"][0]["content"] = json!("Run the linter.");
+    harness.post("/v1/messages", &other).await;
+    tokio::time::sleep(INTERVAL + INTERVAL / 2).await;
+    assert_eq!(budgets(&pings(&harness).await), [0, 1, 0]);
+}
+
+/// Off, a ping is what it was before zero-token pings existed.
+#[tokio::test]
+async fn zero_token_pings_can_be_turned_off() {
+    let harness = Harness::with(|config| {
+        config.proxy.cache_keep_warm_interval = INTERVAL;
+        config.proxy.cache_keep_warm_max_pings = 2;
+        config.proxy.cache_keep_warm_zero_tokens = false;
+    })
+    .await;
+    answering(&harness, "tool_use", 4000).await;
+    harness.post("/v1/messages", &conversation(1)).await;
+    tokio::time::sleep(INTERVAL * 5).await;
+    let sent = harness.upstream_json().await;
+    let pings = pings(&harness).await;
+    assert_eq!(pings.len(), 2);
+    for ping in &pings {
+        let mut expected = sent[0].clone();
+        expected["max_tokens"] = json!(1);
+        expected["stream"] = json!(false);
+        assert_eq!(ping, &expected);
+    }
 }

@@ -7,6 +7,9 @@ license.workspace = true
 repository.workspace = true
 description = "Tenant-scoped, TTL-bounded store for OptScale Kompressor CCR fragments: in-memory, SQLite, and a write-through cache."
 
+[lints]
+workspace = true
+
 [dependencies]
 # only `refs::RefId` and `types::Kind` are used: the store holds handles the
 # engine minted and never re-derives or re-interprets them.

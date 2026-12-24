@@ -22,6 +22,8 @@
 //! from a fact that only one branch can produce: only the segmenter reports
 //! [`Kind::Mixed`], and only the folded branch emits the redraw marker.
 
+use std::fmt::Write as _;
+
 use kompressor_engine::detect::{detect_result, strategy_for};
 use kompressor_engine::markers::{has_envelope, has_marker, whitespace_only};
 use kompressor_engine::mixed::has_mixed_content;
@@ -32,13 +34,15 @@ use kompressor_engine::text::chars_len;
 use kompressor_engine::types::{Detection, ForcedType, Kind, Mode, Strategy};
 use serde::Serialize;
 
+use crate::highlight::{BAD, GOOD, HANDLE, LABEL, MARKER, VALUE, WARN, paint, sanitize};
+
 /// The redraw marker's stem. Only the folded branch of the pipeline emits it,
 /// which is what makes "did the fold win" answerable from the output alone.
 const REDRAW_STEM: &str = "overwritten progress";
 
 /// Everything the engine decided about one payload.
 #[derive(Debug, Serialize)]
-pub struct Explanation {
+pub(crate) struct Explanation {
     pub chars_in: usize,
     pub chars_out: usize,
     pub saved_pct: f64,
@@ -72,7 +76,7 @@ pub struct Explanation {
 
 /// What the detector saw.
 #[derive(Debug, Serialize)]
-pub struct DetectionView {
+pub(crate) struct DetectionView {
     pub content_type: String,
     pub confidence: f32,
     pub language: Option<String>,
@@ -98,7 +102,7 @@ pub struct DetectionView {
 
 impl DetectionView {
     /// Flatten a [`Detection`], including what the detector learned on the way.
-    pub fn new(detection: &Detection) -> DetectionView {
+    pub(crate) fn new(detection: &Detection) -> DetectionView {
         DetectionView {
             content_type: detection.content_type.as_str().to_string(),
             confidence: detection.confidence,
@@ -119,7 +123,7 @@ impl DetectionView {
 
 /// Which of the two readings of the payload won.
 #[derive(Debug, Serialize)]
-pub struct RouteView {
+pub(crate) struct RouteView {
     /// Whether the segmenter was offered the payload at all.
     pub segmenter_offered: bool,
     /// `segmenter`, `whole_message`, or `none` when nothing shipped.
@@ -130,7 +134,7 @@ pub struct RouteView {
 
 /// The redraw fold: arbitrated, not applied.
 #[derive(Debug, Serialize)]
-pub struct RedrawView {
+pub(crate) struct RedrawView {
     /// Whether the payload holds lines with carriage returns to resolve.
     pub candidate: bool,
     /// Whether the fold was actually arbitrated — it is skipped without a
@@ -146,7 +150,7 @@ pub struct RedrawView {
 
 /// One marker in the output, with the handle it carries.
 #[derive(Debug, Serialize)]
-pub struct MarkerView {
+pub(crate) struct MarkerView {
     pub text: String,
     /// The handle embedded in the marker, if it has one.
     pub handle: Option<String>,
@@ -154,7 +158,7 @@ pub struct MarkerView {
 
 /// One retained fragment.
 #[derive(Debug, Serialize)]
-pub struct RefView {
+pub(crate) struct RefView {
     pub handle: String,
     pub bytes: usize,
     /// Whether the output names this handle. False is an orphan: a write
@@ -164,7 +168,7 @@ pub struct RefView {
 
 /// The guard that refuses an unexplained shrink.
 #[derive(Debug, Serialize)]
-pub struct AccountedView {
+pub(crate) struct AccountedView {
     pub marker_present: bool,
     pub envelope_present: bool,
     pub whitespace_only: bool,
@@ -172,7 +176,7 @@ pub struct AccountedView {
 }
 
 /// What the pipeline returned for one payload.
-pub struct Outcome<'a> {
+pub(crate) struct Outcome<'a> {
     pub output: &'a str,
     pub kind: Option<Kind>,
     /// Constituent types actually compressed.
@@ -185,7 +189,7 @@ pub struct Outcome<'a> {
 /// The [`Outcome`] is the pipeline's own output for this run; everything else
 /// is re-derived, which costs one extra detection pass and one extra redraw
 /// scan on a payload the operator is already looking at by hand.
-pub fn explain(
+pub(crate) fn explain(
     content: &str,
     role: &str,
     options: &EngineOptions,
@@ -428,7 +432,7 @@ fn truncate(text: &str, max: usize) -> String {
 }
 
 /// The compressor a strategy names, in the vocabulary the docs use.
-pub fn strategy_name(strategy: Strategy) -> &'static str {
+pub(crate) fn strategy_name(strategy: Strategy) -> &'static str {
     match strategy {
         Strategy::SmartCrusher => "smart_crusher",
         Strategy::Search => "search",
@@ -452,18 +456,31 @@ fn forced_name(forced: ForcedType) -> &'static str {
     }
 }
 
+/// The name a line starts with.
+fn label(name: &str) -> String {
+    paint(LABEL, name)
+}
+
 impl Explanation {
     /// The explanation as lines a human reads top to bottom, with colour
     /// wrapped around the parts worth finding at a glance. Written through
     /// [`crate::highlight::write_stderr`], the colour is stripped whenever it is
     /// off, and what is left is the same text, byte for byte, as before colour
     /// existed.
-    pub fn render(&self) -> String {
-        use crate::highlight::{BAD, GOOD, HANDLE, LABEL, MARKER, VALUE, WARN, paint, sanitize};
-        use std::fmt::Write as _;
-        let label = |name: &str| paint(LABEL, name);
+    pub(crate) fn render(&self) -> String {
         let mut out = String::new();
+        self.render_input(&mut out);
+        self.render_reading(&mut out);
+        self.render_redraw(&mut out);
+        self.render_result(&mut out);
+        self.render_accounted(&mut out);
+        self.render_markers(&mut out);
+        self.render_refs(&mut out);
+        out
+    }
 
+    /// The payload, and whether it was looked at.
+    fn render_input(&self, out: &mut String) {
         let _ = writeln!(
             out,
             "{}{} chars, role {}{}",
@@ -490,7 +507,10 @@ impl Explanation {
             },
             self.min_compress_chars
         );
+    }
 
+    /// What it was taken for, and who compressed it.
+    fn render_reading(&self, out: &mut String) {
         match &self.forced_type {
             Some(forced) => {
                 let _ = writeln!(
@@ -539,7 +559,10 @@ impl Explanation {
             label("             "),
             self.route.segmenter_offered
         );
+    }
 
+    /// The redraw arbitration.
+    fn render_redraw(&self, out: &mut String) {
         if self.redraw.candidate {
             let _ = writeln!(
                 out,
@@ -561,7 +584,10 @@ impl Explanation {
                 label("redraw       ")
             );
         }
+    }
 
+    /// What came back.
+    fn render_result(&self, out: &mut String) {
         let removed = format!("{:.2}% removed", self.saved_pct);
         let _ = writeln!(
             out,
@@ -583,7 +609,10 @@ impl Explanation {
                 paint(VALUE, &self.applied.join(", "))
             );
         }
+    }
 
+    /// The guard's verdict.
+    fn render_accounted(&self, out: &mut String) {
         let decision = &self.accounted.decision;
         let (verdict, rest) = decision
             .split_once(':')
@@ -602,7 +631,10 @@ impl Explanation {
             paint(verdict_style, verdict),
             rest
         );
+    }
 
+    /// Every marker, with its handle.
+    fn render_markers(&self, out: &mut String) {
         if self.markers.is_empty() {
             let _ = writeln!(out, "{}none", label("markers      "));
         } else {
@@ -622,7 +654,10 @@ impl Explanation {
         if let Some(reason) = &self.handleless_marker_reason {
             let _ = writeln!(out, "{}{}", label("             "), paint(WARN, reason));
         }
+    }
 
+    /// Every retained fragment.
+    fn render_refs(&self, out: &mut String) {
         if self.refs.is_empty() {
             let _ = writeln!(out, "{}none retained", label("refs         "));
         } else {
@@ -646,13 +681,11 @@ impl Explanation {
                 );
             }
         }
-
-        out
     }
 
     /// How `--show-output` should read the compressed payload: by the
     /// detector's verdict, or by the type the caller forced.
-    pub fn hint(&self) -> crate::highlight::Hint {
+    pub(crate) fn hint(&self) -> crate::highlight::Hint {
         match &self.forced_type {
             Some(forced) => crate::highlight::Hint::from_names(forced, None, None),
             None => crate::highlight::Hint::from_names(

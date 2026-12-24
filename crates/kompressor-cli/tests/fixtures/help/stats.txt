@@ -1,0 +1,25 @@
+Report what the service has been doing
+
+Usage: kompressor stats [OPTIONS] <COMMAND>
+
+Commands:
+  summary        Requests, tokens, and savings gross and net
+  histogram      Savings over time
+  by-type        Messages per detected content type
+  by-provider    Requests and savings per upstream mount, and the hosts it sent to
+  retrievals     The retrieval side: hits, expiries, tokens put back
+  request        One request's economy, compression and retrievals joined
+  store          The most recent fragment-store sample
+  cache          What the provider billed and what its prompt cache saved, by model: fresh input, cache reads, five-minute and one-hour writes, output, and the input priced in input-equivalent tokens against an uncached baseline. Keep-warm pings are counted apart
+  skips          Why messages were left uncompressed, ranked by the tokens they hold, and how each engine run ended (compressed, discarded, timed out...)
+  conversations  One row per conversation: turns, pings, cache use, cost, engine credit and retrieval debit
+  report         One self-contained HTML page: headline, trend, types, retrievals
+
+Options:
+      --stats <STATS_PATH>  Statistics database to read. Defaults to the configured stats path
+      --config <CONFIG>     Configuration to take the stats path from. Without it the usual search path and `KOMPRESSOR__*` environment apply, so this reads the database the server it is asked about is writing
+      --tenant <TENANT>     [default: ""]
+      --from <FROM>         Window start: epoch milliseconds, YYYY-MM-DD, or a span like 7d
+      --to <TO>             Window end, same spellings. The default window is all of time
+      --format <FORMAT>     table or json [default: table] [possible values: table, json]
+  -h, --help                Print help

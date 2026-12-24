@@ -66,7 +66,7 @@ mounted and the bodies parsed, so usage and cache reads are recorded exactly as
 on a compressed run and the arms differ in compression alone. The distinction
 cost a run to find: the first attempt at this control arm used `enabled` on the
 strength of a comment in `config.rs` calling it "the kill switch: off means
-forward unchanged", which describes `handler.rs` — reachable only when an
+forward unchanged", which describes `handler/` — reachable only when an
 embedder mounts the router itself, and not what `serve` does.
 
 The switch is also what the run reports. `compress = false` resolves to

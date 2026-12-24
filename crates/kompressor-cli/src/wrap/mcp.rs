@@ -58,10 +58,10 @@ use crate::error::CliError;
 /// Code the tool reads
 /// `mcp__optscale_kompressor__optscale_kompressor_retrieve`. The name is the
 /// product a user sees in a tool list, so they can tell what put it there.
-pub const SERVER_NAME: &str = "optscale_kompressor";
+pub(crate) const SERVER_NAME: &str = "optscale_kompressor";
 
 /// A registration written for one session, and the file it lives in.
-pub struct Registration {
+pub(crate) struct Registration {
     /// The JSON handed to the agent.
     file: PathBuf,
     /// The configuration the tool server is started with.
@@ -72,12 +72,12 @@ pub struct Registration {
 
 impl Registration {
     /// Arguments to insert before the user's own.
-    pub fn args(&self) -> &[String] {
+    pub(crate) fn args(&self) -> &[String] {
         &self.args
     }
 
     /// The registration file, for reporting.
-    pub fn path(&self) -> &Path {
+    pub(crate) fn path(&self) -> &Path {
         &self.file
     }
 }
@@ -89,7 +89,7 @@ impl Registration {
 /// store this names, and a store that differs from the proxy's would resolve
 /// none of the handles the proxy minted. Passing the path of a file the user
 /// may edit mid-session would reintroduce exactly that risk.
-pub fn register(
+pub(crate) fn register(
     wiring: Option<McpWiring>,
     paths: &Paths,
     base: &Config,
@@ -136,7 +136,7 @@ pub fn register(
 /// name a dead pid, so one left behind by a kill is inert clutter rather than
 /// state anything will act on — worth cleaning up, never worth failing a
 /// session's exit over.
-pub fn release(registration: &Registration) {
+pub(crate) fn release(registration: &Registration) {
     let _ = std::fs::remove_file(&registration.file);
     let _ = std::fs::remove_file(&registration.config);
 }

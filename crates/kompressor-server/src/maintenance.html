@@ -981,6 +981,7 @@ function runningFacts(running) {
     plural(memory.conversations, "conversation", "conversations") + " remembered, "
       + count(memory.frozen) + " with a frozen prefix, " + count(memory.one_hour) + " on one-hour cache entries",
     plural(memory.keep_warm, "keep-warm timer", "keep-warm timers") + " running, "
+      + (memory.zero_refusals ? plural(memory.zero_refusals, "ping", "pings") + " refused for asking no tokens, " : "")
       + plural(memory.recompacted, "conversation", "conversations") + " recompacted after a lapse",
     memory.prediction === "unused" ? "lapse prediction: not in use"
       : memory.prediction === "on"

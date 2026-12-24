@@ -1,0 +1,11 @@
+Run the HTTP API, the MCP tool server and the reverse proxy
+
+Usage: kompressor serve [OPTIONS]
+
+Options:
+      --config <PATH>  Configuration file. Without one the defaults are a working single-tenant deployment
+      --listen <ADDR>  Address to bind, overriding the configured one
+      --api            Serve the HTTP compression API
+      --mcp            Serve the MCP tool endpoint
+      --proxy          Serve the LLM reverse proxy
+  -h, --help           Print help

@@ -20,7 +20,7 @@ nothing. They run before Harbor starts.
 1. **Effective configuration.** The config is generated into the dump and read
    back with `kompressor check-config`. The run refuses unless the effective
    result is the one asked for -- above all `api_family = "openai"` on the
-   upstream mount, because the default `"passthrough"` makes `handler.rs` relay
+   upstream mount, because the default `"passthrough"` makes `handler/` relay
    every request unparsed while `/healthz` stays green.
 2. **`/healthz` + `/readyz`**, the latter per-subsystem: a proxy listening with
    a dead ref store would mint no handles and still look up.
@@ -365,7 +365,7 @@ class KompressorRs:
             f'path_prefix = "{"/v1/messages" if cfg.provider == "anthropic" else "/v1"}"',
             f'base_url = "{cfg.upstream}"',
             "forward_auth = true",
-            # THE line. Default "passthrough" means handler.rs never parses the
+            # THE line. Default "passthrough" means handler/ never parses the
             # body, so the proxy relays byte-for-byte and reports itself
             # healthy while compressing nothing.
             f'api_family = "{cfg.provider}"',
@@ -743,7 +743,7 @@ def per_request_rows(stats_db, start_ms, end_ms):
 
     The join key is `request_id`, NOT the `compression_event_id` column.
     That column is declared as a foreign key in the schema and is deliberately
-    never written (kompressor-stats/src/writer.rs: the rowid it would point at
+    never written (kompressor-stats/src/writer/: the rowid it would point at
     may not exist yet, because the proxy can finish a request before the
     compression event it queued has been committed). Joining on it returns
     NULL for every row and reports a fully working run as "nothing was
@@ -1078,7 +1078,7 @@ def is_keepwarm_ping(row):
     The stats database flags these in `proxy_requests.keep_warm`. A row read
     from a database or dump older than that column falls back to the id the
     proxy gives every ping: `<request_id>.keepwarm<n>`
-    (kompressor-proxy/src/keepwarm.rs).
+    (kompressor-proxy/src/keepwarm/).
     """
     flag = row.get("keep_warm")
     if flag is not None:

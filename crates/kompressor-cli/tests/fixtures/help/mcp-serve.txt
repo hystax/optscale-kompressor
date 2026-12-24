@@ -1,0 +1,7 @@
+Speak MCP over stdin and stdout until the runtime disconnects
+
+Usage: kompressor mcp serve [OPTIONS]
+
+Options:
+      --config <PATH>  Configuration file. This decides which fragment store is opened, so it must name the same store as the proxy that minted the handles — which is what `kompressor wrap` passes when it registers this server
+  -h, --help           Print help

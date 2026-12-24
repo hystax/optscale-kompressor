@@ -1,0 +1,16 @@
+Fetch back a fragment a compression elided
+
+Usage: kompressor retrieve [OPTIONS] <REFERENCE>
+
+Arguments:
+  <REFERENCE>  The handle, with or without its `k_` prefix
+
+Options:
+      --refs <REFS_PATH>   Fragment store to read. Defaults to the configured refs path
+      --config <CONFIG>    Configuration to take the refs path from. Without it the usual search path and `KOMPRESSOR__*` environment apply, so this reads the store the `compress` that minted the handle wrote
+      --tenant <TENANT>    Tenant the handle belongs to; the default is the anonymous tenant [default: ""]
+      --lines <LINES>      A 1-based inclusive line window, as START:END
+      --pointer <POINTER>  An RFC 6901 pointer into a fragment that is JSON
+      --grep <GREP>        Lines matching a pattern, with two lines of context
+      --json               
+  -h, --help               Print help

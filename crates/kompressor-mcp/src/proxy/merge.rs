@@ -14,7 +14,7 @@ use super::route::qualify;
 /// The description is left alone. It was written by that server's author about
 /// that server's tool, and rewriting it to mention a prefix would be editing
 /// someone else's documentation to describe our plumbing.
-pub fn qualify_tools(server: &str, tools: Vec<Tool>) -> Vec<Tool> {
+pub(super) fn qualify_tools(server: &str, tools: Vec<Tool>) -> Vec<Tool> {
     tools
         .into_iter()
         .map(|mut tool| {
@@ -25,7 +25,7 @@ pub fn qualify_tools(server: &str, tools: Vec<Tool>) -> Vec<Tool> {
 }
 
 /// Our tools, then theirs.
-pub fn merge(local: Vec<Tool>, fronted: Vec<Vec<Tool>>) -> Vec<Tool> {
+pub(super) fn merge(local: Vec<Tool>, fronted: Vec<Vec<Tool>>) -> Vec<Tool> {
     let mut out = local;
     for tools in fronted {
         out.extend(tools);

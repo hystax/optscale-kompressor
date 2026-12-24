@@ -220,7 +220,7 @@ keeping routing and merging separate from transport:
   is skipped, even when the first did not start; a server that never answers
   costs its own tools and not the session. One more fronts the release binary, when
   it has been built
-- `kompressor-cli`'s `tests/cli.rs` — `mcp serve` fronts what
+- `kompressor-cli`'s `tests/cli/serve.rs` — `mcp serve` fronts what
   `[[mcp.servers]]` names, ignores it when started as a fronted server, and
   logs an entry it could not front to stderr while stdout stays protocol
 

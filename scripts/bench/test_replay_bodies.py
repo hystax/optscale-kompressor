@@ -4,6 +4,7 @@ Nothing here reaches a provider. The last test starts the binary against the
 replay's own local upstream, and is skipped where no binary has been built.
 """
 import contextlib
+import gzip
 import importlib.util
 import io
 import json
@@ -225,6 +226,36 @@ class ReplayEndToEndTests(unittest.TestCase):
                 summary["original_run_reduction_pct"],
                 round(100 * (1 - (len(json.dumps(request("request 0"))) + 1)
                              / len(json.dumps(request("request 0")))), 3))
+
+
+class CompareTests(unittest.TestCase):
+    def compared(self, a: str, b: str) -> int:
+        with tempfile.TemporaryDirectory() as directory:
+            for name, text in (("a", a), ("b", b)):
+                (Path(directory) / name).mkdir()
+                (Path(directory) / name / "upstream.jsonl").write_text(text)
+            with contextlib.redirect_stdout(io.StringIO()):
+                return replay.compare(Path(directory) / "a", Path(directory) / "b")
+
+    def test_equal_records_agree_and_different_ones_do_not(self):
+        self.assertEqual(self.compared("x\ny\n", "x\ny\n"), 0)
+        self.assertEqual(self.compared("x\ny\n", "x\nz\n"), 1)
+        self.assertEqual(self.compared("x\ny\n", "x\n"), 1)
+
+    def test_two_replays_that_recorded_nothing_do_not_agree(self):
+        self.assertEqual(self.compared("", ""), 1)
+
+
+class CaptureTests(unittest.TestCase):
+    def test_a_gzipped_capture_reads_like_a_plain_one(self):
+        line = json.dumps(dict(request_id="r", dir="client->proxy", body="{}")) + "\n"
+        with tempfile.TemporaryDirectory() as directory:
+            plain = Path(directory) / "bodies.jsonl"
+            plain.write_text(line)
+            packed = Path(directory) / "bodies.jsonl.gz"
+            packed.write_bytes(gzip.compress(line.encode()))
+            self.assertEqual(list(replay.records(plain)), list(replay.records(packed)))
+            self.assertEqual(len(list(replay.records(packed))), 1)
 
 
 if __name__ == "__main__":

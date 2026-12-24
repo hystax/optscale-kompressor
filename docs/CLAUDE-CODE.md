@@ -505,7 +505,7 @@ else — `role:assistant`, `flagged` — is a different story and worth looking 
 ## Reading the outcome field
 
 `outcome` under-reports the frozen case, so do not take it at face value here.
-[`CompressStats::outcome`](../crates/kompressor-engine/src/messages.rs) returns
+[`CompressStats::outcome`](../crates/kompressor-engine/src/messages/mod.rs) returns
 `prefix_frozen` only when `frozen_messages == skipped_messages` exactly. One
 eligible-but-unclaimed message flips the label:
 
@@ -620,13 +620,13 @@ A fifth setting, **on by default** (`cache_keep_warm = false` turns it off),
 keeps the cache entry alive through those pauses instead of paying for them.
 After a response to a marked request (one with `cache_control`, as Claude
 Code's always are) that stopped on `tool_use`, the proxy re-sends that
-request with `max_tokens: 1` every 270 seconds until Claude Code's next request arrives, at most 11 times; after an
+request with `max_tokens: 0` every 270 seconds until Claude Code's next request arrives, at most 11 times; after an
 `end_turn` while a background task or `Monitor` watch Claude Code started is
 still running (its end neither reported nor caused by `TaskStop`; a `Monitor` watch runs until it expires, whatever events it sends, and a wait on watches alone stops at the longest one's stated expiry, three pings for the usual ten minutes), at most 4 times (`proxy.cache_keep_warm_background_pings`,
 0 to turn that off), or while a `ScheduleWakeup` wake is still to come, until
 it is due: a wake whose delay the tool stated bounds the wait even with a task
 still running, and is held to the 11-ping limit only, not the background one.
-Each ping costs the conversation at the cache-read price plus one output token,
+Each ping costs the conversation at the cache-read price and generates nothing,
 and is recorded as its own `proxy_requests` row with `keep_warm = 1`. Simulated
 over the request logs of seven 89-task runs, it would have saved $1.84–$3.00 a
 run (5–9%) after $0.34–$0.58 of pings, which is more than compression saves on
@@ -639,6 +639,13 @@ so to turn it off:
 ```bash
 export KOMPRESSOR__PROXY__PROVIDERS__ANTHROPIC__CACHE_KEEP_WARM=false
 ```
+
+A request that forces a tool, asks for structured output or asks for compaction
+cannot go out with zero output tokens, so its pings ask for one. So does every
+ping to an upstream that answered a zero one with a 400, for the next hour. If
+a gateway in front of the provider mishandles zero in some other way, set
+`cache_keep_warm_zero_tokens = false` and every ping asks for one token, as
+before.
 
 ## What else the proxy gives you
 

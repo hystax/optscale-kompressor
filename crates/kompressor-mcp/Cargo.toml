@@ -7,6 +7,9 @@ license.workspace = true
 repository.workspace = true
 description = "OptScale Kompressor as an MCP server: the compress and retrieve operations as tools an agent runtime can call."
 
+[lints]
+workspace = true
+
 [features]
 default = ["code-aware"]
 # Source-code compression with tree-sitter, as in the other crates.

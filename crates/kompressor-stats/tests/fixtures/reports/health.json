@@ -1,0 +1,955 @@
+{
+  "tenant": "acme",
+  "from_ms": 1700524800000,
+  "to_ms": 1700697600000,
+  "level": "bad",
+  "checks": [
+    {
+      "id": "upstream_incidents",
+      "area": "upstream",
+      "title": "Upstream incidents",
+      "level": "bad",
+      "value": 0.12933753943217666,
+      "unit": "share",
+      "detail": "41 of 317 requests",
+      "warn": 0.01,
+      "bad": 0.05,
+      "below": false,
+      "view": "upstream"
+    },
+    {
+      "id": "incident_bursts",
+      "area": "upstream",
+      "title": "Failure bursts",
+      "level": "warn",
+      "value": 2.0,
+      "unit": "count",
+      "detail": "latest ended 599 min ago: 429 × 4, 503 × 4, none × 3",
+      "warn": null,
+      "bad": null,
+      "below": false,
+      "view": "upstream"
+    },
+    {
+      "id": "client_errors",
+      "area": "upstream",
+      "title": "Refused requests (4xx)",
+      "level": "ok",
+      "value": 0.006309148264984227,
+      "unit": "share",
+      "detail": "2 of 317 requests",
+      "warn": 0.05,
+      "bad": 0.2,
+      "below": false,
+      "view": "upstream"
+    },
+    {
+      "id": "retries",
+      "area": "upstream",
+      "title": "Retried requests",
+      "level": "bad",
+      "value": 0.14195583596214512,
+      "unit": "share",
+      "detail": "45 of 317 requests",
+      "warn": 0.02,
+      "bad": 0.1,
+      "below": false,
+      "view": "upstream"
+    },
+    {
+      "id": "upstream_p95",
+      "area": "upstream",
+      "title": "Upstream p95",
+      "level": "info",
+      "value": 4453.498,
+      "unit": "ms",
+      "detail": "p50 1521 ms over 297 requests; model time, not judged",
+      "warn": null,
+      "bad": null,
+      "below": false,
+      "view": "upstream"
+    },
+    {
+      "id": "engine_p95",
+      "area": "engine",
+      "title": "Engine p95",
+      "level": "ok",
+      "value": 37.876,
+      "unit": "ms",
+      "detail": "171 runs; max 40 ms",
+      "warn": 500.0,
+      "bad": 2000.0,
+      "below": false,
+      "view": "engine"
+    },
+    {
+      "id": "engine_slots",
+      "area": "engine",
+      "title": "Engine slots busy now",
+      "level": "warn",
+      "value": 0.875,
+      "unit": "share",
+      "detail": "7 of 8",
+      "warn": 0.75,
+      "bad": 0.95,
+      "below": false,
+      "view": "engine"
+    },
+    {
+      "id": "retrieval_misses",
+      "area": "retrieval",
+      "title": "Retrieval misses",
+      "level": "warn",
+      "value": 0.19327731092436976,
+      "unit": "share",
+      "detail": "23 of 119 asks",
+      "warn": 0.05,
+      "bad": 0.2,
+      "below": false,
+      "view": "store"
+    },
+    {
+      "id": "retrieval_withheld",
+      "area": "retrieval",
+      "title": "Withheld by budget",
+      "level": "ok",
+      "value": 0.12605042016806722,
+      "unit": "share",
+      "detail": "15 of 119 asks",
+      "warn": 0.3,
+      "bad": null,
+      "below": false,
+      "view": "store"
+    },
+    {
+      "id": "store_fill",
+      "area": "store",
+      "title": "Ref store fill",
+      "level": "warn",
+      "value": 0.8657185714285714,
+      "unit": "share",
+      "detail": "606,003 of 700,000 bytes; past the cap the least recently read are evicted",
+      "warn": 0.8,
+      "bad": 0.95,
+      "below": false,
+      "view": "store"
+    },
+    {
+      "id": "stats_dropped",
+      "area": "data",
+      "title": "Dropped statistics",
+      "level": "warn",
+      "value": 3.0,
+      "unit": "count",
+      "detail": "events lost since start; every figure is an undercount",
+      "warn": 1.0,
+      "bad": null,
+      "below": false,
+      "view": "engine"
+    },
+    {
+      "id": "last_backup",
+      "area": "data",
+      "title": "Last backup",
+      "level": "warn",
+      "value": 165660000.0,
+      "unit": "age",
+      "detail": "taken 46 h ago; the last attempt failed",
+      "warn": 86400000.0,
+      "bad": 259200000.0,
+      "below": false,
+      "view": "maintenance"
+    },
+    {
+      "id": "coverage",
+      "area": "data",
+      "title": "Rows read",
+      "level": "ok",
+      "value": null,
+      "unit": "count",
+      "detail": "every row in the window",
+      "warn": null,
+      "bad": null,
+      "below": false,
+      "view": "trends"
+    }
+  ],
+  "last_request_ms": 1700685708614,
+  "last_compression_ms": 1700685708574,
+  "bucket_ms": 2880000,
+  "upstream_timeline": [
+    {
+      "bucket_ms": 1700524800000,
+      "requests": 11,
+      "failed": 0,
+      "rate_limited": 0,
+      "server_error": 0,
+      "p95_upstream_ms": 4477.421
+    },
+    {
+      "bucket_ms": 1700527680000,
+      "requests": 2,
+      "failed": 0,
+      "rate_limited": 0,
+      "server_error": 0,
+      "p95_upstream_ms": 1070.89
+    },
+    {
+      "bucket_ms": 1700530560000,
+      "requests": 8,
+      "failed": 1,
+      "rate_limited": 0,
+      "server_error": 1,
+      "p95_upstream_ms": 4673.256
+    },
+    {
+      "bucket_ms": 1700533440000,
+      "requests": 2,
+      "failed": 0,
+      "rate_limited": 0,
+      "server_error": 0,
+      "p95_upstream_ms": 716.859
+    },
+    {
+      "bucket_ms": 1700536320000,
+      "requests": 6,
+      "failed": 0,
+      "rate_limited": 0,
+      "server_error": 0,
+      "p95_upstream_ms": 3303.881
+    },
+    {
+      "bucket_ms": 1700539200000,
+      "requests": 7,
+      "failed": 0,
+      "rate_limited": 0,
+      "server_error": 0,
+      "p95_upstream_ms": 4453.498
+    },
+    {
+      "bucket_ms": 1700542080000,
+      "requests": 6,
+      "failed": 1,
+      "rate_limited": 0,
+      "server_error": 0,
+      "p95_upstream_ms": null
+    },
+    {
+      "bucket_ms": 1700544960000,
+      "requests": 11,
+      "failed": 2,
+      "rate_limited": 1,
+      "server_error": 1,
+      "p95_upstream_ms": 4590.0
+    },
+    {
+      "bucket_ms": 1700550720000,
+      "requests": 11,
+      "failed": 0,
+      "rate_limited": 0,
+      "server_error": 0,
+      "p95_upstream_ms": 4676.291
+    },
+    {
+      "bucket_ms": 1700553600000,
+      "requests": 2,
+      "failed": 0,
+      "rate_limited": 0,
+      "server_error": 0,
+      "p95_upstream_ms": 1986.418
+    },
+    {
+      "bucket_ms": 1700556480000,
+      "requests": 8,
+      "failed": 1,
+      "rate_limited": 0,
+      "server_error": 1,
+      "p95_upstream_ms": 4657.959
+    },
+    {
+      "bucket_ms": 1700559360000,
+      "requests": 3,
+      "failed": 0,
+      "rate_limited": 0,
+      "server_error": 0,
+      "p95_upstream_ms": 2612.966
+    },
+    {
+      "bucket_ms": 1700562240000,
+      "requests": 4,
+      "failed": 0,
+      "rate_limited": 0,
+      "server_error": 0,
+      "p95_upstream_ms": 3998.22
+    },
+    {
+      "bucket_ms": 1700565120000,
+      "requests": 9,
+      "failed": 0,
+      "rate_limited": 0,
+      "server_error": 0,
+      "p95_upstream_ms": 4112.452
+    },
+    {
+      "bucket_ms": 1700570880000,
+      "requests": 10,
+      "failed": 1,
+      "rate_limited": 1,
+      "server_error": 0,
+      "p95_upstream_ms": 3468.71
+    },
+    {
+      "bucket_ms": 1700573760000,
+      "requests": 10,
+      "failed": 10,
+      "rate_limited": 4,
+      "server_error": 3,
+      "p95_upstream_ms": 914.125
+    },
+    {
+      "bucket_ms": 1700576640000,
+      "requests": 9,
+      "failed": 0,
+      "rate_limited": 0,
+      "server_error": 0,
+      "p95_upstream_ms": 3890.177
+    },
+    {
+      "bucket_ms": 1700579520000,
+      "requests": 4,
+      "failed": 0,
+      "rate_limited": 0,
+      "server_error": 0,
+      "p95_upstream_ms": 2391.447
+    },
+    {
+      "bucket_ms": 1700582400000,
+      "requests": 4,
+      "failed": 2,
+      "rate_limited": 0,
+      "server_error": 0,
+      "p95_upstream_ms": 2806.744
+    },
+    {
+      "bucket_ms": 1700585280000,
+      "requests": 8,
+      "failed": 1,
+      "rate_limited": 0,
+      "server_error": 1,
+      "p95_upstream_ms": 4155.243
+    },
+    {
+      "bucket_ms": 1700588160000,
+      "requests": 1,
+      "failed": 0,
+      "rate_limited": 0,
+      "server_error": 0,
+      "p95_upstream_ms": 2292.767
+    },
+    {
+      "bucket_ms": 1700591040000,
+      "requests": 12,
+      "failed": 0,
+      "rate_limited": 0,
+      "server_error": 0,
+      "p95_upstream_ms": 4484.746
+    },
+    {
+      "bucket_ms": 1700596800000,
+      "requests": 9,
+      "failed": 1,
+      "rate_limited": 1,
+      "server_error": 0,
+      "p95_upstream_ms": 4350.526
+    },
+    {
+      "bucket_ms": 1700599680000,
+      "requests": 1,
+      "failed": 0,
+      "rate_limited": 0,
+      "server_error": 0,
+      "p95_upstream_ms": 563.379
+    },
+    {
+      "bucket_ms": 1700611200000,
+      "requests": 11,
+      "failed": 0,
+      "rate_limited": 0,
+      "server_error": 0,
+      "p95_upstream_ms": 4206.641
+    },
+    {
+      "bucket_ms": 1700614080000,
+      "requests": 2,
+      "failed": 0,
+      "rate_limited": 0,
+      "server_error": 0,
+      "p95_upstream_ms": 1289.012
+    },
+    {
+      "bucket_ms": 1700616960000,
+      "requests": 8,
+      "failed": 1,
+      "rate_limited": 0,
+      "server_error": 1,
+      "p95_upstream_ms": 3564.798
+    },
+    {
+      "bucket_ms": 1700619840000,
+      "requests": 2,
+      "failed": 1,
+      "rate_limited": 0,
+      "server_error": 1,
+      "p95_upstream_ms": 678.708
+    },
+    {
+      "bucket_ms": 1700622720000,
+      "requests": 6,
+      "failed": 0,
+      "rate_limited": 0,
+      "server_error": 0,
+      "p95_upstream_ms": 4653.537
+    },
+    {
+      "bucket_ms": 1700625600000,
+      "requests": 7,
+      "failed": 0,
+      "rate_limited": 0,
+      "server_error": 0,
+      "p95_upstream_ms": 4014.113
+    },
+    {
+      "bucket_ms": 1700628480000,
+      "requests": 6,
+      "failed": 1,
+      "rate_limited": 0,
+      "server_error": 0,
+      "p95_upstream_ms": null
+    },
+    {
+      "bucket_ms": 1700631360000,
+      "requests": 11,
+      "failed": 3,
+      "rate_limited": 1,
+      "server_error": 2,
+      "p95_upstream_ms": 3901.623
+    },
+    {
+      "bucket_ms": 1700637120000,
+      "requests": 11,
+      "failed": 0,
+      "rate_limited": 0,
+      "server_error": 0,
+      "p95_upstream_ms": 3754.261
+    },
+    {
+      "bucket_ms": 1700640000000,
+      "requests": 2,
+      "failed": 0,
+      "rate_limited": 0,
+      "server_error": 0,
+      "p95_upstream_ms": 1684.487
+    },
+    {
+      "bucket_ms": 1700642880000,
+      "requests": 8,
+      "failed": 1,
+      "rate_limited": 0,
+      "server_error": 1,
+      "p95_upstream_ms": 4503.527
+    },
+    {
+      "bucket_ms": 1700645760000,
+      "requests": 3,
+      "failed": 1,
+      "rate_limited": 0,
+      "server_error": 1,
+      "p95_upstream_ms": 1720.34
+    },
+    {
+      "bucket_ms": 1700648640000,
+      "requests": 4,
+      "failed": 0,
+      "rate_limited": 0,
+      "server_error": 0,
+      "p95_upstream_ms": 3535.802
+    },
+    {
+      "bucket_ms": 1700651520000,
+      "requests": 9,
+      "failed": 0,
+      "rate_limited": 0,
+      "server_error": 0,
+      "p95_upstream_ms": 3420.171
+    },
+    {
+      "bucket_ms": 1700657280000,
+      "requests": 10,
+      "failed": 2,
+      "rate_limited": 1,
+      "server_error": 1,
+      "p95_upstream_ms": 3776.384
+    },
+    {
+      "bucket_ms": 1700660160000,
+      "requests": 11,
+      "failed": 11,
+      "rate_limited": 4,
+      "server_error": 4,
+      "p95_upstream_ms": 915.435
+    },
+    {
+      "bucket_ms": 1700663040000,
+      "requests": 9,
+      "failed": 0,
+      "rate_limited": 0,
+      "server_error": 0,
+      "p95_upstream_ms": 4629.445
+    },
+    {
+      "bucket_ms": 1700665920000,
+      "requests": 4,
+      "failed": 0,
+      "rate_limited": 0,
+      "server_error": 0,
+      "p95_upstream_ms": 4416.737
+    },
+    {
+      "bucket_ms": 1700668800000,
+      "requests": 4,
+      "failed": 2,
+      "rate_limited": 0,
+      "server_error": 0,
+      "p95_upstream_ms": 4321.65
+    },
+    {
+      "bucket_ms": 1700671680000,
+      "requests": 8,
+      "failed": 2,
+      "rate_limited": 0,
+      "server_error": 2,
+      "p95_upstream_ms": 4373.408
+    },
+    {
+      "bucket_ms": 1700674560000,
+      "requests": 1,
+      "failed": 0,
+      "rate_limited": 0,
+      "server_error": 0,
+      "p95_upstream_ms": 1607.744
+    },
+    {
+      "bucket_ms": 1700677440000,
+      "requests": 12,
+      "failed": 0,
+      "rate_limited": 0,
+      "server_error": 0,
+      "p95_upstream_ms": 4696.041
+    },
+    {
+      "bucket_ms": 1700683200000,
+      "requests": 9,
+      "failed": 1,
+      "rate_limited": 1,
+      "server_error": 0,
+      "p95_upstream_ms": 4673.214
+    },
+    {
+      "bucket_ms": 1700686080000,
+      "requests": 1,
+      "failed": 1,
+      "rate_limited": 0,
+      "server_error": 1,
+      "p95_upstream_ms": 611.384
+    }
+  ],
+  "engine_timeline": [
+    {
+      "bucket_ms": 1700524800000,
+      "runs": 5,
+      "total_ms": 52.633,
+      "p95_ms": 15.475999999999999
+    },
+    {
+      "bucket_ms": 1700527680000,
+      "runs": 1,
+      "total_ms": 3.648,
+      "p95_ms": 3.648
+    },
+    {
+      "bucket_ms": 1700530560000,
+      "runs": 6,
+      "total_ms": 150.955,
+      "p95_ms": 38.667
+    },
+    {
+      "bucket_ms": 1700536320000,
+      "runs": 3,
+      "total_ms": 70.519,
+      "p95_ms": 36.482
+    },
+    {
+      "bucket_ms": 1700539200000,
+      "runs": 4,
+      "total_ms": 61.483000000000004,
+      "p95_ms": 37.222
+    },
+    {
+      "bucket_ms": 1700544960000,
+      "runs": 6,
+      "total_ms": 100.436,
+      "p95_ms": 31.587
+    },
+    {
+      "bucket_ms": 1700550720000,
+      "runs": 6,
+      "total_ms": 149.022,
+      "p95_ms": 39.924
+    },
+    {
+      "bucket_ms": 1700553600000,
+      "runs": 1,
+      "total_ms": 37.876,
+      "p95_ms": 37.876
+    },
+    {
+      "bucket_ms": 1700556480000,
+      "runs": 10,
+      "total_ms": 213.641,
+      "p95_ms": 31.073
+    },
+    {
+      "bucket_ms": 1700559360000,
+      "runs": 1,
+      "total_ms": 25.098,
+      "p95_ms": 25.098
+    },
+    {
+      "bucket_ms": 1700562240000,
+      "runs": 3,
+      "total_ms": 75.182,
+      "p95_ms": 35.045
+    },
+    {
+      "bucket_ms": 1700565120000,
+      "runs": 4,
+      "total_ms": 94.74600000000001,
+      "p95_ms": 37.588
+    },
+    {
+      "bucket_ms": 1700570880000,
+      "runs": 6,
+      "total_ms": 106.86200000000002,
+      "p95_ms": 39.715
+    },
+    {
+      "bucket_ms": 1700576640000,
+      "runs": 5,
+      "total_ms": 118.984,
+      "p95_ms": 40.053
+    },
+    {
+      "bucket_ms": 1700579520000,
+      "runs": 2,
+      "total_ms": 24.964,
+      "p95_ms": 15.767
+    },
+    {
+      "bucket_ms": 1700582400000,
+      "runs": 1,
+      "total_ms": 18.403,
+      "p95_ms": 18.403
+    },
+    {
+      "bucket_ms": 1700585280000,
+      "runs": 5,
+      "total_ms": 126.56400000000001,
+      "p95_ms": 33.396
+    },
+    {
+      "bucket_ms": 1700588160000,
+      "runs": 3,
+      "total_ms": 41.305,
+      "p95_ms": 24.641
+    },
+    {
+      "bucket_ms": 1700591040000,
+      "runs": 7,
+      "total_ms": 147.005,
+      "p95_ms": 39.018
+    },
+    {
+      "bucket_ms": 1700596800000,
+      "runs": 6,
+      "total_ms": 77.17699999999999,
+      "p95_ms": 32.513
+    },
+    {
+      "bucket_ms": 1700608320000,
+      "runs": 1,
+      "total_ms": 36.641,
+      "p95_ms": 36.641
+    },
+    {
+      "bucket_ms": 1700611200000,
+      "runs": 5,
+      "total_ms": 113.59299999999999,
+      "p95_ms": 36.952
+    },
+    {
+      "bucket_ms": 1700614080000,
+      "runs": 1,
+      "total_ms": 6.265,
+      "p95_ms": 6.265
+    },
+    {
+      "bucket_ms": 1700616960000,
+      "runs": 6,
+      "total_ms": 91.78500000000001,
+      "p95_ms": 29.155
+    },
+    {
+      "bucket_ms": 1700622720000,
+      "runs": 3,
+      "total_ms": 54.114999999999995,
+      "p95_ms": 22.523
+    },
+    {
+      "bucket_ms": 1700625600000,
+      "runs": 4,
+      "total_ms": 64.667,
+      "p95_ms": 32.635
+    },
+    {
+      "bucket_ms": 1700631360000,
+      "runs": 6,
+      "total_ms": 62.92100000000001,
+      "p95_ms": 20.021
+    },
+    {
+      "bucket_ms": 1700637120000,
+      "runs": 6,
+      "total_ms": 102.619,
+      "p95_ms": 37.192
+    },
+    {
+      "bucket_ms": 1700640000000,
+      "runs": 1,
+      "total_ms": 29.772,
+      "p95_ms": 29.772
+    },
+    {
+      "bucket_ms": 1700642880000,
+      "runs": 10,
+      "total_ms": 188.59400000000002,
+      "p95_ms": 39.237
+    },
+    {
+      "bucket_ms": 1700645760000,
+      "runs": 1,
+      "total_ms": 32.431,
+      "p95_ms": 32.431
+    },
+    {
+      "bucket_ms": 1700648640000,
+      "runs": 3,
+      "total_ms": 63.94199999999999,
+      "p95_ms": 33.056
+    },
+    {
+      "bucket_ms": 1700651520000,
+      "runs": 4,
+      "total_ms": 64.55799999999999,
+      "p95_ms": 30.842
+    },
+    {
+      "bucket_ms": 1700657280000,
+      "runs": 6,
+      "total_ms": 131.441,
+      "p95_ms": 40.488
+    },
+    {
+      "bucket_ms": 1700663040000,
+      "runs": 5,
+      "total_ms": 124.452,
+      "p95_ms": 35.146
+    },
+    {
+      "bucket_ms": 1700665920000,
+      "runs": 2,
+      "total_ms": 56.35,
+      "p95_ms": 34.935
+    },
+    {
+      "bucket_ms": 1700668800000,
+      "runs": 1,
+      "total_ms": 2.576,
+      "p95_ms": 2.576
+    },
+    {
+      "bucket_ms": 1700671680000,
+      "runs": 5,
+      "total_ms": 109.411,
+      "p95_ms": 36.821
+    },
+    {
+      "bucket_ms": 1700674560000,
+      "runs": 3,
+      "total_ms": 79.441,
+      "p95_ms": 29.534
+    },
+    {
+      "bucket_ms": 1700677440000,
+      "runs": 7,
+      "total_ms": 167.034,
+      "p95_ms": 39.634
+    },
+    {
+      "bucket_ms": 1700683200000,
+      "runs": 6,
+      "total_ms": 98.15199999999999,
+      "p95_ms": 35.233
+    }
+  ],
+  "incidents": [
+    {
+      "from_ms": 1700661600023,
+      "to_ms": 1700661710023,
+      "failures": 11,
+      "statuses": {
+        "429": 4,
+        "503": 4,
+        "none": 3
+      },
+      "upstreams": [
+        "https://api.openai.com"
+      ]
+    },
+    {
+      "from_ms": 1700575200023,
+      "to_ms": 1700575299023,
+      "failures": 10,
+      "statuses": {
+        "429": 4,
+        "503": 3,
+        "none": 3
+      },
+      "upstreams": [
+        "https://api.openai.com"
+      ]
+    }
+  ],
+  "failures": [
+    {
+      "time_ms": 1700686190723,
+      "request_id": "d7-c5-p6",
+      "upstream": "https://api.anthropic.com",
+      "model": null,
+      "status": 529,
+      "error": "overloaded_error",
+      "attempts": 1,
+      "upstream_ms": 611.384,
+      "keep_warm": true
+    },
+    {
+      "time_ms": 1700685160664,
+      "request_id": "d7-c5-t12",
+      "upstream": "https://api.anthropic.com",
+      "model": null,
+      "status": 429,
+      "error": "upstream error, request req_7512",
+      "attempts": 2,
+      "upstream_ms": 1956.838,
+      "keep_warm": false
+    },
+    {
+      "time_ms": 1700672988257,
+      "request_id": "d7-c4-p6",
+      "upstream": "https://bedrock.example",
+      "model": "claude-haiku-5-5",
+      "status": 529,
+      "error": "overloaded_error",
+      "attempts": 1,
+      "upstream_ms": 387.538,
+      "keep_warm": true
+    },
+    {
+      "time_ms": 1700671958604,
+      "request_id": "d7-c4-t12",
+      "upstream": "https://bedrock.example",
+      "model": "claude-haiku-5-5",
+      "status": 529,
+      "error": "upstream error, request req_7412",
+      "attempts": 2,
+      "upstream_ms": 3207.696,
+      "keep_warm": false
+    },
+    {
+      "time_ms": 1700668860041,
+      "request_id": "d7-cut1",
+      "upstream": "https://api.anthropic.com",
+      "model": "claude-opus-5-5",
+      "status": 200,
+      "error": "stream ended early",
+      "attempts": 1,
+      "upstream_ms": null,
+      "keep_warm": false
+    },
+    {
+      "time_ms": 1700668800041,
+      "request_id": "d7-cut0",
+      "upstream": "https://api.anthropic.com",
+      "model": "claude-opus-5-5",
+      "status": 200,
+      "error": "client disconnected after 3 events",
+      "attempts": 1,
+      "upstream_ms": null,
+      "keep_warm": false
+    },
+    {
+      "time_ms": 1700661710023,
+      "request_id": "d7-burst10",
+      "upstream": "https://api.openai.com",
+      "model": "gpt-5.5",
+      "status": 503,
+      "error": "service unavailable",
+      "attempts": 2,
+      "upstream_ms": 117.249,
+      "keep_warm": false
+    },
+    {
+      "time_ms": 1700661699023,
+      "request_id": "d7-burst9",
+      "upstream": "https://api.openai.com",
+      "model": "gpt-5.5",
+      "status": 429,
+      "error": "rate limited, retry in 12 s",
+      "attempts": 2,
+      "upstream_ms": 544.992,
+      "keep_warm": false
+    },
+    {
+      "time_ms": 1700661688023,
+      "request_id": "d7-burst8",
+      "upstream": "https://api.openai.com",
+      "model": "gpt-5.5",
+      "status": null,
+      "error": "connection reset by peer",
+      "attempts": 2,
+      "upstream_ms": 513.279,
+      "keep_warm": false
+    },
+    {
+      "time_ms": 1700661677023,
+      "request_id": "d7-burst7",
+      "upstream": "https://api.openai.com",
+      "model": "gpt-5.5",
+      "status": 503,
+      "error": "service unavailable",
+      "attempts": 2,
+      "upstream_ms": 915.435,
+      "keep_warm": false
+    }
+  ],
+  "truncated": false
+}

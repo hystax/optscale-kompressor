@@ -16,7 +16,7 @@ listener is those four things:
 4. hand the decrypted request to Kompressor on 8817
 
 The fourth needed nothing new: `compose(&core, selected, client)` in
-`kompressor-cli/src/serve.rs` returns an `axum::Router`, and `axum::serve` only
+`kompressor-cli/src/serve/mod.rs` returns an `axum::Router`, and `axum::serve` only
 feeds it a listener. Anything that yields a byte stream can serve the same
 router, which is why no mount, route or handler changed to support this.
 
@@ -27,8 +27,8 @@ opening it in drawio edits both. Re-export with `-e` or the source is lost.
 
 ## Module layout
 
-A new module tree inside `kompressor-proxy`, beside the existing nineteen
-files, rather than a new crate: it shares `ProxyConfig`, the router and the
+A new module tree inside `kompressor-proxy`, beside its twenty-eight other
+modules, rather than a new crate: it shares `ProxyConfig`, the router and the
 upstream table, and a crate boundary between them would buy nothing.
 
 ```
@@ -76,7 +76,7 @@ again. `serve` raises its soft open-file limit towards 65,536 at startup.
 
 ### Where it hooks in
 
-`serve.rs` binds its surfaces from a `groups` map and spawns one
+`serve/` binds its surfaces from a `groups` map and spawns one
 `axum::serve` per address. The intercept listener is a sibling task spawned
 from the same `JoinSet`, sharing `shutdown_rx`, so `shutdown_grace` already
 covers it. It is not a `selected` surface: it serves no routes of its own, it

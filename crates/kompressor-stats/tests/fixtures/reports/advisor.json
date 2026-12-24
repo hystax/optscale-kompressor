@@ -1,0 +1,283 @@
+{
+  "tenant": "acme",
+  "from_ms": 1700524800000,
+  "to_ms": 1700697600000,
+  "available": true,
+  "requests": 233,
+  "observed": 180,
+  "compared": 158,
+  "input_cost": 6374176.449999999,
+  "truncated": false,
+  "advice": [
+    {
+      "setting": "tools_order",
+      "title": "Pin the tool order",
+      "verdict": "not_worth_it",
+      "value": null,
+      "enabled": null,
+      "built": true,
+      "measure": 0.0,
+      "threshold": 0.01,
+      "basis": "of input cost",
+      "saving": 0.0,
+      "why": "The client changed it on 12 requests, but the losses put down to that come to 0.0% of input cost, under the 1.0% bar.",
+      "facts": [
+        {
+          "label": "requests on which the client changed it",
+          "value": 12.0,
+          "unit": "turns"
+        },
+        {
+          "label": "of those, put back by the proxy",
+          "value": 12.0,
+          "unit": "turns"
+        },
+        {
+          "label": "cache losses put down to it",
+          "value": 0.0,
+          "unit": "count"
+        },
+        {
+          "label": "tokens not read back",
+          "value": 0.0,
+          "unit": "tokens"
+        },
+        {
+          "label": "what those losses cost",
+          "value": 0.0,
+          "unit": "tokens"
+        }
+      ]
+    },
+    {
+      "setting": "sticky_beta",
+      "title": "Keep beta tokens",
+      "verdict": "not_worth_it",
+      "value": null,
+      "enabled": null,
+      "built": true,
+      "measure": 0.0,
+      "threshold": 0.01,
+      "basis": "of input cost",
+      "saving": 0.0,
+      "why": "The client changed it on 12 requests, but the losses put down to that come to 0.0% of input cost, under the 1.0% bar.",
+      "facts": [
+        {
+          "label": "requests on which the client changed it",
+          "value": 12.0,
+          "unit": "turns"
+        },
+        {
+          "label": "of those, put back by the proxy",
+          "value": 12.0,
+          "unit": "turns"
+        },
+        {
+          "label": "cache losses put down to it",
+          "value": 0.0,
+          "unit": "count"
+        },
+        {
+          "label": "tokens not read back",
+          "value": 0.0,
+          "unit": "tokens"
+        },
+        {
+          "label": "what those losses cost",
+          "value": 0.0,
+          "unit": "tokens"
+        }
+      ]
+    },
+    {
+      "setting": "prompt_cache_key",
+      "title": "Name the cache route (OpenAI)",
+      "verdict": "not_enough_data",
+      "value": null,
+      "enabled": null,
+      "built": true,
+      "measure": null,
+      "threshold": 0.05,
+      "basis": "less of the prompt read from cache than keyed requests",
+      "saving": null,
+      "why": "Only 30 OpenAI requests named no key; 50 are needed.",
+      "facts": [
+        {
+          "label": "requests that named a key",
+          "value": 30.0,
+          "unit": "requests"
+        },
+        {
+          "label": "their prompt read from cache",
+          "value": 0.4422742874111832,
+          "unit": "share"
+        },
+        {
+          "label": "requests that named none",
+          "value": 30.0,
+          "unit": "requests"
+        },
+        {
+          "label": "their prompt read from cache",
+          "value": 0.4418153895340207,
+          "unit": "share"
+        }
+      ]
+    },
+    {
+      "setting": "tools_compact",
+      "title": "Compact tool schemas",
+      "verdict": "turn_on",
+      "value": "true",
+      "enabled": null,
+      "built": true,
+      "measure": 0.11109199700822737,
+      "threshold": 0.03,
+      "basis": "of tool-definition bytes",
+      "saving": 7426.5,
+      "why": "Schema bookkeeping is 11.1% of the tool definitions, over the 3.0% bar.",
+      "facts": [
+        {
+          "label": "requests with tools, not compacted",
+          "value": 148.0,
+          "unit": "requests"
+        },
+        {
+          "label": "tool-definition bytes they carried",
+          "value": 2674000.0,
+          "unit": "bytes"
+        },
+        {
+          "label": "bytes compaction would remove",
+          "value": 297060.0,
+          "unit": "bytes"
+        }
+      ]
+    },
+    {
+      "setting": "cold_recompact",
+      "title": "Recompact on a lapsed cache",
+      "verdict": "turn_on",
+      "value": "observed",
+      "enabled": null,
+      "built": true,
+      "measure": 0.3797327104115544,
+      "threshold": 0.01,
+      "basis": "of input cost lost to expiry",
+      "saving": null,
+      "why": "Expiry cost 38.0% of input cost. No margin has yet shown 99.5% precision over 20 predictions, so act on the provider's own answer only. Needs frozen_prefix = \"first_seen\".",
+      "facts": [
+        {
+          "label": "turns that lost their prefix to expiry",
+          "value": 50.0,
+          "unit": "turns"
+        },
+        {
+          "label": "tokens written again",
+          "value": 2201949.0,
+          "unit": "tokens"
+        },
+        {
+          "label": "what those rewrites cost",
+          "value": 2420483.2999999993,
+          "unit": "tokens"
+        }
+      ]
+    },
+    {
+      "setting": "superseded_reads, matured_reads",
+      "title": "Rewrite finished file reads on a recompacted turn",
+      "verdict": "not_worth_it",
+      "value": null,
+      "enabled": null,
+      "built": true,
+      "measure": 0.10467746913580248,
+      "threshold": 0.2,
+      "basis": "of conversation text on lapsed turns",
+      "saving": 67831.0,
+      "why": "On lapsed turns such reads are 10.5% of the conversation text, under the 20.0% bar.",
+      "facts": [
+        {
+          "label": "turns that lost their prefix to expiry",
+          "value": 36.0,
+          "unit": "turns"
+        },
+        {
+          "label": "reads a later edit invalidated",
+          "value": 0.07137345679012345,
+          "unit": "share"
+        },
+        {
+          "label": "reads a later read contains",
+          "value": 0.047578703703703706,
+          "unit": "share"
+        },
+        {
+          "label": "reads left alone long enough",
+          "value": 0.05709876543209876,
+          "unit": "share"
+        }
+      ]
+    },
+    {
+      "setting": "reasoning_elide_models",
+      "title": "Elide earlier-turn reasoning (OpenAI Chat)",
+      "verdict": "not_enough_data",
+      "value": null,
+      "enabled": null,
+      "built": true,
+      "measure": null,
+      "threshold": 0.05,
+      "basis": "of request bytes re-sent as reasoning",
+      "saving": null,
+      "why": "No OpenAI Chat model has 50 observed requests in this window.",
+      "facts": [
+        {
+          "label": "OpenAI Chat requests observed",
+          "value": 32.0,
+          "unit": "requests"
+        }
+      ]
+    },
+    {
+      "setting": "tool deferral",
+      "title": "Defer tool definitions (Anthropic)",
+      "verdict": "turn_on",
+      "value": null,
+      "enabled": null,
+      "built": false,
+      "measure": 0.5517241379310345,
+      "threshold": 0.1,
+      "basis": "of Anthropic requests with a long tool list and none deferred",
+      "saving": null,
+      "why": "55.2% of Anthropic requests carry a long tool list whole. Deferral is not built: this is the case for building it, after a probe of the live API.",
+      "facts": [
+        {
+          "label": "Anthropic requests observed",
+          "value": 116.0,
+          "unit": "requests"
+        },
+        {
+          "label": "with 12 or more tools and none deferred",
+          "value": 64.0,
+          "unit": "requests"
+        },
+        {
+          "label": "tool-definition bytes those carried",
+          "value": 1664000.0,
+          "unit": "bytes"
+        }
+      ]
+    }
+  ],
+  "effects": {
+    "tool_orders_put_back": 12,
+    "betas_put_back": 12,
+    "recompactions_observed": 2,
+    "recompactions_predicted": 4,
+    "predictions_wrong": 2,
+    "reads_rewritten": 40,
+    "tools_compacted_bytes": 131200,
+    "reasoning_elided_bytes": 8400
+  }
+}

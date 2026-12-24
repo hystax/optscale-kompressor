@@ -1,0 +1,6 @@
+Print the version and the compiled-in features
+
+Usage: kompressor version
+
+Options:
+  -h, --help  Print help

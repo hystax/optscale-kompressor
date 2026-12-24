@@ -1,0 +1,12 @@
+What the provider billed and what its prompt cache saved, by model: fresh input, cache reads, five-minute and one-hour writes, output, and the input priced in input-equivalent tokens against an uncached baseline. Keep-warm pings are counted apart
+
+Usage: kompressor stats cache [OPTIONS]
+
+Options:
+      --stats <STATS_PATH>  Statistics database to read. Defaults to the configured stats path
+      --config <CONFIG>     Configuration to take the stats path from. Without it the usual search path and `KOMPRESSOR__*` environment apply, so this reads the database the server it is asked about is writing
+      --tenant <TENANT>     [default: ""]
+      --from <FROM>         Window start: epoch milliseconds, YYYY-MM-DD, or a span like 7d
+      --to <TO>             Window end, same spellings. The default window is all of time
+      --format <FORMAT>     table or json [default: table] [possible values: table, json]
+  -h, --help                Print help

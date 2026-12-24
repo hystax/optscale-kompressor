@@ -1,0 +1,24 @@
+OptScale Kompressor — deterministic prompt compression: compress, explain, retrieve, measure.
+
+Usage: kompressor <COMMAND>
+
+Commands:
+  compress      Compress one payload and print the result
+  detect        Classify one payload without compressing it
+  retrieve      Fetch back a fragment a compression elided
+  stats         Report what the service has been doing
+  bench         Replay a corpus through the engine
+  check-config  Load a configuration, validate it, and print it with secrets removed
+  backup        Write every database to one .tar.gz, without stopping the service
+  restore       Put the databases in a backup back. The service must be stopped
+  db            Describe, check or checkpoint the databases, without stopping the service
+  serve         Run the HTTP API, the MCP tool server and the reverse proxy
+  mcp           Serve the tools to an agent runtime that launches this process itself
+  wrap          Run a coding agent with its API traffic compressed
+  unwrap        Undo a `wrap --attach`, restoring the agent's settings file
+  setup         Configure the service and every installed agent to use it, durably
+  version       Print the version and the compiled-in features
+
+Options:
+  -h, --help     Print help
+  -V, --version  Print version

@@ -464,18 +464,54 @@ async fn respond(
         label
     };
 
+    report(Asked {
+        view,
+        state,
+        format,
+        tenant,
+        now,
+        from_ms,
+        to_ms,
+        window,
+        bucket,
+        conversations,
+    })
+    .await
+}
+
+/// A request for one view's report, checked and allowed.
+struct Asked {
+    view: View,
+    state: Arc<ServerState>,
+    format: Format,
+    tenant: String,
+    now: i64,
+    from_ms: i64,
+    to_ms: i64,
+    window: String,
+    bucket: TrendBucket,
+    conversations: usize,
+}
+
+/// Read the report asked for, and answer with it.
+async fn report(asked: Asked) -> Result<Response, ApiError> {
+    let Asked {
+        view,
+        state,
+        format,
+        tenant,
+        now,
+        from_ms,
+        to_ms,
+        window,
+        bucket,
+        conversations,
+    } = asked;
     match view {
         View::Health => {
             let (census, truncated) = census(&state, &tenant).await?;
             let server = server_info(&state);
-            let runtime = Runtime {
-                now_ms: now,
-                stats_dropped: server.stats_dropped,
-                inflight_limit: server.inflight_limit,
-                inflight_free: server.inflight_free,
-                store_max_bytes: state.core.config().refs.max_bytes,
-                backup: backup_watch(state.core.config()),
-            };
+            let runtime = health_runtime(&state, &server, now);
             let report: HealthReport = state
                 .with_stats(move |r| {
                     r.health(&tenant, from_ms, to_ms, &census, truncated, &runtime)
@@ -494,39 +530,7 @@ async fn respond(
             let mut report: AdvisorReport = state
                 .with_stats(move |r| r.advisor(&tenant, from_ms, to_ms))
                 .await?;
-            // The report knows the traffic; only this side knows what is on.
-            // "On" is on for any provider the setting can apply to.
-            use kompressor_core::config::{ColdRecompact, PromptCacheKey, ToolsOrder};
-            let core = &state.core;
-            let any = |on: &dyn Fn(&kompressor_core::config::ProxyConfig) -> bool| {
-                [None, Some("anthropic"), Some("openai")]
-                    .into_iter()
-                    .any(|provider| on(&core.config_for(provider).proxy))
-            };
-            for (setting, enabled) in [
-                ("tools_order", any(&|p| p.tools_order == ToolsOrder::Pinned)),
-                ("sticky_beta", any(&|p| p.sticky_beta)),
-                (
-                    "prompt_cache_key",
-                    any(&|p| p.prompt_cache_key == PromptCacheKey::Conversation),
-                ),
-                ("tools_compact", any(&|p| p.tools_compact)),
-                (
-                    "cold_recompact",
-                    any(&|p| p.cold_recompact != ColdRecompact::Off),
-                ),
-                (
-                    "superseded_reads, matured_reads",
-                    any(&|p| p.superseded_reads || p.matured_reads),
-                ),
-                (
-                    "reasoning_elide_models",
-                    any(&|p| !p.reasoning_elide_models.is_empty()),
-                ),
-                ("tool deferral", false),
-            ] {
-                report.mark_enabled(setting, enabled);
-            }
+            mark_enabled(&state, &mut report);
             Ok(answer(format, view, now, window, report))
         }
         View::Prefix => {
@@ -597,16 +601,7 @@ async fn respond(
                     r.store_health(&tenant, from_ms, to_ms, &census, truncated, now_s)
                 })
                 .await?;
-            let config = state.core.config();
-            let report = StoreResponse {
-                max_bytes: config.refs.max_bytes,
-                ttl_seconds: config.engine.ref_ttl_seconds,
-                max_lifetime_seconds: config
-                    .engine
-                    .ref_ttl_seconds
-                    .saturating_mul(u64::from(config.engine.ref_max_lifetime_multiplier)),
-                report,
-            };
+            let report = store_response(&state, report);
             Ok(answer(format, view, now, window, report))
         }
         View::Models => {
@@ -646,6 +641,69 @@ async fn respond(
             Ok(answer(format, view, now, window, report))
         }
         View::Timeline => unreachable!("answered above"),
+    }
+}
+
+/// The process's own figures, which the health report weighs with the rest.
+fn health_runtime(state: &ServerState, server: &ServerInfo, now: i64) -> Runtime {
+    Runtime {
+        now_ms: now,
+        stats_dropped: server.stats_dropped,
+        inflight_limit: server.inflight_limit,
+        inflight_free: server.inflight_free,
+        store_max_bytes: state.core.config().refs.max_bytes,
+        backup: backup_watch(state.core.config()),
+    }
+}
+
+/// Tell the advisor which of the settings it speaks of are already on.
+fn mark_enabled(state: &ServerState, report: &mut AdvisorReport) {
+    // The report knows the traffic; only this side knows what is on.
+    // "On" is on for any provider the setting can apply to.
+    use kompressor_core::config::{ColdRecompact, PromptCacheKey, ToolsOrder};
+    let core = &state.core;
+    let any = |on: &dyn Fn(&kompressor_core::config::ProxyConfig) -> bool| {
+        [None, Some("anthropic"), Some("openai")]
+            .into_iter()
+            .any(|provider| on(&core.config_for(provider).proxy))
+    };
+    for (setting, enabled) in [
+        ("tools_order", any(&|p| p.tools_order == ToolsOrder::Pinned)),
+        ("sticky_beta", any(&|p| p.sticky_beta)),
+        (
+            "prompt_cache_key",
+            any(&|p| p.prompt_cache_key == PromptCacheKey::Conversation),
+        ),
+        ("tools_compact", any(&|p| p.tools_compact)),
+        (
+            "cold_recompact",
+            any(&|p| p.cold_recompact != ColdRecompact::Off),
+        ),
+        (
+            "superseded_reads, matured_reads",
+            any(&|p| p.superseded_reads || p.matured_reads),
+        ),
+        (
+            "reasoning_elide_models",
+            any(&|p| !p.reasoning_elide_models.is_empty()),
+        ),
+        ("tool deferral", false),
+    ] {
+        report.mark_enabled(setting, enabled);
+    }
+}
+
+/// The store report beside the store's configured limits.
+fn store_response(state: &ServerState, report: StoreHealth) -> StoreResponse {
+    let config = state.core.config();
+    StoreResponse {
+        max_bytes: config.refs.max_bytes,
+        ttl_seconds: config.engine.ref_ttl_seconds,
+        max_lifetime_seconds: config
+            .engine
+            .ref_ttl_seconds
+            .saturating_mul(u64::from(config.engine.ref_max_lifetime_multiplier)),
+        report,
     }
 }
 

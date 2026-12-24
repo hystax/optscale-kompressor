@@ -1,0 +1,182 @@
+[
+  {
+    "bucket_ms": 1700611200000,
+    "label": "2023-11-22T00:00:00Z",
+    "requests": 6,
+    "tokens_in": 52158,
+    "tokens_out": 40837,
+    "saved_gross": 11321,
+    "retrieved_tokens": 718,
+    "saved_net": 10603
+  },
+  {
+    "bucket_ms": 1700618400000,
+    "label": "2023-11-22T02:00:00Z",
+    "requests": 6,
+    "tokens_in": 55562,
+    "tokens_out": 46784,
+    "saved_gross": 8778,
+    "retrieved_tokens": 1294,
+    "saved_net": 7484
+  },
+  {
+    "bucket_ms": 1700622000000,
+    "label": "2023-11-22T03:00:00Z",
+    "requests": 3,
+    "tokens_in": 30626,
+    "tokens_out": 25663,
+    "saved_gross": 4963,
+    "retrieved_tokens": 1068,
+    "saved_net": 3895
+  },
+  {
+    "bucket_ms": 1700625600000,
+    "label": "2023-11-22T04:00:00Z",
+    "requests": 4,
+    "tokens_in": 42216,
+    "tokens_out": 32462,
+    "saved_gross": 9754,
+    "retrieved_tokens": 0,
+    "saved_net": 9754
+  },
+  {
+    "bucket_ms": 1700629200000,
+    "label": "2023-11-22T05:00:00Z",
+    "requests": 5,
+    "tokens_in": 51149,
+    "tokens_out": 45447,
+    "saved_gross": 5702,
+    "retrieved_tokens": 810,
+    "saved_net": 4892
+  },
+  {
+    "bucket_ms": 1700632800000,
+    "label": "2023-11-22T06:00:00Z",
+    "requests": 1,
+    "tokens_in": 6626,
+    "tokens_out": 4703,
+    "saved_gross": 1923,
+    "retrieved_tokens": 0,
+    "saved_net": 1923
+  },
+  {
+    "bucket_ms": 1700636400000,
+    "label": "2023-11-22T07:00:00Z",
+    "requests": 6,
+    "tokens_in": 48011,
+    "tokens_out": 37365,
+    "saved_gross": 10646,
+    "retrieved_tokens": 3288,
+    "saved_net": 7358
+  },
+  {
+    "bucket_ms": 1700640000000,
+    "label": "2023-11-22T08:00:00Z",
+    "requests": 1,
+    "tokens_in": 11462,
+    "tokens_out": 8343,
+    "saved_gross": 3119,
+    "retrieved_tokens": 0,
+    "saved_net": 3119
+  },
+  {
+    "bucket_ms": 1700643600000,
+    "label": "2023-11-22T09:00:00Z",
+    "requests": 11,
+    "tokens_in": 126109,
+    "tokens_out": 98045,
+    "saved_gross": 28064,
+    "retrieved_tokens": 530,
+    "saved_net": 27534
+  },
+  {
+    "bucket_ms": 1700650800000,
+    "label": "2023-11-22T11:00:00Z",
+    "requests": 7,
+    "tokens_in": 78335,
+    "tokens_out": 61329,
+    "saved_gross": 17006,
+    "retrieved_tokens": 0,
+    "saved_net": 17006
+  },
+  {
+    "bucket_ms": 1700658000000,
+    "label": "2023-11-22T13:00:00Z",
+    "requests": 6,
+    "tokens_in": 63897,
+    "tokens_out": 53286,
+    "saved_gross": 10611,
+    "retrieved_tokens": 3867,
+    "saved_net": 6744
+  },
+  {
+    "bucket_ms": 1700661600000,
+    "label": "2023-11-22T14:00:00Z",
+    "requests": 3,
+    "tokens_in": 31150,
+    "tokens_out": 25255,
+    "saved_gross": 5895,
+    "retrieved_tokens": 1861,
+    "saved_net": 4034
+  },
+  {
+    "bucket_ms": 1700665200000,
+    "label": "2023-11-22T15:00:00Z",
+    "requests": 4,
+    "tokens_in": 49491,
+    "tokens_out": 39871,
+    "saved_gross": 9620,
+    "retrieved_tokens": 607,
+    "saved_net": 9013
+  },
+  {
+    "bucket_ms": 1700668800000,
+    "label": "2023-11-22T16:00:00Z",
+    "requests": 5,
+    "tokens_in": 50163,
+    "tokens_out": 43684,
+    "saved_gross": 6479,
+    "retrieved_tokens": 3403,
+    "saved_net": 3076
+  },
+  {
+    "bucket_ms": 1700672400000,
+    "label": "2023-11-22T17:00:00Z",
+    "requests": 1,
+    "tokens_in": 12310,
+    "tokens_out": 8463,
+    "saved_gross": 3847,
+    "retrieved_tokens": 0,
+    "saved_net": 3847
+  },
+  {
+    "bucket_ms": 1700676000000,
+    "label": "2023-11-22T18:00:00Z",
+    "requests": 9,
+    "tokens_in": 97361,
+    "tokens_out": 79029,
+    "saved_gross": 18332,
+    "retrieved_tokens": 4056,
+    "saved_net": 14276
+  },
+  {
+    "bucket_ms": 1700679600000,
+    "label": "2023-11-22T19:00:00Z",
+    "requests": 1,
+    "tokens_in": 13662,
+    "tokens_out": 9963,
+    "saved_gross": 3699,
+    "retrieved_tokens": 0,
+    "saved_net": 3699
+  },
+  {
+    "bucket_ms": 1700683200000,
+    "label": "2023-11-22T20:00:00Z",
+    "requests": 6,
+    "tokens_in": 52788,
+    "tokens_out": 45778,
+    "saved_gross": 7010,
+    "retrieved_tokens": 1637,
+    "saved_net": 5373
+  }
+]

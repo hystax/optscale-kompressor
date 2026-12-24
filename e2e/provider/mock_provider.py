@@ -140,21 +140,32 @@ def _anthropic_answer(text: str = "done") -> dict:
 # A request carrying this marker belongs to the keep-warm check, and is
 # answered as a conversation with a cached prefix: `KEEPWARM:<stop_reason>`
 # chooses how the turn ends, and the usage is large enough to arm a timer.
-KEEPWARM = re.compile(rb"KEEPWARM:(tool_use|end_turn)")
+# `KEEPWARM:<stop_reason>:refuse-zero` is a provider that does not take a
+# request for no output at all, which is how a gateway without it answers.
+KEEPWARM = re.compile(rb"KEEPWARM:(tool_use|end_turn)(:refuse-zero)?")
+# A ping asks for no output, or for one token where it cannot.
+PING = re.compile(rb'"max_tokens"\s*:\s*([01])\s*[,}]')
 
 
-def _keepwarm_answer(body: bytes) -> dict | None:
+def _keepwarm_answer(body: bytes) -> tuple[int, dict] | None:
+    """The status and body for a keep-warm check's request, or `None`."""
     found = KEEPWARM.search(body)
     if not found:
         return None
-    compact = body.replace(b" ", b"")
-    if b'"max_tokens":1,' in compact or b'"max_tokens":1}' in compact:
-        # A ping: the prefix is read back, one token comes out, nothing is written.
-        return {
+    ping = PING.search(body)
+    if ping:
+        tokens = int(ping.group(1))
+        if tokens == 0 and found.group(2):
+            return 400, {"type": "error", "error": {
+                "type": "invalid_request_error",
+                "message": "max_tokens: must be greater than or equal to 1"}}
+        # The prefix is read back, what was asked for comes out, nothing is written.
+        return 200, {
             "id": "msg_ping", "type": "message", "role": "assistant",
-            "stop_reason": "max_tokens", "content": [{"type": "text", "text": "o"}],
+            "stop_reason": "max_tokens",
+            "content": [{"type": "text", "text": "o"}] if tokens else [],
             "usage": {"input_tokens": 3, "cache_read_input_tokens": 4000,
-                      "cache_creation_input_tokens": 0, "output_tokens": 1},
+                      "cache_creation_input_tokens": 0, "output_tokens": tokens},
         }
     stop = found.group(1).decode()
     content = (
@@ -162,7 +173,7 @@ def _keepwarm_answer(body: bytes) -> dict | None:
         if stop == "tool_use"
         else [{"type": "text", "text": "Waiting on the build."}]
     )
-    return {
+    return 200, {
         "id": "msg_kw", "type": "message", "role": "assistant", "stop_reason": stop,
         "content": content,
         "usage": {"input_tokens": 3, "cache_read_input_tokens": 4000,
@@ -404,7 +415,8 @@ class Handler(BaseHTTPRequestHandler):
         if self.path.endswith("/messages"):
             keepwarm = _keepwarm_answer(body)
             if keepwarm is not None:
-                self._send(200, json.dumps(keepwarm).encode(), "application/json")
+                status, reply = keepwarm
+                self._send(status, json.dumps(reply).encode(), "application/json")
             elif streaming:
                 self._send(200, _anthropic_stream(handle), "text/event-stream")
             else:

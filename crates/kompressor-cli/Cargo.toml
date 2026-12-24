@@ -13,6 +13,9 @@ description = "The OptScale Kompressor command line: compress and explain a payl
 # thing an operator needs at the moment they have no network: it is generated
 # from the schema, so it is the only description of the settings that cannot be
 # out of date.
+[lints]
+workspace = true
+
 [package.metadata.deb]
 name = "kompressor"
 maintainer = "Hystax"

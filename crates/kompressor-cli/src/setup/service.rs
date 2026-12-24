@@ -14,12 +14,12 @@ use std::time::{Duration, Instant};
 use crate::error::CliError;
 
 /// The unit name the packages and `scripts/service/install.sh` install.
-pub const UNIT: &str = "kompressor.service";
+pub(crate) const UNIT: &str = "kompressor.service";
 
 /// Which supervisor runs the service.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "lowercase")]
-pub enum Kind {
+pub(crate) enum Kind {
     /// The packaged system unit (`/usr/lib/systemd/system`).
     System,
     /// A systemd user unit.
@@ -31,7 +31,7 @@ pub enum Kind {
 
 /// What was found.
 #[derive(Clone, Debug)]
-pub struct Service {
+pub(crate) struct Service {
     pub kind: Kind,
     pub active: bool,
     /// The `--config` on the unit's command line, if it names one.
@@ -43,7 +43,7 @@ pub struct Service {
 impl Service {
     /// The service, looking at the system manager first: when both exist the
     /// system one is the one the package maintains.
-    pub fn detect() -> Service {
+    pub(crate) fn detect() -> Service {
         for kind in [Kind::System, Kind::User] {
             if let Some(found) = show(kind) {
                 return found;
@@ -58,7 +58,7 @@ impl Service {
     }
 
     /// The command that restarts it, for printing and for running.
-    pub fn restart_command(&self) -> Option<Vec<String>> {
+    pub(crate) fn restart_command(&self) -> Option<Vec<String>> {
         let mut command = match self.kind {
             Kind::System => vec!["systemctl".to_string()],
             Kind::User => vec!["systemctl".into(), "--user".into()],
@@ -71,7 +71,7 @@ impl Service {
 }
 
 /// Whether `systemctl` is on this machine at all.
-pub fn has_systemd() -> bool {
+pub(crate) fn has_systemd() -> bool {
     cfg!(target_os = "linux")
         && Command::new("systemctl")
             .arg("--version")
@@ -128,7 +128,7 @@ fn show(kind: Kind) -> Option<Service> {
 }
 
 /// The program out of systemd's rendering of `ExecStart`: `{ path=/usr/bin/k ; … }`.
-pub fn binary_from_exec_start(exec_start: &str) -> Option<PathBuf> {
+pub(crate) fn binary_from_exec_start(exec_start: &str) -> Option<PathBuf> {
     let path = exec_start.split("path=").nth(1)?.split(" ;").next()?.trim();
     (!path.is_empty()).then(|| PathBuf::from(path))
 }
@@ -141,7 +141,7 @@ pub fn binary_from_exec_start(exec_start: &str) -> Option<PathBuf> {
 /// while this binary, which does read overlays, reported the profile current.
 /// The probe is a scratch configuration whose overlay changes one value;
 /// `check-config` either shows the change or it does not.
-pub fn reads_overlays(binary: &Path) -> bool {
+pub(crate) fn reads_overlays(binary: &Path) -> bool {
     let Ok(dir) = private_temp_dir("kompressor-setup-probe") else {
         return false;
     };
@@ -178,7 +178,7 @@ pub fn reads_overlays(binary: &Path) -> bool {
 /// a file, a directory or a symlink another user planted — rather than at a
 /// predictable name that is removed and recreated. What goes in it is fed to
 /// `sudo install` and to the service's binary, so nobody else may write there.
-pub fn private_temp_dir(prefix: &str) -> std::io::Result<PathBuf> {
+pub(crate) fn private_temp_dir(prefix: &str) -> std::io::Result<PathBuf> {
     let base = std::env::temp_dir();
     let mut last = None;
     for attempt in 0..16u32 {
@@ -206,7 +206,7 @@ pub fn private_temp_dir(prefix: &str) -> std::io::Result<PathBuf> {
 }
 
 /// Whether something accepts TCP connections at `listen` (`host:port`).
-pub fn listening(listen: &str) -> bool {
+pub(crate) fn listening(listen: &str) -> bool {
     std::net::ToSocketAddrs::to_socket_addrs(listen).is_ok_and(|mut addrs| {
         addrs
             .any(|addr| std::net::TcpStream::connect_timeout(&addr, Duration::from_secs(1)).is_ok())
@@ -215,7 +215,7 @@ pub fn listening(listen: &str) -> bool {
 
 /// The `--config` path out of systemd's rendering of `ExecStart`:
 /// `{ path=/usr/bin/kompressor ; argv[]=/usr/bin/kompressor serve --config /etc/k.toml ; … }`.
-pub fn config_from_exec_start(exec_start: &str) -> Option<PathBuf> {
+pub(crate) fn config_from_exec_start(exec_start: &str) -> Option<PathBuf> {
     let argv = exec_start.split("argv[]=").nth(1)?.split(" ;").next()?;
     let mut words = argv.split_whitespace();
     while let Some(word) = words.next() {
@@ -230,7 +230,7 @@ pub fn config_from_exec_start(exec_start: &str) -> Option<PathBuf> {
 }
 
 /// Run a command with the terminal attached, so `sudo` can ask for a password.
-pub fn run_visible(command: &[String]) -> Result<(), CliError> {
+pub(crate) fn run_visible(command: &[String]) -> Result<(), CliError> {
     say!("  $ {}", command.join(" "));
     let (program, args) = command
         .split_first()
@@ -250,7 +250,7 @@ pub fn run_visible(command: &[String]) -> Result<(), CliError> {
 }
 
 /// `command`, prefixed with `sudo` when `privileged`.
-pub fn elevated(privileged: bool, command: &[&str]) -> Vec<String> {
+pub(crate) fn elevated(privileged: bool, command: &[&str]) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     if privileged {
         out.push("sudo".into());
@@ -262,7 +262,7 @@ pub fn elevated(privileged: bool, command: &[&str]) -> Vec<String> {
 /// Whether this process can create files in `dir`, or in the nearest ancestor
 /// that exists when `dir` does not yet. Tried rather than read off the mode
 /// bits, which do not know about ACLs, read-only mounts or root.
-pub fn writable(dir: &Path) -> bool {
+pub(crate) fn writable(dir: &Path) -> bool {
     let mut probe_dir = dir;
     while !probe_dir.exists() {
         match probe_dir.parent() {
@@ -288,7 +288,7 @@ pub fn writable(dir: &Path) -> bool {
 ///
 /// Plain HTTP/1.0 over a socket: the listener is loopback and the answer is one
 /// status line, which is not worth an async runtime.
-pub fn healthy(listen: &str) -> bool {
+pub(crate) fn healthy(listen: &str) -> bool {
     let Ok(addrs) = std::net::ToSocketAddrs::to_socket_addrs(listen) else {
         return false;
     };
@@ -321,7 +321,7 @@ pub fn healthy(listen: &str) -> bool {
 }
 
 /// Wait for `/healthz` at `listen`, up to `within`.
-pub fn wait_healthy(listen: &str, within: Duration) -> bool {
+pub(crate) fn wait_healthy(listen: &str, within: Duration) -> bool {
     let deadline = Instant::now() + within;
     loop {
         if healthy(listen) {
@@ -335,7 +335,7 @@ pub fn wait_healthy(listen: &str, within: Duration) -> bool {
 }
 
 /// The home directory: `HOME`, or the profile directory on Windows.
-pub fn home() -> PathBuf {
+pub(crate) fn home() -> PathBuf {
     let var = |name: &str| std::env::var_os(name).filter(|value| !value.is_empty());
     let found = if cfg!(windows) {
         var("USERPROFILE").or_else(|| var("HOME"))
@@ -348,7 +348,7 @@ pub fn home() -> PathBuf {
 }
 
 /// `$XDG_CONFIG_HOME`, else `~/.config`.
-pub fn config_home() -> PathBuf {
+pub(crate) fn config_home() -> PathBuf {
     std::env::var_os("XDG_CONFIG_HOME")
         .filter(|value| !value.is_empty())
         .map(PathBuf::from)
@@ -356,7 +356,7 @@ pub fn config_home() -> PathBuf {
 }
 
 /// `$XDG_STATE_HOME`, else `~/.local/state`.
-pub fn state_home() -> PathBuf {
+pub(crate) fn state_home() -> PathBuf {
     std::env::var_os("XDG_STATE_HOME")
         .filter(|value| !value.is_empty())
         .map(PathBuf::from)
@@ -374,12 +374,12 @@ const UNIT_TEMPLATE: &str = include_str!("templates/kompressor.service.in");
 const CONFIG_TEMPLATE: &str = include_str!("templates/config.toml.in");
 
 /// The configuration a user install writes, for a state directory.
-pub fn template_config(state: &Path) -> String {
+pub(crate) fn template_config(state: &Path) -> String {
     CONFIG_TEMPLATE.replace("@STATE@", &state.display().to_string())
 }
 
 /// The files a user-service install writes.
-pub struct UserInstall {
+pub(crate) struct UserInstall {
     pub config: PathBuf,
     pub unit: PathBuf,
     pub state: PathBuf,
@@ -389,7 +389,7 @@ pub struct UserInstall {
 
 impl UserInstall {
     /// Where a user install puts its files, as `scripts/service/install.sh` does.
-    pub fn plan() -> UserInstall {
+    pub(crate) fn plan() -> UserInstall {
         let config = config_home().join("kompressor").join("config.toml");
         UserInstall {
             new_config: !config.exists(),
@@ -401,7 +401,7 @@ impl UserInstall {
 
     /// Write the configuration (unless one exists) and the unit, then enable
     /// the unit. Starting it is left to the caller, after the overlay is in.
-    pub fn write(&self) -> Result<(), CliError> {
+    pub(crate) fn write(&self) -> Result<(), CliError> {
         let binary = std::env::current_exe()
             .map_err(|e| CliError::runtime("could not find this executable", e))?;
         let state = self.state.display().to_string();
@@ -473,7 +473,7 @@ mod tests {
 
     #[test]
     fn a_binary_that_does_not_show_the_overlay_does_not_read_overlays() {
-        // The positive case runs against the built CLI in tests/cli.rs.
+        // The positive case runs against the built CLI in tests/cli/setup.rs.
         assert!(!reads_overlays(Path::new("/bin/true")));
         assert!(!reads_overlays(Path::new("/nonexistent/kompressor")));
     }

@@ -1,0 +1,70 @@
+{
+  "retrievals": 10,
+  "hits": 10,
+  "withheld": 3,
+  "returned_tokens": 5765,
+  "first_ms": 1700300141519,
+  "last_ms": 1700679320227,
+  "recent": [
+    {
+      "time_ms": 1700679320227,
+      "request_id": "d7-c5-t6",
+      "surface": "proxy",
+      "found": false,
+      "expired": false,
+      "ranged": false,
+      "withheld": true,
+      "returned_tokens": 12
+    },
+    {
+      "time_ms": 1700676000064,
+      "request_id": "d7-s0",
+      "surface": "api",
+      "found": true,
+      "expired": false,
+      "ranged": false,
+      "withheld": false,
+      "returned_tokens": 500
+    },
+    {
+      "time_ms": 1700632542252,
+      "request_id": "d7-c1-t14",
+      "surface": "proxy",
+      "found": true,
+      "expired": false,
+      "ranged": false,
+      "withheld": false,
+      "returned_tokens": 463
+    },
+    {
+      "time_ms": 1700589600064,
+      "request_id": "d6-s0",
+      "surface": "api",
+      "found": true,
+      "expired": false,
+      "ranged": false,
+      "withheld": false,
+      "returned_tokens": 500
+    },
+    {
+      "time_ms": 1700503200064,
+      "request_id": "d5-s0",
+      "surface": "api",
+      "found": true,
+      "expired": false,
+      "ranged": false,
+      "withheld": false,
+      "returned_tokens": 500
+    },
+    {
+      "time_ms": 1700498911431,
+      "request_id": "d5-c4-t10",
+      "surface": "proxy",
+      "found": true,
+      "expired": false,
+      "ranged": false,
+      "withheld": false,
+      "returned_tokens": 738
+    }
+  ]
+}

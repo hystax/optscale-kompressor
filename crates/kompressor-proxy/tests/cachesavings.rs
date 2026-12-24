@@ -37,7 +37,7 @@ const MODEL: &str = "claude-opus-5-5";
 /// Moved down once, deliberately, from 2.28% to 2.00% (2026-12-16). The
 /// engine changes since it was recorded had already spent 0.22 points of it
 /// within the tolerance (2.06%). The last 0.06 is the redraw fold
-/// (`compress_framed` in the engine's `pipeline.rs`): when a progress meter's
+/// (`compress_framed` in the engine's `pipeline/`): when a progress meter's
 /// frames are most of a payload, the fold now wins outright instead of losing
 /// a size contest to a reading of the frames. That reading came out a few
 /// hundred characters shorter on the 2026-12-16 path-tracing runs, but it

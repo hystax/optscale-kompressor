@@ -7,6 +7,9 @@ license.workspace = true
 repository.workspace = true
 description = "OptScale Kompressor corpus replay harness: what the engine removes on real agent tool output, what it left alone, and whether any safety invariant broke."
 
+[lints]
+workspace = true
+
 [features]
 default = ["code-aware"]
 code-aware = ["kompressor-engine/code-aware"]

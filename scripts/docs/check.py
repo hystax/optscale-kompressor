@@ -18,6 +18,7 @@ Run it with `make docs-check`. It needs the release binary.
 
 from __future__ import annotations
 
+import ast
 import json
 import os
 import re
@@ -142,7 +143,7 @@ def check_schema() -> None:
 
     schema_rs = ROOT / "crates/kompressor-stats/src/schema.rs"
     code = consts(schema_rs, ladder(schema_rs)) + consts(
-        ROOT / "crates/kompressor-store/src/sqlite.rs", ["SCHEMA_V1"]
+        ROOT / "crates/kompressor-store/src/sqlite/mod.rs", ["SCHEMA_V1"]
     )
     documented = re.findall(r"```sql\n(.*?)```", (ROOT / "docs/DESIGN.md").read_text(), re.S)
     # CREATE VIEW too: migrations add views, and a block holding only views
@@ -507,6 +508,22 @@ def check_wrap_listing() -> None:
         fail("wrap", "QUICKSTART's `wrap --list` output is not what the binary prints")
 
 
+def check_e2e_sections() -> None:
+    """The e2e driver's sections and the table in its README are one list."""
+    source = ast.parse((ROOT / "e2e/runner/main.py").read_text())
+    sections = next(
+        node.value for node in source.body
+        if isinstance(node, ast.Assign) and node.targets[0].id == "SECTIONS"
+    )
+    run = {entry.elts[1].value for entry in sections.elts}
+    readme = (ROOT / "e2e/README.md").read_text()
+    told = set(re.findall(r"^\| \*\*(.+?)\*\* \|", readme, re.M))
+    for row in sorted(run - told):
+        fail("e2e", f"a section reports as {row!r}, which e2e/README.md's table lacks")
+    for row in sorted(told - run):
+        fail("e2e", f"e2e/README.md describes {row!r}, which no section reports as")
+
+
 def check_links() -> None:
     """Relative links point at files that exist."""
     for name in DOCS:
@@ -534,6 +551,7 @@ def main() -> int:
         check_test_count_agrees,
         check_endpoints,
         check_wrap_listing,
+        check_e2e_sections,
         check_links,
     ):
         try:

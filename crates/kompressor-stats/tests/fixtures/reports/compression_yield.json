@@ -1,0 +1,112 @@
+{
+  "tenant": "acme",
+  "from_ms": 1700524800000,
+  "to_ms": 1700697600000,
+  "compressing_runs": 109,
+  "saved_gross": 338435,
+  "retrieved_tokens": 46728,
+  "types": [
+    {
+      "content_type": "log",
+      "requests": 62,
+      "messages": 90,
+      "saved_estimate": 105244.33333333334,
+      "single_type_requests": 14,
+      "single_type_saved": 39226
+    },
+    {
+      "content_type": "json",
+      "requests": 51,
+      "messages": 86,
+      "saved_estimate": 101522.66666666667,
+      "single_type_requests": 9,
+      "single_type_saved": 29407
+    },
+    {
+      "content_type": "diff",
+      "requests": 48,
+      "messages": 72,
+      "saved_estimate": 89302.0,
+      "single_type_requests": 12,
+      "single_type_saved": 40068
+    },
+    {
+      "content_type": "code",
+      "requests": 22,
+      "messages": 44,
+      "saved_estimate": 42366.00000000001,
+      "single_type_requests": 0,
+      "single_type_saved": 0
+    }
+  ],
+  "kinds": [
+    {
+      "kind": "text",
+      "refs_stored": 6,
+      "bytes_stored": 18369,
+      "refs_asked": 5,
+      "asked_share": 0.8333333333333334,
+      "asks": 24,
+      "hits": 16,
+      "returned_tokens": 11608,
+      "median_first_ask_s": 0
+    },
+    {
+      "kind": "log",
+      "refs_stored": 7,
+      "bytes_stored": 20972,
+      "refs_asked": 5,
+      "asked_share": 0.7142857142857143,
+      "asks": 27,
+      "hits": 18,
+      "returned_tokens": 9349,
+      "median_first_ask_s": 0
+    },
+    {
+      "kind": "code",
+      "refs_stored": 6,
+      "bytes_stored": 16797,
+      "refs_asked": 5,
+      "asked_share": 0.8333333333333334,
+      "asks": 21,
+      "hits": 15,
+      "returned_tokens": 9216,
+      "median_first_ask_s": 0
+    },
+    {
+      "kind": "diff",
+      "refs_stored": 6,
+      "bytes_stored": 17583,
+      "refs_asked": 5,
+      "asked_share": 0.8333333333333334,
+      "asks": 23,
+      "hits": 16,
+      "returned_tokens": 8328,
+      "median_first_ask_s": 920
+    },
+    {
+      "kind": "json",
+      "refs_stored": 7,
+      "bytes_stored": 20055,
+      "refs_asked": 5,
+      "asked_share": 0.7142857142857143,
+      "asks": 24,
+      "hits": 16,
+      "returned_tokens": 8227,
+      "median_first_ask_s": 0
+    }
+  ],
+  "unknown_kind": {
+    "kind": "unknown",
+    "refs_stored": 0,
+    "bytes_stored": 0,
+    "refs_asked": 0,
+    "asked_share": null,
+    "asks": 0,
+    "hits": 0,
+    "returned_tokens": 0,
+    "median_first_ask_s": null
+  },
+  "truncated": false,
+  "store_truncated": false
+}

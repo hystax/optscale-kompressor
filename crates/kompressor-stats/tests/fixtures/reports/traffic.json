@@ -1,0 +1,845 @@
+{
+  "tenant": "acme",
+  "from_ms": 1700524800000,
+  "to_ms": 1700697600000,
+  "bucket_ms": 2880000,
+  "requests": 317,
+  "classes": [
+    {
+      "class": "model",
+      "requests": 217,
+      "share": 0.6845425867507886,
+      "outcomes": {
+        "broken": 2,
+        "client_disconnect": 2,
+        "no_answer": 6,
+        "ok": 180,
+        "rate_limited": 14,
+        "server_error": 13
+      },
+      "expected": 180,
+      "client": 2,
+      "upstream": 35,
+      "prompt_tokens": 2798726,
+      "completion_tokens": 21456
+    },
+    {
+      "class": "keep_warm",
+      "requests": 84,
+      "share": 0.26498422712933756,
+      "outcomes": {
+        "ok": 78,
+        "server_error": 6
+      },
+      "expected": 78,
+      "client": 0,
+      "upstream": 6,
+      "prompt_tokens": 1405791,
+      "completion_tokens": 42
+    },
+    {
+      "class": "websocket",
+      "requests": 2,
+      "share": 0.006309148264984227,
+      "outcomes": {
+        "switching": 2
+      },
+      "expected": 2,
+      "client": 0,
+      "upstream": 0,
+      "prompt_tokens": 0,
+      "completion_tokens": 0
+    },
+    {
+      "class": "passthrough",
+      "requests": 14,
+      "share": 0.04416403785488959,
+      "outcomes": {
+        "not_modified": 4,
+        "ok": 4,
+        "redirect": 2,
+        "refused": 2,
+        "server_error": 2
+      },
+      "expected": 10,
+      "client": 2,
+      "upstream": 2,
+      "prompt_tokens": 0,
+      "completion_tokens": 0
+    }
+  ],
+  "naive_failures": 55,
+  "naive_error_share": 0.17350157728706625,
+  "real_failures": 41,
+  "real_error_share": 0.1362126245847176,
+  "client_failures": 4,
+  "noise": 8,
+  "noise_share": 0.025236593059936908,
+  "endpoints": [
+    {
+      "class": "model",
+      "upstream": "https://api.anthropic.com",
+      "api_family": "anthropic_messages",
+      "status": 200,
+      "outcome": "ok",
+      "kind": "expected",
+      "requests": 90,
+      "last_ms": 1700685708614
+    },
+    {
+      "class": "keep_warm",
+      "upstream": "https://api.anthropic.com",
+      "api_family": "anthropic_messages",
+      "status": 200,
+      "outcome": "ok",
+      "kind": "expected",
+      "requests": 39,
+      "last_ms": 1700685950723
+    },
+    {
+      "class": "model",
+      "upstream": "https://bedrock.example",
+      "api_family": "anthropic_messages",
+      "status": 200,
+      "outcome": "ok",
+      "kind": "expected",
+      "requests": 30,
+      "last_ms": 1700672505634
+    },
+    {
+      "class": "model",
+      "upstream": "https://openrouter.ai",
+      "api_family": "openai_responses",
+      "status": 200,
+      "outcome": "ok",
+      "kind": "expected",
+      "requests": 30,
+      "last_ms": 1700659297344
+    },
+    {
+      "class": "model",
+      "upstream": "https://api.openai.com",
+      "api_family": "openai_chat",
+      "status": 200,
+      "outcome": "ok",
+      "kind": "expected",
+      "requests": 30,
+      "last_ms": 1700646103422
+    },
+    {
+      "class": "keep_warm",
+      "upstream": "https://bedrock.example",
+      "api_family": "anthropic_messages",
+      "status": 200,
+      "outcome": "ok",
+      "kind": "expected",
+      "requests": 13,
+      "last_ms": 1700672748257
+    },
+    {
+      "class": "keep_warm",
+      "upstream": "https://openrouter.ai",
+      "api_family": "openai_responses",
+      "status": 200,
+      "outcome": "ok",
+      "kind": "expected",
+      "requests": 13,
+      "last_ms": 1700659539376
+    },
+    {
+      "class": "keep_warm",
+      "upstream": "https://api.openai.com",
+      "api_family": "openai_chat",
+      "status": 200,
+      "outcome": "ok",
+      "kind": "expected",
+      "requests": 13,
+      "last_ms": 1700646345192
+    },
+    {
+      "class": "model",
+      "upstream": "https://api.openai.com",
+      "api_family": "openai_chat",
+      "status": 429,
+      "outcome": "rate_limited",
+      "kind": "upstream",
+      "requests": 8,
+      "last_ms": 1700661699023
+    },
+    {
+      "class": "model",
+      "upstream": "https://api.openai.com",
+      "api_family": "openai_chat",
+      "status": 503,
+      "outcome": "server_error",
+      "kind": "upstream",
+      "requests": 7,
+      "last_ms": 1700661710023
+    },
+    {
+      "class": "model",
+      "upstream": "https://api.openai.com",
+      "api_family": "openai_chat",
+      "status": null,
+      "outcome": "no_answer",
+      "kind": "upstream",
+      "requests": 6,
+      "last_ms": 1700661688023
+    },
+    {
+      "class": "model",
+      "upstream": "https://api.anthropic.com",
+      "api_family": "anthropic_messages",
+      "status": 429,
+      "outcome": "rate_limited",
+      "kind": "upstream",
+      "requests": 4,
+      "last_ms": 1700685160664
+    },
+    {
+      "class": "passthrough",
+      "upstream": "https://api.anthropic.com",
+      "api_family": "passthrough",
+      "status": 200,
+      "outcome": "ok",
+      "kind": "expected",
+      "requests": 4,
+      "last_ms": 1700631300003
+    },
+    {
+      "class": "passthrough",
+      "upstream": "https://api.anthropic.com",
+      "api_family": "passthrough",
+      "status": 304,
+      "outcome": "not_modified",
+      "kind": "expected",
+      "requests": 4,
+      "last_ms": 1700630040003
+    },
+    {
+      "class": "keep_warm",
+      "upstream": "https://api.anthropic.com",
+      "api_family": "anthropic_messages",
+      "status": 529,
+      "outcome": "server_error",
+      "kind": "upstream",
+      "requests": 3,
+      "last_ms": 1700686190723
+    },
+    {
+      "class": "model",
+      "upstream": "https://bedrock.example",
+      "api_family": "anthropic_messages",
+      "status": 529,
+      "outcome": "server_error",
+      "kind": "upstream",
+      "requests": 2,
+      "last_ms": 1700671958604
+    },
+    {
+      "class": "model",
+      "upstream": "https://api.anthropic.com",
+      "api_family": "anthropic_messages",
+      "status": 200,
+      "outcome": "broken",
+      "kind": "upstream",
+      "requests": 2,
+      "last_ms": 1700668860041
+    },
+    {
+      "class": "model",
+      "upstream": "https://api.anthropic.com",
+      "api_family": "anthropic_messages",
+      "status": 200,
+      "outcome": "client_disconnect",
+      "kind": "client",
+      "requests": 2,
+      "last_ms": 1700668800041
+    },
+    {
+      "class": "model",
+      "upstream": "https://openrouter.ai",
+      "api_family": "openai_responses",
+      "status": 429,
+      "outcome": "rate_limited",
+      "kind": "upstream",
+      "requests": 2,
+      "last_ms": 1700658747417
+    },
+    {
+      "class": "model",
+      "upstream": "https://api.openai.com",
+      "api_family": "openai_chat",
+      "status": 529,
+      "outcome": "server_error",
+      "kind": "upstream",
+      "requests": 2,
+      "last_ms": 1700645553338
+    },
+    {
+      "class": "websocket",
+      "upstream": "https://api.anthropic.com",
+      "api_family": "passthrough",
+      "status": 101,
+      "outcome": "switching",
+      "kind": "expected",
+      "requests": 2,
+      "last_ms": 1700643600017
+    },
+    {
+      "class": "passthrough",
+      "upstream": "https://api.anthropic.com",
+      "api_family": "passthrough",
+      "status": 500,
+      "outcome": "server_error",
+      "kind": "upstream",
+      "requests": 2,
+      "last_ms": 1700631720003
+    },
+    {
+      "class": "passthrough",
+      "upstream": "https://api.anthropic.com",
+      "api_family": "passthrough",
+      "status": 404,
+      "outcome": "refused",
+      "kind": "client",
+      "requests": 2,
+      "last_ms": 1700630880003
+    },
+    {
+      "class": "passthrough",
+      "upstream": "https://api.anthropic.com",
+      "api_family": "passthrough",
+      "status": 302,
+      "outcome": "redirect",
+      "kind": "expected",
+      "requests": 2,
+      "last_ms": 1700630460003
+    },
+    {
+      "class": "model",
+      "upstream": "https://api.anthropic.com",
+      "api_family": "anthropic_messages",
+      "status": 529,
+      "outcome": "server_error",
+      "kind": "upstream",
+      "requests": 2,
+      "last_ms": 1700619148581
+    },
+    {
+      "class": "keep_warm",
+      "upstream": "https://bedrock.example",
+      "api_family": "anthropic_messages",
+      "status": 529,
+      "outcome": "server_error",
+      "kind": "upstream",
+      "requests": 1,
+      "last_ms": 1700672988257
+    },
+    {
+      "class": "keep_warm",
+      "upstream": "https://openrouter.ai",
+      "api_family": "openai_responses",
+      "status": 529,
+      "outcome": "server_error",
+      "kind": "upstream",
+      "requests": 1,
+      "last_ms": 1700659779376
+    },
+    {
+      "class": "keep_warm",
+      "upstream": "https://api.openai.com",
+      "api_family": "openai_chat",
+      "status": 529,
+      "outcome": "server_error",
+      "kind": "upstream",
+      "requests": 1,
+      "last_ms": 1700646585192
+    }
+  ],
+  "endpoints_total": 28,
+  "errors": [
+    {
+      "message": "rate limited, retry in # s",
+      "outcome": "rate_limited",
+      "requests": 8,
+      "last_ms": 1700661699023
+    },
+    {
+      "message": "service unavailable",
+      "outcome": "server_error",
+      "requests": 7,
+      "last_ms": 1700661710023
+    },
+    {
+      "message": "overloaded_error",
+      "outcome": "server_error",
+      "requests": 6,
+      "last_ms": 1700686190723
+    },
+    {
+      "message": "upstream error, request req_#",
+      "outcome": "rate_limited",
+      "requests": 6,
+      "last_ms": 1700685160664
+    },
+    {
+      "message": "upstream error, request req_#",
+      "outcome": "server_error",
+      "requests": 6,
+      "last_ms": 1700671958604
+    },
+    {
+      "message": "connection reset by peer",
+      "outcome": "no_answer",
+      "requests": 6,
+      "last_ms": 1700661688023
+    },
+    {
+      "message": "stream ended early",
+      "outcome": "broken",
+      "requests": 2,
+      "last_ms": 1700668860041
+    },
+    {
+      "message": "client disconnected after # events",
+      "outcome": "client_disconnect",
+      "requests": 2,
+      "last_ms": 1700668800041
+    }
+  ],
+  "timeline": [
+    {
+      "bucket_ms": 1700524800000,
+      "model": 7,
+      "keep_warm": 4,
+      "websocket": 0,
+      "passthrough": 0,
+      "client": 0,
+      "upstream": 0
+    },
+    {
+      "bucket_ms": 1700527680000,
+      "model": 1,
+      "keep_warm": 1,
+      "websocket": 0,
+      "passthrough": 0,
+      "client": 0,
+      "upstream": 0
+    },
+    {
+      "bucket_ms": 1700530560000,
+      "model": 8,
+      "keep_warm": 0,
+      "websocket": 0,
+      "passthrough": 0,
+      "client": 0,
+      "upstream": 1
+    },
+    {
+      "bucket_ms": 1700533440000,
+      "model": 0,
+      "keep_warm": 2,
+      "websocket": 0,
+      "passthrough": 0,
+      "client": 0,
+      "upstream": 0
+    },
+    {
+      "bucket_ms": 1700536320000,
+      "model": 4,
+      "keep_warm": 2,
+      "websocket": 0,
+      "passthrough": 0,
+      "client": 0,
+      "upstream": 0
+    },
+    {
+      "bucket_ms": 1700539200000,
+      "model": 4,
+      "keep_warm": 3,
+      "websocket": 0,
+      "passthrough": 0,
+      "client": 0,
+      "upstream": 0
+    },
+    {
+      "bucket_ms": 1700542080000,
+      "model": 0,
+      "keep_warm": 0,
+      "websocket": 0,
+      "passthrough": 6,
+      "client": 1,
+      "upstream": 0
+    },
+    {
+      "bucket_ms": 1700544960000,
+      "model": 8,
+      "keep_warm": 2,
+      "websocket": 0,
+      "passthrough": 1,
+      "client": 0,
+      "upstream": 2
+    },
+    {
+      "bucket_ms": 1700550720000,
+      "model": 7,
+      "keep_warm": 4,
+      "websocket": 0,
+      "passthrough": 0,
+      "client": 0,
+      "upstream": 0
+    },
+    {
+      "bucket_ms": 1700553600000,
+      "model": 1,
+      "keep_warm": 1,
+      "websocket": 0,
+      "passthrough": 0,
+      "client": 0,
+      "upstream": 0
+    },
+    {
+      "bucket_ms": 1700556480000,
+      "model": 7,
+      "keep_warm": 0,
+      "websocket": 1,
+      "passthrough": 0,
+      "client": 0,
+      "upstream": 1
+    },
+    {
+      "bucket_ms": 1700559360000,
+      "model": 1,
+      "keep_warm": 2,
+      "websocket": 0,
+      "passthrough": 0,
+      "client": 0,
+      "upstream": 0
+    },
+    {
+      "bucket_ms": 1700562240000,
+      "model": 4,
+      "keep_warm": 0,
+      "websocket": 0,
+      "passthrough": 0,
+      "client": 0,
+      "upstream": 0
+    },
+    {
+      "bucket_ms": 1700565120000,
+      "model": 4,
+      "keep_warm": 5,
+      "websocket": 0,
+      "passthrough": 0,
+      "client": 0,
+      "upstream": 0
+    },
+    {
+      "bucket_ms": 1700570880000,
+      "model": 8,
+      "keep_warm": 2,
+      "websocket": 0,
+      "passthrough": 0,
+      "client": 0,
+      "upstream": 1
+    },
+    {
+      "bucket_ms": 1700573760000,
+      "model": 10,
+      "keep_warm": 0,
+      "websocket": 0,
+      "passthrough": 0,
+      "client": 0,
+      "upstream": 10
+    },
+    {
+      "bucket_ms": 1700576640000,
+      "model": 6,
+      "keep_warm": 3,
+      "websocket": 0,
+      "passthrough": 0,
+      "client": 0,
+      "upstream": 0
+    },
+    {
+      "bucket_ms": 1700579520000,
+      "model": 2,
+      "keep_warm": 2,
+      "websocket": 0,
+      "passthrough": 0,
+      "client": 0,
+      "upstream": 0
+    },
+    {
+      "bucket_ms": 1700582400000,
+      "model": 4,
+      "keep_warm": 0,
+      "websocket": 0,
+      "passthrough": 0,
+      "client": 1,
+      "upstream": 1
+    },
+    {
+      "bucket_ms": 1700585280000,
+      "model": 6,
+      "keep_warm": 2,
+      "websocket": 0,
+      "passthrough": 0,
+      "client": 0,
+      "upstream": 1
+    },
+    {
+      "bucket_ms": 1700588160000,
+      "model": 1,
+      "keep_warm": 0,
+      "websocket": 0,
+      "passthrough": 0,
+      "client": 0,
+      "upstream": 0
+    },
+    {
+      "bucket_ms": 1700591040000,
+      "model": 7,
+      "keep_warm": 5,
+      "websocket": 0,
+      "passthrough": 0,
+      "client": 0,
+      "upstream": 0
+    },
+    {
+      "bucket_ms": 1700596800000,
+      "model": 8,
+      "keep_warm": 1,
+      "websocket": 0,
+      "passthrough": 0,
+      "client": 0,
+      "upstream": 1
+    },
+    {
+      "bucket_ms": 1700599680000,
+      "model": 0,
+      "keep_warm": 1,
+      "websocket": 0,
+      "passthrough": 0,
+      "client": 0,
+      "upstream": 0
+    },
+    {
+      "bucket_ms": 1700611200000,
+      "model": 7,
+      "keep_warm": 4,
+      "websocket": 0,
+      "passthrough": 0,
+      "client": 0,
+      "upstream": 0
+    },
+    {
+      "bucket_ms": 1700614080000,
+      "model": 1,
+      "keep_warm": 1,
+      "websocket": 0,
+      "passthrough": 0,
+      "client": 0,
+      "upstream": 0
+    },
+    {
+      "bucket_ms": 1700616960000,
+      "model": 8,
+      "keep_warm": 0,
+      "websocket": 0,
+      "passthrough": 0,
+      "client": 0,
+      "upstream": 1
+    },
+    {
+      "bucket_ms": 1700619840000,
+      "model": 0,
+      "keep_warm": 2,
+      "websocket": 0,
+      "passthrough": 0,
+      "client": 0,
+      "upstream": 1
+    },
+    {
+      "bucket_ms": 1700622720000,
+      "model": 4,
+      "keep_warm": 2,
+      "websocket": 0,
+      "passthrough": 0,
+      "client": 0,
+      "upstream": 0
+    },
+    {
+      "bucket_ms": 1700625600000,
+      "model": 4,
+      "keep_warm": 3,
+      "websocket": 0,
+      "passthrough": 0,
+      "client": 0,
+      "upstream": 0
+    },
+    {
+      "bucket_ms": 1700628480000,
+      "model": 0,
+      "keep_warm": 0,
+      "websocket": 0,
+      "passthrough": 6,
+      "client": 1,
+      "upstream": 0
+    },
+    {
+      "bucket_ms": 1700631360000,
+      "model": 8,
+      "keep_warm": 2,
+      "websocket": 0,
+      "passthrough": 1,
+      "client": 0,
+      "upstream": 3
+    },
+    {
+      "bucket_ms": 1700637120000,
+      "model": 7,
+      "keep_warm": 4,
+      "websocket": 0,
+      "passthrough": 0,
+      "client": 0,
+      "upstream": 0
+    },
+    {
+      "bucket_ms": 1700640000000,
+      "model": 1,
+      "keep_warm": 1,
+      "websocket": 0,
+      "passthrough": 0,
+      "client": 0,
+      "upstream": 0
+    },
+    {
+      "bucket_ms": 1700642880000,
+      "model": 7,
+      "keep_warm": 0,
+      "websocket": 1,
+      "passthrough": 0,
+      "client": 0,
+      "upstream": 1
+    },
+    {
+      "bucket_ms": 1700645760000,
+      "model": 1,
+      "keep_warm": 2,
+      "websocket": 0,
+      "passthrough": 0,
+      "client": 0,
+      "upstream": 1
+    },
+    {
+      "bucket_ms": 1700648640000,
+      "model": 4,
+      "keep_warm": 0,
+      "websocket": 0,
+      "passthrough": 0,
+      "client": 0,
+      "upstream": 0
+    },
+    {
+      "bucket_ms": 1700651520000,
+      "model": 4,
+      "keep_warm": 5,
+      "websocket": 0,
+      "passthrough": 0,
+      "client": 0,
+      "upstream": 0
+    },
+    {
+      "bucket_ms": 1700657280000,
+      "model": 8,
+      "keep_warm": 2,
+      "websocket": 0,
+      "passthrough": 0,
+      "client": 0,
+      "upstream": 2
+    },
+    {
+      "bucket_ms": 1700660160000,
+      "model": 11,
+      "keep_warm": 0,
+      "websocket": 0,
+      "passthrough": 0,
+      "client": 0,
+      "upstream": 11
+    },
+    {
+      "bucket_ms": 1700663040000,
+      "model": 6,
+      "keep_warm": 3,
+      "websocket": 0,
+      "passthrough": 0,
+      "client": 0,
+      "upstream": 0
+    },
+    {
+      "bucket_ms": 1700665920000,
+      "model": 2,
+      "keep_warm": 2,
+      "websocket": 0,
+      "passthrough": 0,
+      "client": 0,
+      "upstream": 0
+    },
+    {
+      "bucket_ms": 1700668800000,
+      "model": 4,
+      "keep_warm": 0,
+      "websocket": 0,
+      "passthrough": 0,
+      "client": 1,
+      "upstream": 1
+    },
+    {
+      "bucket_ms": 1700671680000,
+      "model": 6,
+      "keep_warm": 2,
+      "websocket": 0,
+      "passthrough": 0,
+      "client": 0,
+      "upstream": 2
+    },
+    {
+      "bucket_ms": 1700674560000,
+      "model": 1,
+      "keep_warm": 0,
+      "websocket": 0,
+      "passthrough": 0,
+      "client": 0,
+      "upstream": 0
+    },
+    {
+      "bucket_ms": 1700677440000,
+      "model": 7,
+      "keep_warm": 5,
+      "websocket": 0,
+      "passthrough": 0,
+      "client": 0,
+      "upstream": 0
+    },
+    {
+      "bucket_ms": 1700683200000,
+      "model": 8,
+      "keep_warm": 1,
+      "websocket": 0,
+      "passthrough": 0,
+      "client": 0,
+      "upstream": 1
+    },
+    {
+      "bucket_ms": 1700686080000,
+      "model": 0,
+      "keep_warm": 1,
+      "websocket": 0,
+      "passthrough": 0,
+      "client": 0,
+      "upstream": 1
+    }
+  ]
+}

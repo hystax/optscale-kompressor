@@ -1,0 +1,14 @@
+One row per conversation: turns, pings, cache use, cost, engine credit and retrieval debit
+
+Usage: kompressor stats conversations [OPTIONS]
+
+Options:
+      --limit <LIMIT>       Rows to print [default: 20]
+      --sort <SORT>         cost, turns, saved (least net saving first) or recent [default: cost] [possible values: cost, turns, saved, recent]
+      --stats <STATS_PATH>  Statistics database to read. Defaults to the configured stats path
+      --config <CONFIG>     Configuration to take the stats path from. Without it the usual search path and `KOMPRESSOR__*` environment apply, so this reads the database the server it is asked about is writing
+      --tenant <TENANT>     [default: ""]
+      --from <FROM>         Window start: epoch milliseconds, YYYY-MM-DD, or a span like 7d
+      --to <TO>             Window end, same spellings. The default window is all of time
+      --format <FORMAT>     table or json [default: table] [possible values: table, json]
+  -h, --help                Print help
