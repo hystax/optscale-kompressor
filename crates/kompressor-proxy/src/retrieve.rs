@@ -16,7 +16,7 @@ use std::sync::Arc;
 use serde_json::{Value, json};
 
 use kompressor_core::auth::Identity;
-use kompressor_core::retrieve::{RangeParse, RetrieveRange};
+use kompressor_core::retrieve::{RangeParse, RetrieveRange, Retrieved};
 use kompressor_core::{AppCore, RequestInfo};
 use kompressor_engine::estimate_tokens;
 use kompressor_engine::refs::RefId;
@@ -68,6 +68,29 @@ impl Budget {
         self.rounds += 1;
         self.tokens = self.tokens.saturating_add(tokens);
     }
+}
+
+/// One answer, built and measured but not yet filed. Holds the read it was
+/// built from, so filing records what was delivered.
+pub struct Measured {
+    text: String,
+    tokens: u32,
+    filing: Option<Filing>,
+    began: std::time::Instant,
+}
+
+impl Measured {
+    /// What the next round would cost in tokens.
+    pub fn tokens(&self) -> u32 {
+        self.tokens
+    }
+}
+
+/// The store read behind an answer, to be filed once the budget accepts it.
+struct Filing {
+    handle: String,
+    result: Retrieved,
+    status: Option<RangeParse>,
 }
 
 /// Runs retrieve calls for one request.
@@ -124,14 +147,78 @@ impl Retriever {
     }
 
     /// Answer one call, returning the tool-result payload and what it costs the
-    /// next round in tokens.
+    /// next round in tokens. Measures and files in one step, for a caller with
+    /// no budget to consult first.
     pub fn answer(&self, call: &ModelToolCall) -> (String, u32) {
+        let measured = self.measure(call);
+        self.commit(measured)
+    }
+
+    /// Build the answer to one call and what it costs the next round, without
+    /// filing anything: no success, no retention refresh, no promotion demand.
+    /// The fragment is read once, here; the budget decides on the returned
+    /// cost. An accepted answer is then passed to [`Retriever::commit`], which
+    /// files the very read that was measured. A rejected one is filed by
+    /// [`Retriever::refuse`] instead, so it never reads as a delivered retrieval.
+    pub fn measure(&self, call: &ModelToolCall) -> Measured {
         let began = std::time::Instant::now();
-        let payload = self.result_for(call);
+        let mut filing = None;
+        let payload = self.result_for(call, &mut filing);
         let text = payload.to_string();
         let tokens = estimate_tokens(&text, "tool");
+        Measured {
+            text,
+            tokens,
+            filing,
+            began,
+        }
+    }
+
+    /// File the retrieval of an answer the budget accepted: the retrieval
+    /// itself, retention refresh, and promotion demand, all from the read that
+    /// `measure` made. Returns what the model is sent and what it costs.
+    pub fn commit(&self, measured: Measured) -> (String, u32) {
+        let Measured {
+            text,
+            tokens,
+            filing,
+            began,
+        } = measured;
+        if let Some(filing) = filing {
+            self.core.file_retrieval(
+                &self.identity,
+                &filing.handle,
+                &filing.result,
+                &self.request_info(),
+                Surface::Proxy,
+                filing.status,
+            );
+            // Filed against the conversation. A *second* fetch from a different
+            // request is what makes the engine keep this content inline: the
+            // round that answers a retrieval never reaches the client's
+            // history, so a handle wanted across turns is asked for again and
+            // again, while one fetched once is simply a fragment the model
+            // happened to need.
+            if let (true, Some(conversation), Some(id)) = (
+                filing.result.found,
+                self.conversation,
+                RefId::parse(&filing.handle),
+            ) {
+                self.prefixes
+                    .record_retrieved(conversation, &self.request_id, &[id]);
+            }
+        }
         self.measured(began);
         (text, tokens)
+    }
+
+    fn request_info(&self) -> RequestInfo<'_> {
+        RequestInfo {
+            request_id: &self.request_id,
+            api_family: Some(&self.api_family),
+            model: self.model.as_deref(),
+            provider: None,
+        }
     }
 
     /// Answer a call the budget will not pay for.
@@ -184,7 +271,9 @@ impl Retriever {
         (text, tokens)
     }
 
-    fn result_for(&self, call: &ModelToolCall) -> Value {
+    /// The payload for one call. When the call reaches the store, `filing` is
+    /// set to the read it was built from, so that `commit` files exactly that.
+    fn result_for(&self, call: &ModelToolCall, filing: &mut Option<Filing>) -> Value {
         let Some(arguments) = arguments_object(&call.arguments) else {
             return json!({
                 "found": false,
@@ -233,19 +322,12 @@ impl Retriever {
             }
         };
 
-        let got = self.core.retrieve_as(
-            &self.identity,
-            handle,
-            range.as_ref(),
+        let got = self.core.preview(&self.identity, handle, range.as_ref());
+        *filing = Some(Filing {
+            handle: handle.to_string(),
+            result: got.clone(),
             status,
-            &RequestInfo {
-                request_id: &self.request_id,
-                api_family: Some(&self.api_family),
-                model: self.model.as_deref(),
-                provider: None,
-            },
-            Surface::Proxy,
-        );
+        });
 
         if !got.found {
             return json!({
@@ -254,15 +336,6 @@ impl Retriever {
                 "expired": got.expired,
                 "hint": got.miss_hint(),
             });
-        }
-        // Filed against the conversation. A *second* fetch from a different
-        // request is what makes the engine keep this content inline: the round
-        // that answers a retrieval never reaches the client's history, so a
-        // handle wanted across turns is asked for again and again, while one
-        // fetched once is simply a fragment the model happened to need.
-        if let (Some(conversation), Some(id)) = (self.conversation, RefId::parse(handle)) {
-            self.prefixes
-                .record_retrieved(conversation, &self.request_id, &[id]);
         }
         let mut payload = json!({
             "found": true,
@@ -624,6 +697,88 @@ pub(crate) mod tests {
         assert_eq!(filed.len(), 1);
         assert!(filed[0].withheld);
         assert_eq!(filed[0].reference, "");
+    }
+
+    /// An answer the budget rejects is measured, refused, and filed once as a
+    /// refusal. Measuring it must not also file a successful retrieval, which
+    /// would inflate the hit count and, through the prefix tracker, could
+    /// promote a fragment the model never received.
+    #[test]
+    fn a_measured_answer_the_budget_refuses_is_filed_only_as_a_refusal() {
+        let (retriever, events, handle) = holding_lines(200);
+        let tokens = retriever.measure(&call(json!({"ref": handle}))).tokens();
+        assert!(
+            tokens > 1,
+            "the fragment is larger than a one-token allowance"
+        );
+        retriever.refuse(&call(json!({"ref": handle})));
+
+        let filed: Vec<_> = events
+            .drain()
+            .into_iter()
+            .filter_map(|event| match event {
+                kompressor_stats::events::Event::Retrieval(e) => Some(e),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(filed.len(), 1, "one refusal and no delivered retrieval");
+        assert!(filed[0].withheld);
+        assert!(!filed[0].found, "a refused answer must not read as a hit");
+    }
+
+    /// A fragment that has expired is read once, so it is filed once, as
+    /// expired, and the model is told the same. Measuring and filing used to
+    /// read it twice: the first read deleted it, and the second found nothing
+    /// and filed a plain miss.
+    #[test]
+    fn an_expired_fragment_is_filed_once_as_expired() {
+        use kompressor_store::ManualClock;
+        use kompressor_store::types::{PutMeta, RefStore, Tenant};
+
+        let clock = ManualClock::at(1_000);
+        let store = MemoryRefStore::new().with_clock(clock.clock());
+        let fragment = "alpha one\nbravo two";
+        let id = kompressor_engine::refs::ref_for(fragment);
+        store
+            .put_many(
+                &Tenant::new(""),
+                &[(id, fragment.to_string())],
+                &PutMeta::new(kompressor_engine::types::Kind::Text).with_ttl(10),
+            )
+            .unwrap();
+        clock.advance(3_600);
+
+        let (sink, events) = kompressor_stats::writer::capturing_sink(64);
+        let core = AppCore::new(Config::default(), Arc::new(store), sink);
+        let retriever = Retriever::new(
+            Arc::new(core),
+            Identity::anonymous(),
+            "req-1".into(),
+            "openai_chat".into(),
+            None,
+            std::sync::Arc::new(crate::prefixcache::PrefixTracker::new(
+                std::time::Duration::ZERO,
+            )),
+            Some(1),
+        );
+
+        let measured = retriever.measure(&call(json!({"ref": id.to_string()})));
+        let (payload, _) = retriever.commit(measured);
+        let parsed: Value = serde_json::from_str(&payload).unwrap();
+        assert_eq!(parsed["found"], false);
+        assert_eq!(parsed["expired"], true);
+
+        let filed: Vec<_> = events
+            .drain()
+            .into_iter()
+            .filter_map(|event| match event {
+                kompressor_stats::events::Event::Retrieval(e) => Some(e),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(filed.len(), 1, "one filing for the one read");
+        assert!(filed[0].expired, "filed as expired, not as a plain miss");
+        assert!(!filed[0].found);
     }
 
     #[test]

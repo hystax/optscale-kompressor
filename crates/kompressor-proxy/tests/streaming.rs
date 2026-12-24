@@ -193,6 +193,37 @@ async fn the_retrieve_loop_runs_on_a_streamed_openai_chat_response() {
     );
 }
 
+/// A streamed fragment the budget refuses is filed once, as withheld, and the
+/// client still gets the answer: the same single row the buffered path files.
+#[tokio::test]
+async fn a_streamed_fragment_the_budget_refuses_is_filed_once_as_withheld() {
+    let harness = Harness::with(|config| config.proxy.retrieve_max_tokens_per_request = 1).await;
+    mount_stream(&harness, CHAT_ASKS, CHAT_ANSWERS).await;
+
+    let reply = harness
+        .post(
+            "/v1/chat/completions",
+            &streaming(chat_body(&log_payload(400))),
+        )
+        .await;
+    assert_eq!(reply.status, 200);
+    assert!(reply.text().contains("filled."), "{}", reply.text());
+
+    let filed: Vec<_> = harness
+        .events
+        .drain()
+        .into_iter()
+        .filter_map(|event| match event {
+            kompressor_stats::events::Event::Retrieval(e) => Some(e),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(filed.len(), 1, "one call, one row: {filed:?}");
+    assert!(filed[0].withheld, "filed as a refusal");
+    assert!(!filed[0].found, "a refused answer does not read as a hit");
+    assert_eq!(filed[0].returned_tokens, 0);
+}
+
 #[tokio::test]
 async fn the_retrieve_loop_runs_on_a_streamed_anthropic_response_and_starts_one_message_only() {
     let harness = Harness::new().await;

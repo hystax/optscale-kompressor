@@ -558,6 +558,93 @@ async fn a_fragment_fetched_in_two_turns_is_shipped_whole_in_the_third() {
     );
 }
 
+/// The prompt a request carries before its tool definitions. The definition
+/// itself holds an example handle, so a stub that scans the whole body finds a
+/// handle that was never elided.
+fn conversation_of(text: &str) -> String {
+    match text.find(r#""tools""#) {
+        Some(at) => text[..at].to_string(),
+        None => text.to_string(),
+    }
+}
+
+/// The retrieval rows the proxy filed, as the statistics sink captured them.
+fn filed_retrievals(
+    events: &kompressor_stats::writer::CapturedEvents,
+) -> Vec<kompressor_stats::events::RetrievalEvent> {
+    events
+        .drain()
+        .into_iter()
+        .filter_map(|event| match event {
+            kompressor_stats::events::Event::Retrieval(e) => Some(e),
+            _ => None,
+        })
+        .collect()
+}
+
+/// A fragment the budget refuses is filed once, as withheld. Filing the answer
+/// as a delivered retrieval before the budget had decided wrote a second row
+/// for the same call.
+#[tokio::test]
+async fn a_fragment_the_budget_refuses_is_filed_once_as_withheld() {
+    let harness = Harness::with(|config| config.proxy.retrieve_max_tokens_per_request = 1).await;
+    mount_one_round(&harness, chat_asks, chat_answer).await;
+
+    let reply = harness
+        .post("/v1/chat/completions", &chat_body(&log_payload(400)))
+        .await;
+    assert_eq!(reply.status, 200);
+    assert_eq!(reply.json()["choices"][0]["message"]["content"], ANSWER);
+
+    let filed = filed_retrievals(&harness.events);
+    assert_eq!(filed.len(), 1, "one call, one row: {filed:?}");
+    assert!(filed[0].withheld, "filed as a refusal");
+    assert!(!filed[0].found, "a refused answer does not read as a hit");
+    assert_eq!(filed[0].returned_tokens, 0);
+}
+
+/// Two requests whose fetches were refused do not earn a promotion. A refused
+/// fragment was never delivered, so it must not count as a fetch: otherwise the
+/// third request ships the log whole although the model never received it.
+#[tokio::test]
+async fn two_refused_fetches_do_not_promote_the_fragment() {
+    let harness = Harness::with(|config| config.proxy.retrieve_max_tokens_per_request = 1).await;
+    Mock::given(any())
+        .respond_with(move |request: &Request| {
+            let text = body_text(request);
+            match (round_of(&text), first_handle(&conversation_of(&text))) {
+                (0, Some(handle)) => ResponseTemplate::new(200).set_body_json(chat_asks(&handle)),
+                _ => ResponseTemplate::new(200).set_body_json(chat_answer()),
+            }
+        })
+        .mount(&harness.server)
+        .await;
+
+    let body = chat_body(&log_payload(400));
+    for _ in 0..2 {
+        assert_eq!(
+            harness.post("/v1/chat/completions", &body).await.status,
+            200
+        );
+    }
+    let before = harness.upstream_json().await.len();
+
+    assert_eq!(
+        harness.post("/v1/chat/completions", &body).await.status,
+        200
+    );
+    let rounds = harness.upstream_json().await;
+    let first_of_third = rounds[before].to_string();
+    assert!(
+        first_handle(&conversation_of(&first_of_third)).is_some(),
+        "the log is still elided, because nothing was delivered to earn a promotion"
+    );
+    assert!(
+        first_of_third.matches("heartbeat seq=").count() < 100,
+        "and it does not ship whole"
+    );
+}
+
 /// The control. A promotion belongs to the conversation that earned it: another
 /// conversation carrying the same bytes still gets the compression. Without
 /// this, the test above would pass for an engine that simply stopped eliding
