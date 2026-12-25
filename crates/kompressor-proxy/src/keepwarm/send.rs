@@ -90,11 +90,10 @@ pub(super) async fn send(state: &ProxyState, ping: &mut Ping, sent: u32) -> Outc
         ping.fall_back_to_one();
         began = Instant::now();
         result = post(state, ping, &headers).await;
-        // Refused again, it was not the budget the upstream objected to, and
-        // the other conversations there have learned nothing.
-        if !result
+        // Only a successful retry confirms that changing the budget helped.
+        if result
             .as_ref()
-            .is_ok_and(|response| response.status() == http::StatusCode::BAD_REQUEST)
+            .is_ok_and(|response| response.status().is_success())
         {
             state.keepwarm.refuse_zero(&ping.upstream, began);
         }

@@ -117,10 +117,10 @@ def printable_cmd(cmd_str, api_key=""):
     command verbatim, and a virtual key need not look like `sk-...` at all, so
     the exact value is removed as well as anything secret-shaped.
     """
-    text = redact(cmd_str)
-    if api_key and len(api_key) >= 8:
-        text = text.replace(api_key, "REDACTED")
-    return text
+    # Match first, before a pattern can hide just part of a compound key.
+    if api_key:
+        cmd_str = cmd_str.replace(api_key, "REDACTED")
+    return redact(cmd_str)
 
 
 def redact_file(path):
@@ -737,7 +737,7 @@ def harbor_run(krs, cfg):
     agent_base = (krs.agent_base.rstrip("/").removesuffix("/v1")
                   if cfg.provider == "anthropic" else krs.agent_base)
     print(f"  agent  -> {cfg.provider} base_url={agent_base}  "
-          f"key=...{cfg.api_key[-6:]}  model={cfg.model}")
+          f"model={cfg.model}")
     # From the effective config, not from `cfg`: this line hardcoded "auto" and
     # so contradicted a run that had deliberately set something else --
     # printing `retrieve_tool=auto` while the proxy was running `always`, on the
@@ -2112,7 +2112,8 @@ def main():
         "stamp": cfg.stamp,
         "tool": "kompressor-rs",
         "provenance": provenance,
-        "config": {k: v for k, v in vars(cfg).items() if k != "api_key"},
+        "config": {k: printable_cmd(v, cfg.api_key) if k == "harbor_cmd" else v
+                   for k, v in vars(cfg).items() if k != "api_key"},
         "effective_config_toml": effective,
         "server_config": server_config,
         "agent_base_url": krs.agent_base,
@@ -2158,7 +2159,11 @@ def self_test():
     shaped = "sk-ant-" + "a1B2" * 8
     check("a secret-shaped key is not shown in the command",
           printable_cmd(f"harbor run --ae ANTHROPIC_API_KEY={shaped} -m x", shaped),
-          "harbor run --ae ANTHROPIC_API_KEY=sk-ant-REDACTED -m x")
+          "harbor run --ae ANTHROPIC_API_KEY=REDACTED -m x")
+    for key in ("vk_123", f"{shaped}.private"):
+        check("the entire virtual key is hidden",
+              printable_cmd(f"harbor run --ae OPENAI_API_KEY={key}", key),
+              "harbor run --ae OPENAI_API_KEY=REDACTED")
     check("a key of no known shape is not shown either",
           printable_cmd("harbor run --ae OPENAI_API_KEY=vk_0123456789abcdef", "vk_0123456789abcdef"),
           "harbor run --ae OPENAI_API_KEY=REDACTED")

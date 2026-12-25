@@ -64,7 +64,7 @@
 //! 400. The guide does not say which platforms take it, and the upstream here
 //! may be a gateway in front of any of them, so it is found out: the refused
 //! ping goes again for one token in the same slot, because the entry would
-//! lapse before the next, and for an hour ([`ZERO_REFUSAL_MEMORY`]) no other
+//! lapse before the next. If that succeeds, for an hour ([`ZERO_REFUSAL_MEMORY`]) no other
 //! conversation on that upstream asks for zero.
 //! [`ProxyConfig::cache_keep_warm_zero_tokens`] turns zero off outright.
 //!

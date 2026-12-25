@@ -407,7 +407,7 @@ it does not take this shape. In `send`:
    entry is 270 s old at that moment; waiting for the next interval would let
    it lapse, which is the cost the feature exists to avoid.
 2. The timer stays at `One` for the rest of its wait.
-3. Record the refusal against the upstream name in
+3. If the retry succeeds, record the refusal against the upstream name in
    `KeepWarm::zero_refused: Mutex<HashMap<String, Instant>>`. For the next hour
    `ping_budget` answers `One` for that upstream, so a gateway that does not
    take zero costs one wasted request an hour, not one per conversation. The

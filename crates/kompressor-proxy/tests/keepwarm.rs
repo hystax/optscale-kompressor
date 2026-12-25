@@ -1075,29 +1075,38 @@ async fn a_ping_refused_for_another_reason_still_ends_the_wait() {
     }
 }
 
-/// A 400 to both budgets is about the request, not the budget: the wait ends,
-/// and the next conversation still asks for zero.
+/// A failed retry cannot establish whether the upstream accepts zero.
 #[tokio::test]
 async fn a_ping_refused_at_both_budgets_says_nothing_about_the_upstream() {
-    let harness = keeping_warm(3).await;
-    Mock::given(method("POST"))
-        .and(path("/v1/messages"))
-        .and(is_a_ping)
-        .respond_with(ResponseTemplate::new(400))
-        .up_to_n_times(2)
-        .with_priority(1)
-        .mount(&harness.server)
-        .await;
-    answering(&harness, "tool_use", 4000).await;
-    harness.post("/v1/messages", &conversation(1)).await;
-    tokio::time::sleep(INTERVAL * 3).await;
-    assert_eq!(budgets(&pings(&harness).await), [0, 1]);
+    for status in [400, 429, 503] {
+        let harness = keeping_warm(1).await;
+        Mock::given(method("POST"))
+            .and(path("/v1/messages"))
+            .and(body_partial_json(json!({"max_tokens": 0})))
+            .respond_with(ResponseTemplate::new(400))
+            .up_to_n_times(1)
+            .with_priority(1)
+            .mount(&harness.server)
+            .await;
+        Mock::given(method("POST"))
+            .and(path("/v1/messages"))
+            .and(body_partial_json(json!({"max_tokens": 1})))
+            .respond_with(ResponseTemplate::new(status))
+            .up_to_n_times(1)
+            .with_priority(1)
+            .mount(&harness.server)
+            .await;
+        answering(&harness, "tool_use", 4000).await;
+        harness.post("/v1/messages", &conversation(1)).await;
+        tokio::time::sleep(INTERVAL * 3).await;
+        assert_eq!(budgets(&pings(&harness).await), [0, 1]);
 
-    let mut other = conversation(1);
-    other["messages"][0]["content"] = json!("Run the linter.");
-    harness.post("/v1/messages", &other).await;
-    tokio::time::sleep(INTERVAL + INTERVAL / 2).await;
-    assert_eq!(budgets(&pings(&harness).await), [0, 1, 0]);
+        let mut other = conversation(1);
+        other["messages"][0]["content"] = json!("Run the linter.");
+        harness.post("/v1/messages", &other).await;
+        tokio::time::sleep(INTERVAL * 3).await;
+        assert_eq!(budgets(&pings(&harness).await), [0, 1, 0], "{status}");
+    }
 }
 
 /// Off, a ping is what it was before zero-token pings existed.

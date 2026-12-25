@@ -994,10 +994,20 @@ fn sweeping_leaves_unrelated_prefixed_files_alone() {
 #[test]
 fn only_old_scratch_directories_are_swept() {
     let dir = tempfile::tempdir().unwrap();
+    let stale = dir.path().join(format!("{SCRATCH_PREFIX}1-1"));
+    std::fs::create_dir(&stale).unwrap();
+    std::fs::write(stale.join("archive.partial"), b"partial").unwrap();
+    #[cfg(unix)]
+    File::open(&stale)
+        .unwrap()
+        .set_modified(UNIX_EPOCH)
+        .unwrap();
     let fresh = dir.path().join(format!("{SCRATCH_PREFIX}1-0"));
     std::fs::create_dir(&fresh).unwrap();
     std::fs::write(dir.path().join("stats.db"), b"keep").unwrap();
     remove_stale_scratch(dir.path());
+    #[cfg(unix)]
+    assert!(!stale.exists());
     assert!(fresh.exists(), "one a backup may still be using");
     assert!(dir.path().join("stats.db").exists());
     remove_stale_scratch(&dir.path().join("missing"));

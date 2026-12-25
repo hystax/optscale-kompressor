@@ -103,13 +103,16 @@ impl KeepWarm {
     /// attempt's pings and armed its own; the earlier attempt came back 1,174 s
     /// later to an expired entry and wrote 14,314 tokens again.
     pub fn cancel(&self, conversation: u64, messages: Option<usize>) {
+        // Serialize arrival and removal with arm's stale check and insertion.
+        let Ok(mut armed) = self.armed.lock() else {
+            return;
+        };
         let now = Instant::now();
         self.returned(conversation, messages, now);
         self.arrived(conversation, messages, now);
-        if let Ok(mut armed) = self.armed.lock()
-            && armed.get(&conversation).is_some_and(|previous| {
-                messages.is_none_or(|messages| messages >= previous.messages)
-            })
+        if armed
+            .get(&conversation)
+            .is_some_and(|previous| messages.is_none_or(|messages| messages >= previous.messages))
             && let Some(previous) = armed.remove(&conversation)
         {
             previous.task.abort();
@@ -282,6 +285,10 @@ impl KeepWarm {
             return;
         }
         let conversation = ping.conversation;
+        // Hold through insertion so neither cancel nor a completed timer can miss it.
+        let Ok(mut armed) = self.armed.lock() else {
+            return;
+        };
         if self.overtaken(conversation, ping.messages, cached_at) {
             return;
         }
@@ -291,11 +298,6 @@ impl KeepWarm {
             };
             *next += 1;
             *next
-        };
-        // Held across the spawn, so a timer that ends at once cannot look for
-        // its entry before the entry exists.
-        let Ok(mut armed) = self.armed.lock() else {
-            return;
         };
         // Nor does such a request replace the timer with one of its own; see
         // `cancel`.

@@ -1772,7 +1772,7 @@ What makes any of this safe is that the engine's output for a message does not d
 | the upstream refused a zero ping within the last hour | one token |
 | anything else | zero |
 
-A 400 to a zero ping is answered by sending the same ping for one token at once, in the same slot: the entry is 270 s old by then, and waiting for the next interval would lose it. The refusal is remembered for that upstream for an hour, counted on the Maintenance page, and logged once. The refused attempt files no row, since it was never billed. Any other failure ends the wait as before. The measurements below were taken with one-token pings; a zero ping reads the same entry and costs one output token less.
+A 400 to a zero ping is answered by sending the same ping for one token at once, in the same slot: the entry is 270 s old by then, and waiting for the next interval would lose it. If the retry succeeds, the proxy remembers the refusal for that upstream for an hour, counts it on the Maintenance page, and logs it once. The refused attempt files no row, since it was never billed. Any other failure ends the wait as before. The measurements below were taken with one-token pings; a zero ping reads the same entry and costs one output token less.
 
 ![keep-warm](charts/keepwarm.drawio.png)
 

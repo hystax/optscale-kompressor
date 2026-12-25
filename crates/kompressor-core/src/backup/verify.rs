@@ -126,7 +126,7 @@ pub(super) fn snapshot_identity(name: &str, path: &Path) -> Result<(), String> {
     }
 }
 
-pub(super) fn checksum_state(archive: &Path, actual: &str) -> ChecksumMatch {
+pub(crate) fn checksum_state(archive: &Path, actual: &str) -> ChecksumMatch {
     match read_checksum(archive) {
         Some(sum) if sum == actual => ChecksumMatch::Matches,
         None if checksum_path(archive)

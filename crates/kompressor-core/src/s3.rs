@@ -11,7 +11,7 @@
 //! S3 REST calls signed with Signature Version 4: `PutObject`
 //! (an archive up to [`SINGLE_PUT_MAX`] goes in one, streamed from the file),
 //! the multipart calls for a larger one, `ListObjectsV2`, `DeleteObject` and
-//! `GetObject` when repairing an incomplete upload.
+//! `GetObject` when checking an existing upload or repairing its checksum.
 //! There is no SDK behind it: the request is built and signed here, over the
 //! HTTP client and the SHA-256 the crate already has, so a self-hosted store's
 //! quirks are one place to read.
@@ -202,12 +202,13 @@ impl S3 {
         }
         let prefix = self.prefix();
         for entry in blocks(&body, "Contents") {
-            if let Some(key) = tag(entry, "Key").map(unescape)
-                && let Some(name) = key.strip_prefix(&prefix)
-                && let Some(bytes) = tag(entry, "Size").and_then(|s| s.trim().parse().ok())
-            {
-                visit(name, bytes);
-            }
+            let invalid = || CoreError::ObjectStore("invalid bucket listing entry".into());
+            let key = unescape(tag(entry, "Key").ok_or_else(invalid)?);
+            let name = key.strip_prefix(&prefix).ok_or_else(invalid)?;
+            let bytes = tag(entry, "Size")
+                .and_then(|s| s.trim().parse().ok())
+                .ok_or_else(invalid)?;
+            visit(name, bytes);
         }
         match tag(&body, "IsTruncated").map(str::trim) {
             Some("false") => Ok(None),
@@ -445,11 +446,19 @@ impl S3 {
             "{:04}{:02}{:02}T{:02}{:02}{:02}Z",
             now.0, now.1, now.2, now.3, now.4, now.5
         );
-        let headers = [
+        // The listing and the upload are separate requests. A second writer
+        // may have claimed the same second-resolution name in between.
+        let create_archive = key.is_some_and(|k| k.ends_with(".tar.gz"))
+            && ((method == Method::PUT && query.is_empty())
+                || (method == Method::POST && query.iter().any(|(k, _)| k == "uploadId")));
+        let mut headers = vec![
             ("host".to_string(), host),
             ("x-amz-content-sha256".to_string(), payload_hash.to_string()),
             ("x-amz-date".to_string(), amz_date.clone()),
         ];
+        if create_archive {
+            headers.push(("if-none-match".to_string(), "*".to_string()));
+        }
         let signed = sign(
             method.as_str(),
             &path,
@@ -475,6 +484,9 @@ impl S3 {
             .header("x-amz-content-sha256", payload_hash)
             .header("x-amz-date", &amz_date)
             .header("authorization", signed);
+        if create_archive {
+            request = request.header("if-none-match", "*");
+        }
         request = match body {
             Some(body) => request.body(body),
             None => request,
@@ -635,6 +647,19 @@ fn checksum_size(name: &str) -> u64 {
     (64 + 2 + name.len() + 1) as u64
 }
 
+// A damaged local copy must never get a fresh checksum and displace
+// healthy backups during remote retention.
+fn upload_digest(path: &Path) -> Result<String, CoreError> {
+    let digest = backup::sha256_file(path)?;
+    if backup::checksum_state(path, &digest) == backup::ChecksumMatch::Differs {
+        return Err(CoreError::ObjectStore(format!(
+            "{} differs from its local checksum",
+            path.display()
+        )));
+    }
+    Ok(digest)
+}
+
 /// Copy `archive` to the bucket as `name`, with its checksum beside it, then
 /// remove what is past `keep`. The archive is read, not changed.
 pub fn upload_archive(config: &Config, archive: &Path, name: &str) -> Result<Uploaded, CoreError> {
@@ -644,7 +669,7 @@ pub fn upload_archive(config: &Config, archive: &Path, name: &str) -> Result<Upl
         )));
     }
     let s3 = S3::new(&config.maintenance.s3)?;
-    let sha256 = backup::sha256_file(archive)?;
+    let sha256 = upload_digest(archive)?;
     let bytes = s3.put_file(archive, name, &sha256)?;
     finish_upload(&s3, name, bytes, &sha256)
 }
@@ -724,13 +749,34 @@ pub fn sync_newest(config: &Config) -> Result<Option<(String, Option<Uploaded>)>
     }
     let path = dir.join(&newest.name);
     let uploaded = if let Some(bytes) = archive_bytes {
+        let sha256 = upload_digest(&path)?;
         if checksum_present {
+            // Independent deployments can produce equal-length archives in the same second.
+            use std::io::Read;
+            let remote = s3.call(
+                Method::GET,
+                Some(&s3.key(&checksum)),
+                &[],
+                empty_hash(),
+                None,
+                UPLOAD_TIMEOUT,
+            )?;
+            let expected = format!("{sha256}  {}\n", newest.name);
+            let mut actual = Vec::new();
+            remote
+                .take(expected.len() as u64 + 1)
+                .read_to_end(&mut actual)?;
+            if actual != expected.as_bytes() {
+                return Err(CoreError::ObjectStore(format!(
+                    "{} already exists with a different checksum",
+                    newest.name
+                )));
+            }
             return Ok(Some((newest.name, None)));
         }
         // Names have only second resolution. A same-size object might be
         // another deployment's backup. Verify it before repairing its sidecar
         // and never overwrite the archive during a retry.
-        let sha256 = backup::sha256_file(&path)?;
         let remote = s3.call(
             Method::GET,
             Some(&s3.key(&newest.name)),

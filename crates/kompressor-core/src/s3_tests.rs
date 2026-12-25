@@ -192,6 +192,12 @@ fn serve(stream: std::net::TcpStream, store: Arc<Mutex<Store>>) {
                 query.get("uploadId"),
                 query.get("partNumber"),
             ) {
+                ("PUT" | "POST", _, _, _)
+                    if headers.get("if-none-match").is_some_and(|v| v == "*")
+                        && store.objects.contains_key(&key) =>
+                {
+                    (412, String::new(), String::new())
+                }
                 ("POST", true, _, _) => {
                     store.uploads.insert("u1".into(), Vec::new());
                     (200, "<InitiateMultipartUploadResult><UploadId>u1</UploadId></InitiateMultipartUploadResult>".into(), String::new())
@@ -338,6 +344,7 @@ fn an_incomplete_listing_never_authorizes_a_replacement() {
     std::fs::write(dir.path().join(&name), b"local").unwrap();
     for listing in [
         "<ListBucketResult><IsTruncated>false</IsTruncated>",
+        "<ListBucketResult><IsTruncated>false</IsTruncated><Contents><Key>kompressor/a</Key></Contents></ListBucketResult>",
         "<ListBucketResult><IsTruncated>true</IsTruncated></ListBucketResult>",
     ] {
         store.lock().unwrap().listing = Some(listing.into());
@@ -372,6 +379,47 @@ fn an_incomplete_upload_does_not_displace_a_verified_archive() {
     let uploaded = upload_archive(&config, &path, &last).unwrap();
     assert!(uploaded.removed.is_empty());
     assert_eq!(store.lock().unwrap().objects.len(), 5);
+}
+
+#[test]
+fn concurrent_uploads_cannot_replace_an_archive() {
+    let (url, store) = fake_store();
+    let mut client = S3::new(&configured(&url, 0).maintenance.s3).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let name = backup::archive_name(1_000_000_000_000);
+    let path = dir.path().join(&name);
+    let key = format!("kompressor/{name}");
+    store
+        .lock()
+        .unwrap()
+        .objects
+        .insert(key.clone(), b"first".to_vec());
+    std::fs::write(&path, b"later").unwrap();
+    for limit in [10, 1] {
+        client.single_max = limit;
+        let error = client
+            .put_file(&path, &name, &sha256_hex(b"later"))
+            .unwrap_err();
+        assert!(error.to_string().contains("412"));
+        assert_eq!(store.lock().unwrap().objects[&key], b"first");
+        assert!(store.lock().unwrap().uploads.is_empty());
+    }
+}
+
+#[test]
+fn a_damaged_archive_is_never_uploaded_as_a_new_backup() {
+    let (url, store) = fake_store();
+    let dir = tempfile::tempdir().unwrap();
+    let name = backup::archive_name(1_000_000_000_000);
+    let path = dir.path().join(&name);
+    std::fs::write(&path, b"good").unwrap();
+    backup::write_checksum(&path).unwrap();
+    std::fs::write(&path, b"oops").unwrap();
+    let error = upload_archive(&configured(&url, 1), &path, &name).unwrap_err();
+    assert!(error.to_string().contains("local checksum"));
+    std::fs::write(backup::checksum_path(&path), b"partial").unwrap();
+    assert!(upload_archive(&configured(&url, 1), &path, &name).is_err());
+    assert!(store.lock().unwrap().seen.is_empty());
 }
 
 #[test]
@@ -453,8 +501,14 @@ fn the_newest_local_archive_is_uploaded_once() {
     assert_eq!(puts, 2, "the archive and its checksum, once");
 
     let checksum = format!("kompressor/{name}.sha256");
-    store.lock().unwrap().objects.remove(&checksum);
     std::fs::write(dir.path().join(&name), b"two").unwrap();
+    assert!(
+        sync_newest(&config)
+            .unwrap_err()
+            .to_string()
+            .contains("different checksum")
+    );
+    store.lock().unwrap().objects.remove(&checksum);
     assert!(
         sync_newest(&config)
             .unwrap_err()

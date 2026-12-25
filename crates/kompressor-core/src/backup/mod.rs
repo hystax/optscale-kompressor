@@ -52,11 +52,11 @@ pub use archive::{
     prune_archives, remove_stale_scratch, run_scheduled, write_archive,
 };
 pub use restore::{RestoreReport, Restored, restore};
-pub(crate) use verify::sha256_reader;
 pub use verify::{
     ChecksumMatch, Verified, VerifiedDatabase, checksum_path, read_checksum, sha256_file,
     verify_archive, write_checksum,
 };
+pub(crate) use verify::{checksum_state, sha256_reader};
 
 /// The archive layout this build writes. Raised when a reader of an older
 /// archive would be misled by a newer one.

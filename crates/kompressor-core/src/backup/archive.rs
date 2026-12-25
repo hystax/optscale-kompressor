@@ -12,6 +12,8 @@ use crate::config::{Config, RefsBackend};
 use crate::error::CoreError;
 use serde::{Deserialize, Serialize};
 
+const STAGED_ARCHIVE: &str = "archive.partial";
+
 /// Prefix of every scratch directory a backup creates beside its output, so
 /// one a crashed process left behind can be recognised and removed.
 pub(super) const SCRATCH_PREFIX: &str = ".kompressor-backup-";
@@ -136,6 +138,7 @@ pub fn remove_stale_scratch(dir: &Path) {
                         let _ = std::fs::remove_file(beside(&path.join(db), suffix));
                     }
                 }
+                let _ = std::fs::remove_file(path.join(STAGED_ARCHIVE));
                 let _ = std::fs::remove_dir(&path);
             } else {
                 let _ = std::fs::remove_file(&path);
@@ -412,7 +415,7 @@ pub fn write_archive(config: &Config, output: &Path) -> Result<Manifest, CoreErr
     // them as complete, and remote pruning then removed good archives to make
     // room for it. A partial file in the scratch directory is none of those
     // things, and is swept with the directory.
-    let staged = scratch.0.join("archive.partial");
+    let staged = scratch.0.join(STAGED_ARCHIVE);
     let written = options
         .open(&staged)
         .map_err(CoreError::from)
