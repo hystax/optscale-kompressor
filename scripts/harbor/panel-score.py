@@ -46,13 +46,8 @@ import re
 import statistics
 import sys
 
-PRICE = {  # $/MTok: input, cache read, 5m write, 1h write, output
-    "claude-opus-5-5": (4.0, 0.20, 5.0, 8.0, 20.0),
-    "claude-opus-5": (5.0, 0.50, 6.25, 10.0, 25.0),
-    "claude-opus-4-8": (5.0, 0.50, 6.25, 10.0, 25.0),
-    "claude-sonnet-5-5": (2.0, 0.20, 2.5, 4.0, 10.0),
-    "claude-haiku-5-5": (0.10, 0.01, 0.125, 0.20, 0.50),
-}
+from prices import row_dollars
+
 TOOL_ID = re.compile(r"toolu_[A-Za-z0-9]{10,}")
 
 
@@ -127,21 +122,12 @@ def proxy_costs(run: str, tasks: dict) -> tuple[dict, float]:
     unpriced = collections.Counter()
     for row in rows:
         name = row.get("model") or model.get(row["request_id"])
-        price = PRICE.get(name or "")
-        if not price:
+        dollars = row_dollars(row, name)
+        if dollars is None:
             # Visible, not skipped: a model missing from the table is cost the
             # comparison would otherwise silently leave out of one arm.
-            if any(row.get(k) for k in ("prompt_tokens", "cache_read_tokens", "cache_write_tokens", "completion_tokens")):
-                unpriced[name or "unknown"] += 1
+            unpriced[name or "unknown"] += 1
             continue
-        inp, read, w5, w1, out = price
-        # One-hour writes cost 2x input, five-minute ones 1.25x; the split is
-        # recorded from schema v11. Without it every write is priced five-minute,
-        # which under-prices an arm that asked for one-hour entries.
-        written = row.get("cache_write_tokens") or 0
-        hour = min(row.get("cache_write_1h_tokens") or 0, written)
-        dollars = ((row.get("prompt_tokens") or 0) * inp + (row.get("cache_read_tokens") or 0) * read
-                   + (written - hour) * w5 + hour * w1 + (row.get("completion_tokens") or 0) * out) / 1e6
         task = (task_of.get(row["request_id"])
                 or by_opening.get(opening_of.get(row["request_id"]))
                 or by_conversation.get(row.get("conversation")))

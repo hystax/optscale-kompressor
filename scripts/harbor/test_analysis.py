@@ -174,6 +174,31 @@ class AccountingTests(unittest.TestCase):
         rows[1]["messages_total"] = 2
         self.assertEqual(bench.billed_tokens(rows, "tokens_in", "anthropic"), (300, 300, 300))
 
+    def test_full_cost_prices_each_model_and_includes_pings(self):
+        rows = [dict(model="claude-opus-5-5", prompt_tokens=1_000_000, completion_tokens=1_000_000,
+                     cache_write_tokens=1_000_000, cache_write_1h_tokens=400_000),
+                dict(model="claude-opus-5-5", keep_warm=1, cache_read_tokens=1_000_000),
+                dict(model="claude-opus-4-8", cache_read_tokens=1_000_000)]
+        cost = bench.full_cost(rows)
+        # 4 in + 20 out + 0.6 * 5 + 0.4 * 8: the 1h share is part of the write.
+        self.assertAlmostEqual(cost["by_model"]["claude-opus-5-5"], 30.2 + 0.2)
+        self.assertAlmostEqual(cost["usd"], 30.9)
+        self.assertAlmostEqual(cost["keepwarm_usd"], 0.2)
+        self.assertEqual(cost["unpriced"], {})
+        self.assertIn("$30.9000", bench.full_cost_line(cost))
+
+    def test_full_cost_names_what_it_could_not_price(self):
+        unknown = dict(model="some-model", prompt_tokens=10)
+        cost = bench.full_cost([unknown, dict(model="other", status=500)])
+        self.assertIsNone(cost["usd"])
+        self.assertEqual(cost["unpriced"], {"some-model": 1})
+        line = bench.full_cost_line(cost)
+        self.assertIn("n/a", line)
+        self.assertIn("NOT PRICED: 1 some-model request(s)", line)
+        mixed = bench.full_cost([unknown, dict(model="claude-opus-5-5", prompt_tokens=1_000_000)])
+        self.assertAlmostEqual(mixed["usd"], 4.0)
+        self.assertIn("NOT PRICED", bench.full_cost_line(mixed))
+
     def test_engine_participation_is_not_compression(self):
         # The 2026-11-11 review: smoke runs reported 8-17 "requests_compressed"
         # with tokens_in == tokens_out on every row.

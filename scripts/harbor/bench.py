@@ -61,6 +61,8 @@ import time
 import urllib.error
 import urllib.request
 
+from prices import row_dollars
+
 
 # ------------------------------------------------------------------- plumbing
 # Standard library only, deliberately: this ships in a Rust repository where
@@ -1110,6 +1112,52 @@ def billed_prompt_of(rows, provider):
             + sum(r.get("cache_write_tokens") or 0 for r in rows))
 
 
+def full_cost(rows):
+    """What the run cost by the proxy's own rows, keep-warm pings included.
+
+    Harbor's figure is too low for a trial whose agent was woken again by a
+    background task: on the 2.7.3 keepwarm_check run it said $5.46 where Claude
+    Code's own totals came to $7.15. It also never sees the pings. Compared on
+    it, 2.8.0 looked 22% dearer than 2.7.3 when it was 6% cheaper.
+
+    Rows whose model has no price are counted by name, never guessed at.
+    """
+    by_model, unpriced = {}, {}
+    total = pings = 0.0
+    for row in rows:
+        dollars = row_dollars(row)
+        name = row.get("model") or "unknown"
+        if dollars is None:
+            unpriced[name] = unpriced.get(name, 0) + 1
+            continue
+        if not dollars:
+            continue
+        total += dollars
+        by_model[name] = by_model.get(name, 0.0) + dollars
+        if is_keepwarm_ping(row):
+            pings += dollars
+    return {"usd": total if by_model or not unpriced else None,
+            "keepwarm_usd": pings, "by_model": by_model, "unpriced": unpriced}
+
+
+def full_cost_line(cost):
+    """The report's `full cost` line. A partial total says that it is one."""
+    notes = []
+    if cost["keepwarm_usd"]:
+        notes.append(f"{fmt_usd(cost['keepwarm_usd'])} of it keep-warm pings")
+    if len(cost["by_model"]) > 1:
+        ranked = sorted(cost["by_model"].items(), key=lambda item: -item[1])
+        notes.append(", ".join(f"{name} {fmt_usd(usd)}" for name, usd in ranked))
+    if cost["unpriced"]:
+        notes.append("NOT PRICED: " + ", ".join(
+            f"{count:,} {name} request(s)"
+            for name, count in sorted(cost["unpriced"].items())))
+    return (f"  full cost        {fmt_usd(cost['usd'])}"
+            + (f"  ({'; '.join(notes)})" if notes else "")
+            + ("  <- every proxied request at list price; compare runs on "
+               "THIS, not harbor cost" if cost["usd"] is not None else ""))
+
+
 def efficiency(rows, retrievals, abandoned=(), provider="openai"):
     """What compression did over the window, from the per-request rows."""
     compressed = [r for r in rows if r.get("tokens_in") is not None]
@@ -1325,6 +1373,7 @@ def efficiency(rows, retrievals, abandoned=(), provider="openai"):
         # for billed prompt per request; `requests` and `billed_prompt` include
         # the pings.
         "agent_requests": len(turns),
+        "full_cost": full_cost(rows),
         "agent_billed_prompt": billed_prompt - ping_billed,
         "keepwarm_pings": len(pings),
         "keepwarm_billed_prompt": ping_billed,
@@ -1594,6 +1643,8 @@ def report(cfg, krs, acc, eff, selftest, effective, window):
     hstats = (acc.get("stats") or {})
     if hstats.get("cost_usd") is not None:
         add(f"  harbor cost      {fmt_usd(hstats['cost_usd'])}")
+    if eff.get("full_cost"):
+        add(full_cost_line(eff["full_cost"]))
     if hstats.get("n_errored_trials"):
         add(f"  errored trials   {hstats['n_errored_trials']}")
     if hstats.get("n_input_tokens") is not None:

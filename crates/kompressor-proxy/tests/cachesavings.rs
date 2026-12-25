@@ -17,6 +17,7 @@
 
 mod support;
 
+use kompressor_proxy::failopen::Stage;
 use serde_json::{Value, json};
 use support::Harness;
 use support::cachesim::{CacheSim, LOOKBACK, Ledger, Usage};
@@ -65,6 +66,14 @@ async fn proxy_in_front_of(sim: &CacheSim) -> Harness {
         *config = packaged();
         config.proxy.upstreams = upstreams;
         config.stats.enabled = false;
+        // The one shipped setting these tests do not measure. A turn that
+        // outruns the two-second deadline goes out uncompressed, which changes
+        // the bytes of a history the turns before it sent compressed, and an
+        // unoptimised engine beside the rest of the workspace's tests does
+        // outrun it: `make check` failed on turn 8 of the fresh session, the
+        // largest, with a cache loss that was the test machine's and not the
+        // proxy's. `both_arms` fails a run that gave up anyway.
+        config.proxy.compress_timeout = std::time::Duration::from_secs(120);
     })
     .await;
     Mock::given(any())
@@ -278,6 +287,16 @@ async fn both_arms(
         direct.bill(body);
         let reply = harness.post("/v1/messages", body).await;
         assert_eq!(reply.status, 200, "turn {turn}: {}", reply.text());
+        // Said here, where it happened, rather than as the cache loss it
+        // would be read as a few lines later.
+        for stage in [Stage::Admission, Stage::Compress] {
+            assert_eq!(
+                harness.failopen.count(stage),
+                0,
+                "turn {turn}: the proxy gave up on compressing ({}) and forwarded the turn as it arrived",
+                stage.as_str()
+            );
+        }
     }
     assert_eq!(
         proxied.log().len(),

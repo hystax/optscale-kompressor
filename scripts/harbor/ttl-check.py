@@ -34,11 +34,8 @@ import statistics
 import sys
 from pathlib import Path
 
-PRICE = {  # $/MTok: input, read, 5m write, 1h write, output
-    "claude-opus-5-5": (4.0, 0.20, 5.0, 8.0, 20.0),
-    "claude-opus-5": (5.0, 0.50, 6.25, 10.0, 25.0),
-    "claude-opus-4-8": (5.0, 0.50, 6.25, 10.0, 25.0),
-}
+from prices import PRICE
+
 FIVE_MIN, HOUR = 300.0, 3600.0
 
 
