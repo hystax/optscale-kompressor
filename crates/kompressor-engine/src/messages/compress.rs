@@ -62,8 +62,23 @@ pub fn compress_messages(
     refs: &mut RefCollector,
 ) -> CompressStats {
     let mut pass = Pass::new(messages, opts, req, refs);
+    // Only a later eligible text can consult the cross-turn index. Keep
+    // every earlier ordinal (including opaque messages) when it can.
+    let last_fold = if opts.enable_cross_turn_dedup {
+        messages
+            .iter()
+            .enumerate()
+            .rfind(|(i, m)| {
+                *i >= req.effective_frozen()
+                    && (matches!(m.content, MessageContent::Text(_)) || m.meta.one_text_block)
+                    && protection_for(*i, m, opts, req).is_none()
+            })
+            .map_or(0, |(i, _)| i)
+    } else {
+        0
+    };
     for index in 0..messages.len() {
-        pass.message(index, messages);
+        pass.message(index, messages, index < last_fold);
     }
     pass.finish()
 }
@@ -207,7 +222,18 @@ impl<'a> Pass<'a> {
 
     /// Take one message through every decision. The order of the steps is the
     /// contract: each reads what the ones before it left behind.
-    fn message(&mut self, index: usize, messages: &mut [Message]) {
+    fn message(&mut self, index: usize, messages: &mut [Message], remember: bool) {
+        self.process(index, messages);
+        if remember {
+            match &messages[index].content {
+                MessageContent::Text(text) => self.seen.push(text),
+                MessageContent::Blocks(slots) if slots.len() == 1 => self.seen.push(&slots[0].text),
+                other => self.seen.push(&other.joined_text()),
+            }
+        }
+    }
+
+    fn process(&mut self, index: usize, messages: &mut [Message]) {
         // indexed rather than iterated: protection depends on the message's
         // position in the conversation, not just its contents
         let message = &mut messages[index];
@@ -215,9 +241,9 @@ impl<'a> Pass<'a> {
             self.skip_opaque();
             return;
         }
-        let chars_before = self.count_arrival(message);
+        let before = self.count_arrival(message);
         if let Some(reason) = protection_for(index, message, self.opts, self.req) {
-            self.leave_protected(message, reason, chars_before);
+            self.leave_protected(message, reason, before);
             return;
         }
 
@@ -236,9 +262,8 @@ impl<'a> Pass<'a> {
         self.keep_inline_if_worth_it(index, messages, &opts_here, &mut work);
 
         let message = &messages[index];
-        self.seen.push(&message.content.joined_text());
         self.record_matured_read(index, &mut work);
-        self.count_departure(message, work);
+        self.count_departure(message, work, before);
     }
 
     fn finish(mut self) -> CompressStats {
@@ -251,27 +276,31 @@ impl<'a> Pass<'a> {
     fn skip_opaque(&mut self) {
         self.stats.skipped_messages += 1;
         self.stats.skip("opaque", 0);
-        self.seen.push("");
     }
 
     /// Count the message as it arrived, and note the latest user text.
-    fn count_arrival(&mut self, message: &Message) -> u64 {
+    fn count_arrival(&mut self, message: &Message) -> (u64, u32) {
         let role = &message.role;
         let chars_before = message.content.text_len() as u64;
         self.stats.chars_in += chars_before;
-        self.stats.tokens_in += count_tokens(&message.content, role);
+        let tokens = count_tokens(&message.content, role);
+        self.stats.tokens_in += tokens;
 
         if role.eq_ignore_ascii_case("user")
             && let MessageContent::Text(text) = &message.content
         {
             self.preceding_user_text = text.clone();
         }
-        chars_before
+        (chars_before, tokens)
     }
 
     /// Ship the message as it is, noting the handles it carries.
-    fn leave_protected(&mut self, message: &Message, reason: String, chars_before: u64) {
-        let role = &message.role;
+    fn leave_protected(
+        &mut self,
+        message: &Message,
+        reason: String,
+        (chars_before, tokens): (u64, u32),
+    ) {
         // Taken before `reason` is moved into `protected_ref_reasons`.
         let skipped_as = format!("protected:{reason}");
         if reason == "frozen" {
@@ -296,11 +325,9 @@ impl<'a> Pass<'a> {
             self.stats.protected_ref_messages += 1;
         }
         self.stats.skipped_messages += 1;
-        self.stats
-            .skip(&skipped_as, count_tokens(&message.content, role));
-        self.stats.tokens_out += count_tokens(&message.content, role);
+        self.stats.skip(&skipped_as, tokens);
+        self.stats.tokens_out += tokens;
         self.stats.chars_out += chars_before;
-        self.seen.push(&message.content.joined_text());
     }
 
     /// Note what later steps compare against, before any of them changes it.
@@ -597,9 +624,11 @@ impl<'a> Pass<'a> {
     }
 
     /// Count the message as it ships, and say why when nothing was taken.
-    fn count_departure(&mut self, message: &Message, work: Work) {
+    fn count_departure(&mut self, message: &Message, work: Work, before: (u64, u32)) {
         let role = &work.role;
         if work.compressed_here {
+            self.stats.tokens_out += count_tokens(&message.content, role);
+            self.stats.chars_out += message.content.text_len() as u64;
             self.stats.compressed_messages += 1;
             let mut seen = BTreeSet::new();
             for kind in work.applied {
@@ -622,12 +651,11 @@ impl<'a> Pass<'a> {
             } else {
                 decline_reason(&message.content, role, self.opts)
             };
-            self.stats
-                .skip(&reason, count_tokens(&message.content, role));
+            let (chars, tokens) = before;
+            self.stats.skip(&reason, tokens);
+            self.stats.tokens_out += tokens;
+            self.stats.chars_out += chars;
         }
-
-        self.stats.tokens_out += count_tokens(&message.content, role);
-        self.stats.chars_out += message.content.text_len() as u64;
     }
 }
 

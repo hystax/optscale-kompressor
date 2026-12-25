@@ -14,6 +14,7 @@
 //! only this one has to be placed with care.
 
 mod admin;
+mod batch;
 mod browse;
 mod store;
 

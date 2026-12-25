@@ -93,3 +93,44 @@ fn the_engine_keeps_up_with_agent_traffic() {
     // the only way a timing assertion earns its place in a test suite.
     assert!(ms_per_kb < 0.65, "engine slowed to {ms_per_kb:.4} ms/KB");
 }
+
+/// Replay the same request with a cached prefix and an eligible tail.
+#[test]
+#[ignore = "benchmark: run with --release --ignored --nocapture --test-threads=1"]
+fn bench_request() {
+    use kompressor_engine::messages::{Message, RequestOptions, compress_messages};
+    let records = corpus();
+    let input: Vec<_> = records
+        .iter()
+        .filter(|r| (1024..=32768).contains(&r.content.len()))
+        .take(64)
+        .map(|r| Message::text(&r.role, &r.content))
+        .collect();
+    assert_eq!(input.len(), 64);
+    for (frozen, dedup) in [(64, true), (60, true), (60, false), (0, true)] {
+        let opts = EngineOptions {
+            enable_cross_turn_dedup: dedup,
+            ..Default::default()
+        };
+        let req = RequestOptions {
+            frozen_message_count: frozen,
+            ..Default::default()
+        };
+        let mut times = Vec::new();
+        let mut summary = None;
+        for _ in 0..31 {
+            let mut messages = input.clone();
+            let mut refs = opts.collector();
+            let started = Instant::now();
+            let stats = compress_messages(&mut messages, &opts, &req, &mut refs);
+            times.push(started.elapsed().as_micros());
+            let result = (stats.tokens_in, stats.tokens_out, refs.pairs().len());
+            assert_eq!(*summary.get_or_insert(result), result);
+        }
+        times.sort_unstable();
+        println!(
+            "BENCH frozen={frozen} dedup={dedup} tokens_in_out_refs={summary:?} p50_us={} p95_us={}",
+            times[15], times[29]
+        );
+    }
+}

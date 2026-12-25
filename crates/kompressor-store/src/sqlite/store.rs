@@ -8,9 +8,8 @@ use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use super::browse::into_stats;
 use super::{
     BATCH_ROWS, RECLAIM_PAGES, SQL_BYTES_OF, SQL_CAP_BYTES, SQL_DELETE_EXPIRED, SQL_DELETE_ONE,
-    SQL_EVICTION_CANDIDATES, SQL_GET, SQL_PING, SQL_PURGE, SQL_PURGE_FIRST, SQL_RETAINED,
-    SQL_STATS, SQL_STATS_FOR_TENANT, SQL_TOTAL_BYTES, SQL_TOUCH, SQL_UPSERT, SqliteRefStore,
-    clamp_i64,
+    SQL_EVICTION_CANDIDATES, SQL_GET, SQL_PING, SQL_PURGE, SQL_PURGE_FIRST, SQL_STATS,
+    SQL_STATS_FOR_TENANT, SQL_TOTAL_BYTES, SQL_TOUCH, SQL_UPSERT, SqliteRefStore, clamp_i64,
 };
 use crate::browse::RefBrowse;
 use crate::types::{
@@ -194,7 +193,7 @@ impl RefStore for SqliteRefStore {
         let mut conn = self.conn.lock();
         let now = self.clock.now();
         let mut created = Vec::with_capacity(refs.len());
-        let mut added: i64 = 0;
+        let added;
         {
             // One transaction for the batch: a request's elisions become
             // retrievable together, and fsync cost is paid once rather than per
@@ -206,38 +205,40 @@ impl RefStore for SqliteRefStore {
             // once, `busy_timeout` or not, and the request went out
             // uncompressed.
             let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-            {
+            added = if let [(id, fragment)] = refs {
                 let mut stmt = tx.prepare_cached(SQL_UPSERT)?;
                 let mut sized = tx.prepare_cached(SQL_BYTES_OF)?;
-                for (id, fragment) in refs {
-                    // A point read on the primary key: a re-store, which is
-                    // most of them on a long conversation, charges only the
-                    // difference (normally none) instead of the whole fragment.
-                    let previous: i64 = sized
-                        .query_row(params![tenant.as_str(), id.body()], |row| row.get(0))
-                        .optional()?
-                        .unwrap_or(0);
-                    added += fragment.len() as i64 - previous.max(0);
-                    // `RETURNING` reports the row as it stands after the
-                    // upsert, so a re-store answers with its first creation.
-                    let at: i64 = stmt.query_row(
-                        params![
-                            tenant.as_str(),
-                            id.body(),
-                            fragment.as_bytes(),
-                            fragment.len() as i64,
-                            meta.kind.as_str(),
-                            meta.request_id.as_deref(),
-                            clamp_i64(now),
-                            clamp_i64(now),
-                            clamp_i64(meta.ttl_seconds),
-                            clamp_i64(meta.max_lifetime_seconds),
-                        ],
-                        |row| row.get(0),
-                    )?;
-                    created.push(at.max(0) as u64);
-                }
-            }
+
+                // A point read on the primary key: a re-store, which is
+                // most of them on a long conversation, charges only the
+                // difference (normally none) instead of the whole fragment.
+                let previous: i64 = sized
+                    .query_row(params![tenant.as_str(), id.body()], |row| row.get(0))
+                    .optional()?
+                    .unwrap_or(0);
+
+                // `RETURNING` reports the row as it stands after the
+                // upsert, so a re-store answers with its first creation.
+                let at: i64 = stmt.query_row(
+                    params![
+                        tenant.as_str(),
+                        id.body(),
+                        fragment.as_bytes(),
+                        fragment.len() as i64,
+                        meta.kind.as_str(),
+                        meta.request_id.as_deref(),
+                        clamp_i64(now),
+                        clamp_i64(now),
+                        clamp_i64(meta.ttl_seconds),
+                        clamp_i64(meta.max_lifetime_seconds),
+                    ],
+                    |row| row.get(0),
+                )?;
+                created.push(at.max(0) as u64);
+                fragment.len() as i64 - previous.max(0)
+            } else {
+                super::batch::put(&tx, tenant, refs, meta, clamp_i64(now), &mut created)?
+            };
             tx.commit()?;
         }
         // Charged only after the commit: a batch that rolled back stored nothing.
@@ -263,22 +264,14 @@ impl RefStore for SqliteRefStore {
         tenant: &Tenant,
         refs: &[(RefId, String)],
     ) -> Result<Option<RefId>, StoreError> {
+        if refs.is_empty() {
+            return Ok(None);
+        }
         let mut conn = self.conn.lock();
         let now = clamp_i64(self.clock.now());
         // One snapshot for the batch rather than one per fragment.
         let tx = conn.transaction()?;
-        let mut stmt = tx.prepare_cached(SQL_RETAINED)?;
-        for (id, fragment) in refs {
-            if !stmt.exists(params![
-                tenant.as_str(),
-                id.body(),
-                fragment.len() as i64,
-                now
-            ])? {
-                return Ok(Some(*id));
-            }
-        }
-        Ok(None)
+        super::batch::verify(&tx, tenant, refs, now)
     }
 
     fn touch_many(&self, tenant: &Tenant, ids: &[RefId]) -> Result<usize, StoreError> {
@@ -288,13 +281,7 @@ impl RefStore for SqliteRefStore {
         let mut conn = self.conn.lock();
         let now = clamp_i64(self.clock.now());
         let tx = conn.transaction()?;
-        let mut touched = 0;
-        {
-            let mut stmt = tx.prepare_cached(SQL_TOUCH)?;
-            for id in ids {
-                touched += stmt.execute(params![tenant.as_str(), id.body(), now])?;
-            }
-        }
+        let touched = super::batch::touch(&tx, tenant, ids, now)?;
         tx.commit()?;
         Ok(touched)
     }

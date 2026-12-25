@@ -25,4 +25,4 @@ tracing = { workspace = true }
 tempfile = "3"
 # `hooks` gives the query benchmarks (src/query_bench.rs) a progress callback
 # to count SQLite VM steps.
-rusqlite = { workspace = true, features = ["hooks"] }
+rusqlite = { workspace = true, features = ["hooks", "trace"] }

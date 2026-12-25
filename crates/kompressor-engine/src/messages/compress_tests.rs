@@ -74,10 +74,10 @@ fn a_keep_inline_rollback_does_not_change_what_the_next_message_sees() {
         let mut refs = opts.collector();
         let mut messages = vec![payload.clone(), payload.clone()];
         let mut pass = Pass::new(&messages, &opts, &req, &mut refs);
-        pass.message(0, &mut messages);
+        pass.message(0, &mut messages, true);
         let seen_by_the_next = pass.elided_before.clone();
         let first = text(&messages[0]);
-        pass.message(1, &mut messages);
+        pass.message(1, &mut messages, true);
         (first, seen_by_the_next, text(&messages[1]), pass.finish())
     };
 
@@ -130,9 +130,9 @@ fn a_handle_quoted_in_a_protected_message_counts_as_elided_before() {
         payload.clone(),
     ];
     let mut pass = Pass::new(&messages, &opts, &req, &mut refs);
-    pass.message(0, &mut messages);
+    pass.message(0, &mut messages, true);
     assert!(pass.elided_before.contains(&quoted));
-    pass.message(1, &mut messages);
+    pass.message(1, &mut messages, true);
     assert_eq!(messages[1], payload, "read again, so not elided again");
     assert_eq!(pass.finish().protected_refs, [quoted]);
 }
@@ -265,7 +265,7 @@ fn a_later_message_folds_against_what_an_earlier_one_shipped() {
     let mut refs = folding.collector();
     let mut messages = vec![payload.clone()];
     let mut pass = Pass::new(&messages, &folding, &req, &mut refs);
-    pass.message(0, &mut messages);
+    pass.message(0, &mut messages, true);
     assert_eq!(messages[0], payload);
     let folded = pass
         .seen
@@ -277,7 +277,7 @@ fn a_later_message_folds_against_what_an_earlier_one_shipped() {
     let req = RequestOptions::default();
     let mut refs = folding.collector();
     let mut pass = Pass::new(&messages, &folding, &req, &mut refs);
-    pass.message(0, &mut messages);
+    pass.message(0, &mut messages, true);
     assert_ne!(messages[0], payload);
     let against_elided = pass.seen.fold(&text(&payload), &folding);
     assert_ne!(against_elided, Some(folded));
@@ -325,7 +325,7 @@ fn an_opaque_message_still_takes_its_place_among_the_seen() {
     ];
     let mut pass = Pass::new(&messages, &opts, &req, &mut refs);
     for index in 0..messages.len() {
-        pass.message(index, &mut messages);
+        pass.message(index, &mut messages, true);
         assert_eq!(pass.seen.len(), index + 1, "one entry for every message");
     }
 }

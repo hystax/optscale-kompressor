@@ -591,7 +591,8 @@ fn fragments_to_keep(
         ..
     } = *request;
     let mut keep_inline: Vec<RefId> = fetches.iter().map(|(id, _)| *id).collect();
-    for id in wanted_fragments(state, identity, conversation, messages) {
+    let wanted = wanted_fragments(state, identity, conversation, messages);
+    for &(id, _) in &wanted {
         if !keep_inline.contains(&id) {
             keep_inline.push(id);
         }
@@ -602,6 +603,9 @@ fn fragments_to_keep(
         before,
         proxy.keep_inline_max_percent,
         |id| {
+            if let Some((_, tokens)) = wanted.iter().find(|(found, _)| found == id) {
+                return *tokens;
+            }
             state
                 .core
                 .peek(identity, id)

@@ -322,9 +322,12 @@ impl StatsReader {
         let _snapshot = self.conn.unchecked_transaction()?;
         let window = (tenant, from_ms, to_ms);
         let mut c = Checks(Vec::new());
-        self.check_requests(&mut c, window)?;
-        self.check_engine_runs(&mut c, window, runtime)?;
-        self.check_retrievals(&mut c, window)?;
+        // Reuse the three coverage scans for the row limits and time ranges.
+        let mut tables = vec![
+            self.check_requests(&mut c, window)?,
+            self.check_engine_runs(&mut c, window, runtime)?,
+            self.check_retrievals(&mut c, window)?,
+        ];
 
         // ---- what the database cannot hold
         check_dropped(&mut c, runtime);
@@ -333,7 +336,7 @@ impl StatsReader {
         let archived_through = self.last_archived_day(tenant)?;
 
         // ---- the tables themselves
-        let tables = self.table_rows(window)?;
+        tables.extend(self.auxiliary_tables(window)?);
         check_row_limit(&mut c, &tables);
 
         let checks = c.0;
@@ -356,12 +359,12 @@ impl StatsReader {
         })
     }
 
-    fn check_requests(&self, c: &mut Checks, window: Window<'_>) -> Result<(), StatsError> {
+    fn check_requests(&self, c: &mut Checks, window: Window<'_>) -> Result<TableRows, StatsError> {
         // ---- proxied requests. "Answered model calls" are the rows that
         // should carry usage: a model call (not a pass-through, upgrade or
         // ping) the upstream answered 2xx without an error.
-        let (rows, answered, usage, conversation, engine, timing, context, stripped, shadow): (
-            i64,
+        let (table, answered, usage, conversation, engine, timing, context, stripped, shadow): (
+            TableRows,
             i64,
             i64,
             i64,
@@ -371,7 +374,7 @@ impl StatsReader {
             i64,
             i64,
         ) = self.conn.query_row(
-            "SELECT COUNT(*),
+            "SELECT COUNT(*), MIN(time_ms), MAX(time_ms),
                     COALESCE(SUM(a), 0),
                     COALESCE(SUM(a AND prompt_tokens IS NOT NULL), 0),
                     COALESCE(SUM(a AND conversation IS NOT NULL), 0),
@@ -389,19 +392,19 @@ impl StatsReader {
             window,
             |r| {
                 Ok((
-                    r.get(0)?,
-                    r.get(1)?,
-                    r.get(2)?,
+                    window_rows(r, "proxy_requests", true)?,
                     r.get(3)?,
                     r.get(4)?,
                     r.get(5)?,
                     r.get(6)?,
                     r.get(7)?,
                     r.get(8)?,
+                    r.get(9)?,
+                    r.get(10)?,
                 ))
             },
         )?;
-        let (rows, answered) = (u(rows), u(answered));
+        let (rows, answered) = (table.rows, u(answered));
         c.coverage(
             "usage",
             "requests",
@@ -455,7 +458,7 @@ impl StatsReader {
             (None, None), false, "cache",
         );
         c.optional("shadow", "requests", "Uncompressed prompt measured", (u(shadow), answered), "answered model calls", "this build does not measure the uncompressed prompt, so savings are the engine's estimate", "trends");
-        Ok(())
+        Ok(table)
     }
 
     fn check_engine_runs(
@@ -463,16 +466,22 @@ impl StatsReader {
         c: &mut Checks,
         window: Window<'_>,
         runtime: &QualityRuntime,
-    ) -> Result<(), StatsError> {
+    ) -> Result<TableRows, StatsError> {
         // ---- engine runs
-        let (runs, outcome, skips): (i64, i64, i64) = self.conn.query_row(
-            "SELECT COUNT(*), COALESCE(SUM(outcome IS NOT NULL), 0),
+        let (table, outcome, skips): (TableRows, i64, i64) = self.conn.query_row(
+            "SELECT COUNT(*), MIN(time_ms), MAX(time_ms), COALESCE(SUM(outcome IS NOT NULL), 0),
                     COALESCE(SUM(skipped_tokens_by_reason IS NOT NULL), 0)
                FROM optimization_events WHERE tenant = ?1 AND time_ms >= ?2 AND time_ms < ?3",
             window,
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            |r| {
+                Ok((
+                    window_rows(r, "optimization_events", true)?,
+                    r.get(3)?,
+                    r.get(4)?,
+                ))
+            },
         )?;
-        let runs = u(runs);
+        let runs = table.rows;
         let repeated = self.repeated_runs(window, runtime)?;
         c.coverage(
             "outcome",
@@ -495,7 +504,7 @@ impl StatsReader {
             "yield",
         );
         check_duplicate_runs(c, &repeated);
-        Ok(())
+        Ok(table)
     }
 
     /// How the window's runs fall on request ids.
@@ -519,6 +528,8 @@ impl StatsReader {
         // session ends, so until then it cannot be told which of the two it
         // is, and it is not judged. One that has been quiet for longer has
         // lost its row and is judged like any other.
+        // Five aggregates consume kind. Materialize it once so SQLite does
+        // not repeat the correlated request lookups for each aggregate.
         let (judged, duplicates, session_runs, sessions, unfinished): (i64, i64, i64, i64, i64) =
             self.conn.query_row(
                 "WITH g AS (
@@ -527,7 +538,7 @@ impl StatsReader {
                        FROM optimization_events
                       WHERE tenant = ?1 AND time_ms >= ?2 AND time_ms < ?3
                       GROUP BY request_id),
-                 k AS (
+                 k AS MATERIALIZED (
                      SELECT n,
                             CASE WHEN EXISTS (SELECT 1 FROM proxy_requests p
                                                WHERE p.request_id = g.request_id
@@ -556,18 +567,35 @@ impl StatsReader {
         })
     }
 
-    fn check_retrievals(&self, c: &mut Checks, window: Window<'_>) -> Result<(), StatsError> {
+    fn check_retrievals(
+        &self,
+        c: &mut Checks,
+        window: Window<'_>,
+    ) -> Result<TableRows, StatsError> {
         // ---- retrievals
-        let (asks, with_request, with_context, ranged, ranged_status): (i64, i64, i64, i64, i64) =
-            self.conn.query_row(
-                "SELECT COUNT(*), COALESCE(SUM(request_id IS NOT NULL), 0),
+        let (table, with_request, with_context, ranged, ranged_status): (
+            TableRows,
+            i64,
+            i64,
+            i64,
+            i64,
+        ) = self.conn.query_row(
+            "SELECT COUNT(*), MIN(time_ms), MAX(time_ms), COALESCE(SUM(request_id IS NOT NULL), 0),
                     COALESCE(SUM(context_json IS NOT NULL), 0), COALESCE(SUM(ranged), 0),
                     COALESCE(SUM(ranged AND range_status IS NOT NULL), 0)
                FROM retrieval_events WHERE tenant = ?1 AND time_ms >= ?2 AND time_ms < ?3",
-                window,
-                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
-            )?;
-        let asks = u(asks);
+            window,
+            |r| {
+                Ok((
+                    window_rows(r, "retrieval_events", true)?,
+                    r.get(3)?,
+                    r.get(4)?,
+                    r.get(5)?,
+                    r.get(6)?,
+                ))
+            },
+        )?;
+        let asks = table.rows;
         c.coverage(
             "retrieval_request",
             "retrieval",
@@ -597,7 +625,7 @@ impl StatsReader {
             "recorded only by builds that know the range outcome",
             "store",
         );
-        Ok(())
+        Ok(table)
     }
 
     /// The tenant's earliest raw row in any table.
@@ -627,33 +655,36 @@ impl StatsReader {
         Ok(archived_through)
     }
 
-    fn table_rows(&self, window: Window<'_>) -> Result<Vec<TableRows>, StatsError> {
-        let mut tables = Vec::new();
-        for (table, limited) in [
-            ("proxy_requests", true),
-            ("optimization_events", true),
-            ("retrieval_events", true),
-            ("protected_ref_events", false),
-            ("request_context", false),
-        ] {
-            let (n, first, last): (i64, Option<i64>, Option<i64>) = self.conn.query_row(
-                &format!(
-                    "SELECT COUNT(*), MIN(time_ms), MAX(time_ms) FROM {table}
-                      WHERE tenant = ?1 AND time_ms >= ?2 AND time_ms < ?3"
-                ),
-                window,
-                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
-            )?;
-            tables.push(TableRows {
-                table: table.into(),
-                rows: u(n),
-                first_ms: first,
-                last_ms: last,
-                over_limit: limited && u(n) > MAX_ROWS as u64,
-            });
-        }
-        Ok(tables)
+    fn auxiliary_tables(&self, window: Window<'_>) -> Result<[TableRows; 2], StatsError> {
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT COUNT(*), MIN(time_ms), MAX(time_ms) FROM protected_ref_events
+               WHERE tenant = ?1 AND time_ms >= ?2 AND time_ms < ?3
+             UNION ALL
+             SELECT COUNT(*), MIN(time_ms), MAX(time_ms) FROM request_context
+               WHERE tenant = ?1 AND time_ms >= ?2 AND time_ms < ?3",
+        )?;
+        let mut rows = stmt.query(window)?;
+        let mut next = |name| {
+            window_rows(
+                rows.next()?.ok_or(rusqlite::Error::QueryReturnedNoRows)?,
+                name,
+                false,
+            )
+        };
+        Ok([next("protected_ref_events")?, next("request_context")?])
     }
+}
+
+/// Each coverage query starts with count, first and last timestamp.
+fn window_rows(row: &rusqlite::Row<'_>, name: &str, limited: bool) -> rusqlite::Result<TableRows> {
+    let rows = u(row.get(0)?);
+    Ok(TableRows {
+        table: name.into(),
+        rows,
+        first_ms: row.get(1)?,
+        last_ms: row.get(2)?,
+        over_limit: limited && rows > MAX_ROWS as u64,
+    })
 }
 
 #[cfg(test)]

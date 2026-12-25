@@ -42,7 +42,9 @@ use self::respond::{buffered_response, error_response, is_event_stream, stream_r
 
 pub(crate) use compress::{compress_with_deadline, compressible_tokens};
 pub(crate) use ingress::{resolve_identity, resolve_mode};
-pub(crate) use inline::query_is_about;
+pub(crate) use inline::QueryWords;
+#[cfg(test)]
+use inline::query_is_about;
 pub(crate) use recorder::Recorder;
 
 /// Handle one proxied request.

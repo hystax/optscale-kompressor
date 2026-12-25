@@ -325,3 +325,64 @@ fn bench_retained() {
         );
     }
 }
+
+/// Count traced statements separately so tracing doesn't inflate the timings.
+#[test]
+#[ignore = "benchmark: run with --release --ignored --nocapture --test-threads=1"]
+fn bench_request() {
+    use rusqlite::trace::{TraceEvent, TraceEventCodes};
+    let dir = tempfile::tempdir().unwrap();
+    let store = SqliteRefStore::open(dir.path().join("refs.db")).unwrap();
+    let tenant = Tenant::new("a");
+    let meta = PutMeta::new(kompressor_engine::types::Kind::Log);
+    for (n, size) in [(1, 8192), (60, 256), (60, 8192), (256, 1024)] {
+        let refs: Vec<_> = (0..n)
+            .map(|i| {
+                let text = format!("{i:08}{}", "x".repeat(size - 8));
+                (ref_for(&text), text)
+            })
+            .collect();
+        let ids: Vec<_> = refs.iter().map(|r| r.0).collect();
+        let put = || store.put_many(&tenant, &refs, &meta).unwrap();
+        let verify = || assert_eq!(store.first_unretained(&tenant, &refs).unwrap(), None);
+        let touch = || assert_eq!(store.touch_many(&tenant, &ids).unwrap(), n);
+        for (name, run) in [
+            ("put", &put as &dyn Fn()),
+            ("verify", &verify),
+            ("touch", &touch),
+        ] {
+            run();
+            let count = Arc::new(Counter::new(0));
+            let seen = count.clone();
+            store
+                .conn
+                .lock()
+                .trace_v2(
+                    TraceEventCodes::SQLITE_TRACE_STMT,
+                    Some(move |_: TraceEvent<'_>| {
+                        seen.fetch_add(1, Ordering::Relaxed);
+                    }),
+                )
+                .unwrap();
+            run();
+            store
+                .conn
+                .lock()
+                .trace_v2(TraceEventCodes::empty(), None::<fn(TraceEvent<'_>)>)
+                .unwrap();
+            let times: Vec<_> = (0..101)
+                .map(|_| {
+                    let t = Instant::now();
+                    run();
+                    t.elapsed().as_nanos()
+                })
+                .collect();
+            println!(
+                "BENCH {n}x{size} {name} statements={} p50_ns={} p95_ns={}",
+                count.load(Ordering::Relaxed),
+                percentile(times.clone(), 0.50),
+                percentile(times, 0.95)
+            );
+        }
+    }
+}

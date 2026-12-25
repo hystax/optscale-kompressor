@@ -128,9 +128,9 @@ fn note_what_the_turn_asks_for(session: &Session, value: &Value, piggyback: &Mut
         return;
     }
     let query = newest_turn_text(value);
-    if query.is_empty() {
+    let Some(query) = crate::handler::QueryWords::new(&query) else {
         return;
-    }
+    };
     for id in outstanding {
         // `peek`, not `retrieve`: reading a fragment to decide whether the
         // model wants it is not the model asking, and must not look like use to
@@ -138,7 +138,7 @@ fn note_what_the_turn_asks_for(session: &Session, value: &Value, piggyback: &Mut
         let Some(fragment) = session.state.core.peek(&session.identity, &id) else {
             continue;
         };
-        if crate::handler::query_is_about(&query, &fragment) {
+        if query.matches(&fragment) {
             held.also_wants(id);
         }
     }

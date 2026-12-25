@@ -1,11 +1,23 @@
 //! Which fragments a request keeps inline.
 
+use std::borrow::Cow;
+use std::collections::{HashMap, HashSet};
+
 use kompressor_core::auth::Identity;
 use kompressor_engine::estimate_tokens;
-use kompressor_engine::messages::Message;
-use kompressor_engine::refs::{RefId, refs_in};
+use kompressor_engine::messages::{Message, MessageContent};
+use kompressor_engine::refs::{HANDLE_WIDTH, REF_PREFIX, RefId, refs_in};
 
 use crate::ProxyState;
+
+// Only multiple blocks need a joined allocation.
+fn message_text(message: &Message) -> Cow<'_, str> {
+    match &message.content {
+        MessageContent::Text(text) => Cow::Borrowed(text),
+        MessageContent::Blocks(slots) if slots.len() == 1 => Cow::Borrowed(&slots[0].text),
+        other => Cow::Owned(other.joined_text()),
+    }
+}
 
 /// How many markers one request may promote by relevance.
 ///
@@ -66,11 +78,12 @@ pub(super) fn affordable_inline(
     // candidate and one-off: is the prefix rewrite this promotion causes worth
     // the fragment it protects? The ceiling below is about the set as a whole
     // and recurs every turn.
+    let costs = inline_costs(messages, &candidates);
     let mut unaffordable = 0usize;
     let priced: Vec<(RefId, u32)> = candidates
         .into_iter()
         .filter_map(|id| {
-            let (forfeited, break_cost) = forfeit_for(messages, &id);
+            let (forfeited, break_cost) = costs.get(&id).copied().unwrap_or_default();
             // A fragment already shipping inline has no marker to replace, so
             // there is no break to pay and nothing to refuse -- re-deciding it
             // every turn is what would churn the prefix.
@@ -135,7 +148,7 @@ pub(super) fn affordable_inline(
 /// fragment is worth.
 const KEEP_INLINE_BREAK_PAYBACK_FETCHES: u32 = 8;
 
-/// What keeping `id` inline costs: the message that would ship whole, and the
+/// What keeping each handle inline costs: the message that would ship whole, and the
 /// prompt that sits behind it.
 ///
 /// Zero when no message in this request carries the handle, which is the right
@@ -147,23 +160,41 @@ const KEEP_INLINE_BREAK_PAYBACK_FETCHES: u32 = 8;
 /// is re-read at full price on the turn the promotion lands, because the bytes
 /// at that position changed. Only the *first* message carrying the handle
 /// counts, since that is where the prefix stops matching.
-fn forfeit_for(messages: &[Message], id: &RefId) -> (u32, u32) {
-    let needle = id.to_string();
-    let texts: Vec<String> = messages
-        .iter()
-        .map(|message| message.content.joined_text())
-        .collect();
-    let Some(at) = texts.iter().position(|text| text.contains(&needle)) else {
-        return (0, 0);
-    };
-    // Unauthored, as the retrieval statistics are: the estimator's prose
-    // discount would make these quietly smaller than they read.
-    let forfeited = estimate_tokens(&texts[at], "");
-    let break_cost = texts[at + 1..]
-        .iter()
-        .map(|text| estimate_tokens(text, ""))
-        .sum();
-    (forfeited, break_cost)
+fn inline_costs(messages: &[Message], candidates: &[RefId]) -> HashMap<RefId, (u32, u32)> {
+    let mut remaining: HashSet<_> = candidates.iter().copied().collect();
+    let mut costs = HashMap::new();
+    let mut carriers = Vec::new();
+    let mut suffix = Vec::new();
+    for message in messages {
+        let text = message_text(message);
+        // A bare handle counts here too. Keep its earliest occurrence only.
+        if !remaining.is_empty() {
+            for (start, _) in text.match_indices(REF_PREFIX) {
+                if let Some(id) = text
+                    .get(start..start + REF_PREFIX.len() + HANDLE_WIDTH)
+                    .and_then(RefId::parse)
+                    && remaining.remove(&id)
+                {
+                    carriers.push((id, suffix.len()));
+                }
+            }
+        }
+        if !carriers.is_empty() {
+            // Retrieval pricing uses the unauthored rate.
+            suffix.push(estimate_tokens(&text, ""));
+        }
+    }
+    let mut after = 0u32;
+    for (i, cost) in suffix.into_iter().enumerate().rev() {
+        while let Some(&(id, at)) = carriers.last()
+            && at == i
+        {
+            carriers.pop();
+            costs.insert(id, (cost, after));
+        }
+        after = after.saturating_add(cost);
+    }
+    costs
 }
 
 /// Take candidates in order while they fit, and say how many did not.
@@ -200,7 +231,7 @@ const SHORTEST_WORD: usize = 4;
 /// How many distinct words must appear in both the query and the fragment.
 const WORDS_IN_COMMON: usize = 2;
 
-/// Does `query` look like it is asking about `fragment`?
+/// Distinct search words shared by all fragment checks in one request.
 ///
 /// Deliberately crude: distinct lowercase words of at least [`SHORTEST_WORD`]
 /// characters, present in both. The cost of a false positive is one message
@@ -208,19 +239,31 @@ const WORDS_IN_COMMON: usize = 2;
 /// it asked about, which on a websocket it cannot then fetch. Erring towards
 /// expansion is the right asymmetry here, but only just — hence two words
 /// rather than one.
-pub(crate) fn query_is_about(query: &str, fragment: &str) -> bool {
-    let words = |text: &str| -> std::collections::HashSet<String> {
-        text.split(|c: char| !c.is_alphanumeric())
-            .filter(|word| word.chars().count() >= SHORTEST_WORD)
-            .map(str::to_lowercase)
-            .collect()
-    };
-    let asked = words(query);
-    if asked.is_empty() {
-        return false;
+pub(crate) struct QueryWords(HashSet<String>);
+
+fn words(text: &str) -> impl Iterator<Item = String> + '_ {
+    text.split(|c: char| !c.is_alphanumeric())
+        .filter(|word| word.chars().count() >= SHORTEST_WORD)
+        .map(str::to_lowercase)
+}
+
+impl QueryWords {
+    pub(crate) fn new(query: &str) -> Option<Self> {
+        let asked: HashSet<_> = words(query).collect();
+        (asked.len() >= WORDS_IN_COMMON).then_some(Self(asked))
     }
-    let held = words(fragment);
-    asked.iter().filter(|word| held.contains(*word)).count() >= WORDS_IN_COMMON
+
+    pub(crate) fn matches(&self, fragment: &str) -> bool {
+        let mut common = HashSet::new();
+        words(fragment).any(|word| {
+            self.0.contains(&word) && common.insert(word) && common.len() >= WORDS_IN_COMMON
+        })
+    }
+}
+
+#[cfg(test)]
+pub(crate) fn query_is_about(query: &str, fragment: &str) -> bool {
+    QueryWords::new(query).is_some_and(|words| words.matches(fragment))
 }
 
 /// Handles this request carries that the newest user message seems to be about.
@@ -253,7 +296,7 @@ pub(super) fn wanted_fragments(
     identity: &Identity,
     conversation: Option<u64>,
     messages: &[Message],
-) -> Vec<RefId> {
+) -> Vec<(RefId, u32)> {
     let Some(conversation) = conversation else {
         return Vec::new();
     };
@@ -262,7 +305,7 @@ pub(super) fn wanted_fragments(
         .iter()
         .rev()
         .find(|message| message.role == "user")
-        .map(|message| message.content.joined_text())
+        .map(message_text)
     else {
         return Vec::new();
     };
@@ -271,35 +314,50 @@ pub(super) fn wanted_fragments(
     }
 
     let already = state.prefixes.retrieved(Some(conversation));
-    let mut wanted = Vec::new();
-    for message in messages {
-        for id in refs_in(&message.content.joined_text()) {
-            if wanted.len() >= WANTED_PER_REQUEST {
-                break;
-            }
-            if already.contains(&id) || wanted.contains(&id) {
-                continue;
-            }
-            // `peek`, not `retrieve`: reading a fragment to decide whether to
-            // inline it is not the model asking for it, and must not look like
-            // use to the store's retention clock or like a retrieval to the
-            // statistics.
-            let Some(fragment) = state.core.peek(identity, &id) else {
-                continue;
-            };
-            if query_is_about(&query, &fragment) {
-                wanted.push(id);
-            }
-        }
-    }
+    let wanted = matching_fragments(messages, &query, &already, |id| {
+        state.core.peek(identity, id)
+    });
     if !wanted.is_empty() {
         tracing::debug!(
             count = wanted.len(),
             "keeping fragments inline because this turn appears to ask about them"
         );
-        state.prefixes.record_wanted(conversation, &wanted);
+        let ids: Vec<_> = wanted.iter().map(|&(id, _)| id).collect();
+        state.prefixes.record_wanted(conversation, &ids);
     }
     wanted
+}
+
+// A marker can recur across turns. Read it once even when absent or unrelated,
+// and keep the price of every match for the subsequent admission check.
+fn matching_fragments(
+    messages: &[Message],
+    query: &str,
+    already: &[RefId],
+    mut peek: impl FnMut(&RefId) -> Option<String>,
+) -> Vec<(RefId, u32)> {
+    let mut seen: HashSet<_> = already.iter().copied().collect();
+    let mut candidates = messages
+        .iter()
+        .flat_map(|message| refs_in(&message_text(message)))
+        .filter(|id| seen.insert(*id))
+        .peekable();
+    // A large user turn with no markers needs no vocabulary at all.
+    if candidates.peek().is_none() {
+        return Vec::new();
+    }
+    let Some(query) = QueryWords::new(query) else {
+        return Vec::new();
+    };
+    candidates
+        .filter_map(|id| {
+            let fragment = peek(&id)?;
+            query
+                .matches(&fragment)
+                .then(|| (id, estimate_tokens(&fragment, "")))
+        })
+        .take(WANTED_PER_REQUEST)
+        .collect()
 }
 
 #[cfg(test)]

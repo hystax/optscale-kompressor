@@ -977,3 +977,81 @@ fn a_fragment_that_is_not_utf8_is_reported_rather_than_returned() {
     // and the diagnostic carries no payload bytes
     assert!(!format!("{err}").contains('\u{fffd}'));
 }
+
+#[test]
+fn batched_requests_keep_order_lifetimes_and_tenant_boundaries() {
+    let clock = ManualClock::at(100);
+    let store = SqliteRefStore::open_in_memory(SqliteOptions {
+        clock: clock.clock(),
+        ..Default::default()
+    })
+    .unwrap();
+    let a = Tenant::new("a");
+    let b = Tenant::new("b");
+    let mut refs: Vec<_> = (0..135)
+        .map(|i| {
+            let text = format!("fragment {i}");
+            (ref_for(&text), text)
+        })
+        .collect();
+    let meta = meta().with_ttl(10).with_request_id("sample");
+    store.put_many(&a, &refs[1..3], &meta).unwrap();
+    clock.advance(4);
+    refs.insert(5, refs[1].clone());
+    let created = store.put_many_created(&a, &refs, &meta).unwrap().unwrap();
+    assert_eq!(created.len(), refs.len());
+    for (i, &at) in created.iter().enumerate() {
+        assert_eq!(at, if [1, 2, 5].contains(&i) { 100 } else { 104 });
+    }
+    assert_eq!(
+        stored(&store),
+        refs.iter().map(|(_, s)| s.len() as u64).sum::<u64>() - refs[1].1.len() as u64
+    );
+    assert_eq!(store.first_unretained(&a, &refs).unwrap(), None);
+    assert_eq!(store.first_unretained(&b, &refs).unwrap(), Some(refs[0].0));
+    let ids: Vec<_> = refs.iter().map(|r| r.0).collect();
+    assert_eq!(store.touch_many(&b, &ids).unwrap(), 0);
+    clock.advance(10);
+    assert_eq!(store.touch_many(&a, &ids[..130]).unwrap(), 130);
+    clock.advance(1);
+    assert_eq!(store.first_unretained(&a, &refs).unwrap(), Some(ids[130]));
+    assert_eq!(store.touch_many(&a, &ids).unwrap(), 130);
+    refs[68].1.push('!');
+    refs[69].1.push('!');
+    assert_eq!(store.first_unretained(&a, &refs).unwrap(), Some(ids[68]));
+}
+
+#[test]
+fn a_sixty_fragment_request_uses_bounded_sql_statements() {
+    use rusqlite::trace::{TraceEvent, TraceEventCodes};
+    use std::sync::Arc;
+    let store = SqliteRefStore::open_in_memory(SqliteOptions::default()).unwrap();
+    let tenant = Tenant::anonymous();
+    let refs: Vec<_> = (0..60)
+        .map(|i| {
+            let text = format!("fragment {i}");
+            (ref_for(&text), text)
+        })
+        .collect();
+    let ids: Vec<_> = refs.iter().map(|r| r.0).collect();
+    let count = Arc::new(AtomicU64::new(0));
+    let seen = count.clone();
+    store
+        .conn
+        .lock()
+        .trace_v2(
+            TraceEventCodes::SQLITE_TRACE_STMT,
+            Some(move |_: TraceEvent<'_>| {
+                seen.fetch_add(1, Ordering::Relaxed);
+            }),
+        )
+        .unwrap();
+    store.put_many(&tenant, &refs, &meta()).unwrap();
+    assert_eq!(store.first_unretained(&tenant, &refs).unwrap(), None);
+    assert_eq!(store.touch_many(&tenant, &ids).unwrap(), 60);
+    let total = count.load(Ordering::Relaxed);
+    assert!(
+        total <= 10,
+        "{total} statements including transaction boundaries"
+    );
+}
