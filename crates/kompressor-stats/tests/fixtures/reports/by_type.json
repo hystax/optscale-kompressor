@@ -1,0 +1,22 @@
+[
+  {
+    "content_type": "json",
+    "messages": 102,
+    "share": 0.3148148148148148
+  },
+  {
+    "content_type": "log",
+    "messages": 98,
+    "share": 0.30246913580246915
+  },
+  {
+    "content_type": "diff",
+    "messages": 76,
+    "share": 0.2345679012345679
+  },
+  {
+    "content_type": "code",
+    "messages": 48,
+    "share": 0.14814814814814814
+  }
+]

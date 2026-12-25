@@ -1,0 +1,12 @@
+Classify one payload without compressing it
+
+Usage: kompressor detect [OPTIONS] [FILE]
+
+Arguments:
+  [FILE]  Payload to classify; `-` or omitted reads standard input
+
+Options:
+      --config <CONFIG>  Configuration to take engine options from; detection depends on several
+      --role <ROLE>      [default: tool]
+      --json             
+  -h, --help             Print help

@@ -18,9 +18,10 @@ use crate::compress::print_json;
 use crate::error::{CliError, CliResult};
 
 /// Arguments of `kompressor bench replay`.
-pub struct ReplayArgs {
+pub(crate) struct ReplayArgs {
     pub corpus: PathBuf,
-    pub mode: Mode,
+    /// As asked for on the command line; `None` leaves it to the config.
+    pub mode: Option<Mode>,
     /// Configuration whose `[engine]` section the replay runs under.
     pub config: Option<PathBuf>,
     pub save: Option<PathBuf>,
@@ -33,7 +34,7 @@ pub struct ReplayArgs {
 ///
 /// `--compare` exits 3 on a regression rather than 1, so a CI job can tell a
 /// worse engine from a broken harness without reading the output.
-pub fn replay_corpus(args: ReplayArgs) -> CliResult {
+pub(crate) fn replay_corpus(args: ReplayArgs) -> CliResult {
     if args.save.is_some() && args.compare.is_some() {
         return Err(CliError::Usage(
             "--save records this run and --compare checks it against a recorded one; pick one"
@@ -73,7 +74,12 @@ pub fn replay_corpus(args: ReplayArgs) -> CliResult {
         None => kompressor_core::Config::default(),
     };
     let options = EngineOptions {
-        mode: args.mode,
+        // The flag when given, the file's own mode when not. The flag used to
+        // carry a default, so it always had a value and always won: a config
+        // that set `engine.mode = "aggressive"` recorded a recoverable
+        // baseline, which is the "two runs meant to differ are identical"
+        // failure this function exists to prevent.
+        mode: args.mode.unwrap_or(config.engine.mode),
         ..config.engine
     };
 
@@ -140,7 +146,7 @@ pub fn replay_corpus(args: ReplayArgs) -> CliResult {
 }
 
 /// Arguments of `kompressor bench extract`.
-pub struct ExtractArgs {
+pub(crate) struct ExtractArgs {
     /// Run dumps to walk, or `kompressor-refs.db` files directly.
     pub from: Vec<PathBuf>,
     pub out: PathBuf,
@@ -196,7 +202,7 @@ fn control_ratio(content: &str) -> f64 {
 /// only content that became a HANDLE is here. A lossless reduction never mints
 /// one, so `log` is under-represented by construction — the extraction is
 /// honest about that rather than pretending to be a sample of all traffic.
-pub fn extract_corpus(args: ExtractArgs) -> CliResult {
+pub(crate) fn extract_corpus(args: ExtractArgs) -> CliResult {
     let mut stores = Vec::new();
     for root in &args.from {
         collect_ref_stores(root, &mut stores);

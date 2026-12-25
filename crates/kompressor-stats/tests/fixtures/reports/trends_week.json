@@ -1,0 +1,163 @@
+{
+  "tenant": "acme",
+  "from_ms": 1699833600000,
+  "to_ms": 1700697600000,
+  "bucket": "week",
+  "truncated": false,
+  "points": [
+    {
+      "from_ms": 1699833600000,
+      "to_ms": 1700438400000,
+      "label": "2023-11-13",
+      "metrics": {
+        "client_requests": 560,
+        "compressions": 431,
+        "saved_gross": 829224,
+        "retrieved_tokens": 134664,
+        "input_tokens": 31839805,
+        "output_tokens": 53745,
+        "usage_rows": 670,
+        "ping_requests": 210,
+        "input_equivalent_cost": 18644911.349999998,
+        "ping_input_equivalent_cost": 2636791.4999999995,
+        "errors": 80,
+        "retrieval_rounds": 309,
+        "latency_samples": 560,
+        "latency_ms_total": 1287496.0720000002
+      },
+      "conversations": 30,
+      "net_reduction": 694560,
+      "cache_saving": 0.41441502703926747,
+      "error_share": 0.14285714285714285,
+      "mean_latency_ms": 2299.1001285714287,
+      "builds": [
+        "2.5.0",
+        "2.5.1",
+        "2.6.0",
+        "2.6.1"
+      ],
+      "models": [
+        "claude-haiku-5-5",
+        "claude-opus-5-5",
+        "claude-sonnet-5-5",
+        "gpt-5.5",
+        "gpt-5.5-codex"
+      ],
+      "archived_partial_days_omitted": 0
+    },
+    {
+      "from_ms": 1700438400000,
+      "to_ms": 1700697600000,
+      "label": "2023-11-20",
+      "metrics": {
+        "client_requests": 348,
+        "compressions": 257,
+        "saved_gross": 507968,
+        "retrieved_tokens": 72820,
+        "input_tokens": 19004549,
+        "output_tokens": 32247,
+        "usage_rows": 402,
+        "ping_requests": 126,
+        "input_equivalent_cost": 11147510.95,
+        "ping_input_equivalent_cost": 1573392.95,
+        "errors": 60,
+        "retrieval_rounds": 170,
+        "latency_samples": 348,
+        "latency_ms_total": 803385.0959999999
+      },
+      "conversations": 18,
+      "net_reduction": 435148,
+      "cache_saving": 0.4134293347345418,
+      "error_share": 0.1724137931034483,
+      "mean_latency_ms": 2308.5778620689653,
+      "builds": [
+        "2.6.0",
+        "2.6.1",
+        "2.7.0",
+        "2.7.1"
+      ],
+      "models": [
+        "claude-haiku-5-5",
+        "claude-opus-5-5",
+        "claude-sonnet-5-5",
+        "gpt-5.5",
+        "gpt-5.5-codex"
+      ],
+      "archived_partial_days_omitted": 0
+    }
+  ],
+  "totals": {
+    "from_ms": 1699833600000,
+    "to_ms": 1700697600000,
+    "label": "2023-11-13",
+    "metrics": {
+      "client_requests": 908,
+      "compressions": 688,
+      "saved_gross": 1337192,
+      "retrieved_tokens": 207484,
+      "input_tokens": 50844354,
+      "output_tokens": 85992,
+      "usage_rows": 1072,
+      "ping_requests": 336,
+      "input_equivalent_cost": 29792422.299999997,
+      "ping_input_equivalent_cost": 4210184.449999999,
+      "errors": 140,
+      "retrieval_rounds": 479,
+      "latency_samples": 908,
+      "latency_ms_total": 2090881.1679999998
+    },
+    "conversations": 48,
+    "net_reduction": 1129708,
+    "cache_saving": 0.4140465960094606,
+    "error_share": 0.15418502202643172,
+    "mean_latency_ms": 2302.732563876652,
+    "builds": [
+      "2.5.0",
+      "2.5.1",
+      "2.6.0",
+      "2.6.1",
+      "2.7.0",
+      "2.7.1"
+    ],
+    "models": [
+      "claude-haiku-5-5",
+      "claude-opus-5-5",
+      "claude-sonnet-5-5",
+      "gpt-5.5",
+      "gpt-5.5-codex"
+    ],
+    "archived_partial_days_omitted": 0
+  },
+  "markers": [
+    {
+      "build_version": "2.5.0",
+      "first_ms": 1699833600000,
+      "label": "2023-11-13"
+    },
+    {
+      "build_version": "2.5.1",
+      "first_ms": 1699833600000,
+      "label": "2023-11-13"
+    },
+    {
+      "build_version": "2.6.0",
+      "first_ms": 1699833600000,
+      "label": "2023-11-13"
+    },
+    {
+      "build_version": "2.6.1",
+      "first_ms": 1699833600000,
+      "label": "2023-11-13"
+    },
+    {
+      "build_version": "2.7.0",
+      "first_ms": 1700438400000,
+      "label": "2023-11-20"
+    },
+    {
+      "build_version": "2.7.1",
+      "first_ms": 1700438400000,
+      "label": "2023-11-20"
+    }
+  ]
+}

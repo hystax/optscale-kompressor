@@ -37,7 +37,15 @@ RUN python3 -m venv /opt/zigenv \
     && zig version
 
 # bomutils gives `mkbom`, which writes the binary file list a .pkg carries.
-RUN git clone --depth 1 https://github.com/hogliux/bomutils /tmp/bomutils \
+#
+# Pinned to a commit, like every other tool in these builder images: this is a
+# personal repository whose HEAD ends up assembling a package that is installed
+# with sudo, and "whatever was there on build day" is not a version.
+ARG BOMUTILS_COMMIT=c247002e2f49878bab32dd0fcf805810ae0992cb
+RUN git init -q /tmp/bomutils \
+    && git -C /tmp/bomutils fetch -q --depth 1 https://github.com/hogliux/bomutils "${BOMUTILS_COMMIT}" \
+    && git -C /tmp/bomutils checkout -q FETCH_HEAD \
+    && test "$(git -C /tmp/bomutils rev-parse HEAD)" = "${BOMUTILS_COMMIT}" \
     && make -C /tmp/bomutils -j"$(nproc)" \
     && install -m 755 /tmp/bomutils/build/bin/mkbom /usr/local/bin/mkbom \
     && rm -rf /tmp/bomutils
@@ -46,7 +54,12 @@ RUN git clone --depth 1 https://github.com/hogliux/bomutils /tmp/bomutils \
 # `OpenSSL_add_all_ciphers`, which OpenSSL 3 removed, so the check fails on any
 # current distribution even though the build is fine — hence the cache
 # override rather than a patch.
-RUN git clone --depth 1 https://github.com/mackyle/xar /tmp/xar \
+# Pinned for the same reason as bomutils.
+ARG XAR_COMMIT=66d451dab1ef859dd0c83995f2379335d35e53c9
+RUN git init -q /tmp/xar \
+    && git -C /tmp/xar fetch -q --depth 1 https://github.com/mackyle/xar "${XAR_COMMIT}" \
+    && git -C /tmp/xar checkout -q FETCH_HEAD \
+    && test "$(git -C /tmp/xar rev-parse HEAD)" = "${XAR_COMMIT}" \
     && cd /tmp/xar/xar \
     && ac_cv_lib_crypto_OpenSSL_add_all_ciphers=yes ./autogen.sh --prefix=/usr/local \
     && make -j"$(nproc)" && make install && ldconfig \

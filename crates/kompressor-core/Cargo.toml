@@ -7,6 +7,9 @@ license.workspace = true
 repository.workspace = true
 description = "Shared spine for every OptScale Kompressor surface: configuration, tenant resolution, and the compress/retrieve operations themselves."
 
+[lints]
+workspace = true
+
 [features]
 default = ["code-aware"]
 code-aware = ["kompressor-engine/code-aware"]

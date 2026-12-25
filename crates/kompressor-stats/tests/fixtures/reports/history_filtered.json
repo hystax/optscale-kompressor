@@ -1,0 +1,291 @@
+{
+  "from_ms": 1700006400000,
+  "to_ms": 1700697600000,
+  "metrics": {
+    "client_requests": 128,
+    "compressions": 104,
+    "saved_gross": 186256,
+    "retrieved_tokens": 33713,
+    "input_tokens": 8403786,
+    "output_tokens": 14360,
+    "usage_rows": 176,
+    "ping_requests": 56,
+    "input_equivalent_cost": 7232735.15,
+    "ping_input_equivalent_cost": 884865.1,
+    "errors": 8,
+    "retrieval_rounds": 77,
+    "latency_samples": 128,
+    "latency_ms_total": 343822.757
+  },
+  "conversations": 8,
+  "net_reduction": 152543,
+  "net_per_client": 1191.7421875,
+  "input_per_client": 65654.578125,
+  "input_per_conversation": 1050473.25,
+  "error_share": 0.0625,
+  "mean_latency_ms": 2686.1152890625,
+  "rows": [
+    {
+      "dimension": {
+        "model": "claude-sonnet-5-5",
+        "mode": "off",
+        "surface": "proxy",
+        "build_version": "2.6.1",
+        "config_fingerprint": "fp-1",
+        "experiment_id": "adaptive-ttl",
+        "run_id": "run-5",
+        "settings_json": "{\"engine\":{\"mode\":\"recoverable\"},\"proxy\":{\"compress\":false}}"
+      },
+      "metrics": {
+        "client_requests": 3,
+        "compressions": 0,
+        "saved_gross": 0,
+        "retrieved_tokens": 0,
+        "input_tokens": 505334,
+        "output_tokens": 747,
+        "usage_rows": 10,
+        "ping_requests": 7,
+        "input_equivalent_cost": 278999.75000000006,
+        "ping_input_equivalent_cost": 109390.94999999998,
+        "errors": 0,
+        "retrieval_rounds": 0,
+        "latency_samples": 3,
+        "latency_ms_total": 6149.5960000000005
+      },
+      "conversations": 1
+    },
+    {
+      "dimension": {
+        "model": "claude-sonnet-5-5",
+        "mode": "recoverable",
+        "surface": "proxy",
+        "build_version": "2.5.1",
+        "config_fingerprint": "fp-0",
+        "experiment_id": "adaptive-ttl",
+        "run_id": "run-0",
+        "settings_json": "{\"engine\":{\"mode\":\"recoverable\"},\"proxy\":{\"compress\":true}}"
+      },
+      "metrics": {
+        "client_requests": 16,
+        "compressions": 13,
+        "saved_gross": 24115,
+        "retrieved_tokens": 4924,
+        "input_tokens": 1068042,
+        "output_tokens": 1795,
+        "usage_rows": 22,
+        "ping_requests": 7,
+        "input_equivalent_cost": 919832.4,
+        "ping_input_equivalent_cost": 112822.65,
+        "errors": 1,
+        "retrieval_rounds": 10,
+        "latency_samples": 16,
+        "latency_ms_total": 48531.32599999999
+      },
+      "conversations": 1
+    },
+    {
+      "dimension": {
+        "model": "claude-sonnet-5-5",
+        "mode": "recoverable",
+        "surface": "proxy",
+        "build_version": "2.5.1",
+        "config_fingerprint": "fp-0",
+        "experiment_id": "adaptive-ttl",
+        "run_id": "run-1",
+        "settings_json": "{\"engine\":{\"mode\":\"recoverable\"},\"proxy\":{\"compress\":true}}"
+      },
+      "metrics": {
+        "client_requests": 16,
+        "compressions": 13,
+        "saved_gross": 22868,
+        "retrieved_tokens": 6435,
+        "input_tokens": 1045959,
+        "output_tokens": 1795,
+        "usage_rows": 22,
+        "ping_requests": 7,
+        "input_equivalent_cost": 901466.65,
+        "ping_input_equivalent_cost": 111306.85,
+        "errors": 1,
+        "retrieval_rounds": 13,
+        "latency_samples": 16,
+        "latency_ms_total": 35687.511000000006
+      },
+      "conversations": 1
+    },
+    {
+      "dimension": {
+        "model": "claude-sonnet-5-5",
+        "mode": "recoverable",
+        "surface": "proxy",
+        "build_version": "2.5.1",
+        "config_fingerprint": "fp-0",
+        "experiment_id": "adaptive-ttl",
+        "run_id": "run-2",
+        "settings_json": "{\"engine\":{\"mode\":\"recoverable\"},\"proxy\":{\"compress\":true}}"
+      },
+      "metrics": {
+        "client_requests": 16,
+        "compressions": 13,
+        "saved_gross": 20826,
+        "retrieved_tokens": 4500,
+        "input_tokens": 988184,
+        "output_tokens": 1795,
+        "usage_rows": 22,
+        "ping_requests": 7,
+        "input_equivalent_cost": 847146.9,
+        "ping_input_equivalent_cost": 101812.05,
+        "errors": 1,
+        "retrieval_rounds": 10,
+        "latency_samples": 16,
+        "latency_ms_total": 38352.124
+      },
+      "conversations": 1
+    },
+    {
+      "dimension": {
+        "model": "claude-sonnet-5-5",
+        "mode": "recoverable",
+        "surface": "proxy",
+        "build_version": "2.6.1",
+        "config_fingerprint": "fp-0",
+        "experiment_id": "adaptive-ttl",
+        "run_id": "run-3",
+        "settings_json": "{\"engine\":{\"mode\":\"recoverable\"},\"proxy\":{\"compress\":true}}"
+      },
+      "metrics": {
+        "client_requests": 16,
+        "compressions": 13,
+        "saved_gross": 24692,
+        "retrieved_tokens": 4595,
+        "input_tokens": 1065277,
+        "output_tokens": 1795,
+        "usage_rows": 22,
+        "ping_requests": 7,
+        "input_equivalent_cost": 914756.6000000001,
+        "ping_input_equivalent_cost": 112270.55,
+        "errors": 1,
+        "retrieval_rounds": 11,
+        "latency_samples": 16,
+        "latency_ms_total": 43197.09
+      },
+      "conversations": 1
+    },
+    {
+      "dimension": {
+        "model": "claude-sonnet-5-5",
+        "mode": "recoverable",
+        "surface": "proxy",
+        "build_version": "2.6.1",
+        "config_fingerprint": "fp-1",
+        "experiment_id": "adaptive-ttl",
+        "run_id": "run-4",
+        "settings_json": "{\"engine\":{\"mode\":\"recoverable\"},\"proxy\":{\"compress\":true}}"
+      },
+      "metrics": {
+        "client_requests": 16,
+        "compressions": 13,
+        "saved_gross": 22193,
+        "retrieved_tokens": 3032,
+        "input_tokens": 1057547,
+        "output_tokens": 1795,
+        "usage_rows": 22,
+        "ping_requests": 7,
+        "input_equivalent_cost": 912839.85,
+        "ping_input_equivalent_cost": 112606.15,
+        "errors": 1,
+        "retrieval_rounds": 8,
+        "latency_samples": 16,
+        "latency_ms_total": 44357.276
+      },
+      "conversations": 1
+    },
+    {
+      "dimension": {
+        "model": "claude-sonnet-5-5",
+        "mode": "recoverable",
+        "surface": "proxy",
+        "build_version": "2.6.1",
+        "config_fingerprint": "fp-1",
+        "experiment_id": "adaptive-ttl",
+        "run_id": "run-5",
+        "settings_json": "{\"engine\":{\"mode\":\"recoverable\"},\"proxy\":{\"compress\":false}}"
+      },
+      "metrics": {
+        "client_requests": 13,
+        "compressions": 13,
+        "saved_gross": 24554,
+        "retrieved_tokens": 4211,
+        "input_tokens": 542468,
+        "output_tokens": 1048,
+        "usage_rows": 12,
+        "ping_requests": 0,
+        "input_equivalent_cost": 622508.25,
+        "ping_input_equivalent_cost": 0.0,
+        "errors": 1,
+        "retrieval_rounds": 10,
+        "latency_samples": 13,
+        "latency_ms_total": 43435.29899999999
+      },
+      "conversations": 1
+    },
+    {
+      "dimension": {
+        "model": "claude-sonnet-5-5",
+        "mode": "recoverable",
+        "surface": "proxy",
+        "build_version": "2.7.1",
+        "config_fingerprint": "fp-1",
+        "experiment_id": "adaptive-ttl",
+        "run_id": "run-6",
+        "settings_json": "{\"engine\":{\"mode\":\"recoverable\"},\"proxy\":{\"compress\":true}}"
+      },
+      "metrics": {
+        "client_requests": 16,
+        "compressions": 13,
+        "saved_gross": 24666,
+        "retrieved_tokens": 4138,
+        "input_tokens": 1072175,
+        "output_tokens": 1795,
+        "usage_rows": 22,
+        "ping_requests": 7,
+        "input_equivalent_cost": 923433.1500000001,
+        "ping_input_equivalent_cost": 113943.55,
+        "errors": 1,
+        "retrieval_rounds": 9,
+        "latency_samples": 16,
+        "latency_ms_total": 39430.839
+      },
+      "conversations": 1
+    },
+    {
+      "dimension": {
+        "model": "claude-sonnet-5-5",
+        "mode": "recoverable",
+        "surface": "proxy",
+        "build_version": "2.7.1",
+        "config_fingerprint": "fp-1",
+        "experiment_id": "adaptive-ttl",
+        "run_id": "run-7",
+        "settings_json": "{\"engine\":{\"mode\":\"recoverable\"},\"proxy\":{\"compress\":true}}"
+      },
+      "metrics": {
+        "client_requests": 16,
+        "compressions": 13,
+        "saved_gross": 22342,
+        "retrieved_tokens": 1878,
+        "input_tokens": 1058800,
+        "output_tokens": 1795,
+        "usage_rows": 22,
+        "ping_requests": 7,
+        "input_equivalent_cost": 911751.6,
+        "ping_input_equivalent_cost": 110712.34999999999,
+        "errors": 1,
+        "retrieval_rounds": 6,
+        "latency_samples": 16,
+        "latency_ms_total": 44681.696
+      },
+      "conversations": 1
+    }
+  ],
+  "archived_partial_days_omitted": 0
+}

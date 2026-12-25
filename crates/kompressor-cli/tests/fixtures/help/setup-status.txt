@@ -1,0 +1,7 @@
+Show what is set up, whether the service answers, and recent traffic per agent
+
+Usage: kompressor setup status [OPTIONS]
+
+Options:
+      --config <PATH>  The service's configuration. Defaults to the one its unit names
+  -h, --help           Print help

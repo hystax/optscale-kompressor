@@ -316,34 +316,91 @@ async fn the_relay_ships_on_and_can_still_be_switched_off() {
     );
 }
 
-#[tokio::test]
-async fn an_upstream_that_cannot_be_reached_ends_the_session() {
-    // Nothing is listening here. The handshake with the client has already been
-    // answered by the time the upstream dial fails, so there is no status code
-    // left to send — the session has to end, and the failure belongs in the log.
-    // Hanging instead would leave the client waiting on a socket nobody serves.
-    let proxy = proxy_in_front_of("127.0.0.1:1").await;
-
-    let Ok((mut socket, _)) =
-        tokio_tungstenite::connect_async(format!("ws://{proxy}/v1/responses")).await
-    else {
-        // Refusing the handshake outright is also a correct answer here.
-        return;
-    };
-
-    let ended = tokio::time::timeout(Duration::from_secs(5), async {
-        while let Some(message) = socket.next().await {
-            if message.is_err() {
-                return;
-            }
+/// The status the client's own handshake was refused with, or `None` if it
+/// was accepted.
+async fn handshake_status(proxy: &str) -> Option<u16> {
+    match tokio_tungstenite::connect_async(format!("ws://{proxy}/v1/responses")).await {
+        Ok(_) => None,
+        Err(tokio_tungstenite::tungstenite::Error::Http(response)) => {
+            Some(response.status().as_u16())
         }
+        Err(other) => panic!("the handshake neither completed nor was answered: {other}"),
+    }
+}
+
+/// The upstream is dialled before the client's upgrade is accepted, so a dead
+/// one is a refused handshake. It used to be a session that opened and then
+/// dropped: the client had its 101 before the dial began.
+#[tokio::test]
+async fn an_upstream_that_cannot_be_reached_refuses_the_handshake() {
+    // Nothing is listening here.
+    let proxy = proxy_in_front_of("127.0.0.1:1").await;
+    let status = tokio::time::timeout(Duration::from_secs(5), handshake_status(&proxy))
+        .await
+        .expect("a dead upstream must be answered rather than hang the client");
+    assert_eq!(status, Some(502));
+}
+
+/// An upstream with no websocket on the path answers the handshake with a
+/// status, and that status is what tells the client to fall back to HTTPS.
+/// Accepted first, the client saw 101 and then a drop with no reason, on
+/// every attempt.
+#[tokio::test]
+async fn an_upstream_that_refuses_the_upgrade_is_answered_with_its_status() {
+    // An error is handed on as it came; anything else that is not 101 is not
+    // an answer a client can act on, and is a bad gateway.
+    for (answer, expected) in [
+        ("405 Method Not Allowed", 405),
+        ("429 Too Many Requests", 429),
+        ("200 OK", 502),
+        ("302 Found", 502),
+    ] {
+        let proxy = proxy_in_front_of(&answering_upgrades_with(answer).await).await;
+        assert_eq!(handshake_status(&proxy).await, Some(expected), "{answer}");
+    }
+}
+
+/// An upstream that answers every request with `status_line` and no body.
+async fn answering_upgrades_with(status_line: &'static str) -> String {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let upstream = listener.local_addr().unwrap().to_string();
+    tokio::spawn(async move {
+        while let Ok((mut stream, _)) = listener.accept().await {
+            tokio::spawn(async move {
+                let mut request = [0u8; 4096];
+                let _ = stream.read(&mut request).await;
+                let answer = format!(
+                    "HTTP/1.1 {status_line}\r\ncontent-length: 0\r\nconnection: close\r\n\r\n"
+                );
+                let _ = stream.write_all(answer.as_bytes()).await;
+            });
+        }
+    });
+    upstream
+}
+
+/// The dial had no bound: an upstream that takes the connection and says
+/// nothing held the client's accepted socket until the operating system gave
+/// up on it.
+#[tokio::test]
+async fn an_upstream_that_never_answers_the_handshake_is_given_up_on() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let upstream = listener.local_addr().unwrap().to_string();
+    tokio::spawn(async move {
+        let mut held = Vec::new();
+        while let Ok((stream, _)) = listener.accept().await {
+            held.push(stream); // accepted, and never answered
+        }
+    });
+    let proxy = proxy_with(&upstream, |config| {
+        config.proxy.upstream_connect_timeout = Duration::from_millis(300);
     })
     .await;
-
-    assert!(
-        ended.is_ok(),
-        "a dead upstream must end the session rather than hang the client"
-    );
+    let status = tokio::time::timeout(Duration::from_secs(5), handshake_status(&proxy))
+        .await
+        .expect("the dial is bounded by upstream_connect_timeout");
+    assert_eq!(status, Some(502));
 }
 
 #[tokio::test]

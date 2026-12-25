@@ -23,12 +23,12 @@ use std::path::Path;
 /// The file name of the overlay this command owns, inside the config's
 /// overlay directory. `50-` leaves room for overlays meant to come before and
 /// after it.
-pub const OVERLAY_NAME: &str = "50-setup.toml";
+pub(crate) const OVERLAY_NAME: &str = "50-setup.toml";
 
 /// Default addresses, used only where the base configuration names none.
-pub const DEFAULT_LISTEN: &str = "127.0.0.1:8817";
-pub const DEFAULT_STATS_LISTEN: &str = "127.0.0.1:8818";
-pub const DEFAULT_INTERCEPT_LISTEN: &str = "127.0.0.1:8840";
+pub(crate) const DEFAULT_LISTEN: &str = "127.0.0.1:8817";
+pub(crate) const DEFAULT_STATS_LISTEN: &str = "127.0.0.1:8818";
+pub(crate) const DEFAULT_INTERCEPT_LISTEN: &str = "127.0.0.1:8840";
 
 /// One `[[proxy.upstreams]]` entry of the packaged configuration.
 struct Mount {
@@ -81,7 +81,7 @@ const MOUNTS: &[Mount] = &[
 /// What the profile decided about the settings it does not force, for the
 /// plan it prints.
 #[derive(Debug, Default, PartialEq, Eq)]
-pub struct Decisions {
+pub(crate) struct Decisions {
     /// Addresses the base already names and the profile left alone.
     pub kept: Vec<String>,
     /// Mounts added because the base lacked them.
@@ -100,7 +100,7 @@ pub struct Decisions {
 /// `dashboard` false turns the statistics listener off (`stats_listen = ""`)
 /// even where the base names one; statistics are still recorded and served at
 /// `/v1/stats/live` on the API listener.
-pub fn render(base: &toml::Table, state_dir: &Path, dashboard: bool) -> (String, Decisions) {
+pub(crate) fn render(base: &toml::Table, state_dir: &Path, dashboard: bool) -> (String, Decisions) {
     let mut decisions = Decisions::default();
     let mut out = String::from(
         "# Managed by `kompressor setup`: rewritten on every run, deleted by\n\
@@ -215,7 +215,7 @@ pub fn render(base: &toml::Table, state_dir: &Path, dashboard: bool) -> (String,
 }
 
 /// The value at a key path, if every table on the way exists.
-pub fn lookup<'a>(table: &'a toml::Table, path: &[&str]) -> Option<&'a toml::Value> {
+pub(crate) fn lookup<'a>(table: &'a toml::Table, path: &[&str]) -> Option<&'a toml::Value> {
     let (last, parents) = path.split_last()?;
     let mut current = table;
     for part in parents {

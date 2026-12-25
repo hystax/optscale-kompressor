@@ -20,7 +20,7 @@ nothing. They run before Harbor starts.
 1. **Effective configuration.** The config is generated into the dump and read
    back with `kompressor check-config`. The run refuses unless the effective
    result is the one asked for -- above all `api_family = "openai"` on the
-   upstream mount, because the default `"passthrough"` makes `handler.rs` relay
+   upstream mount, because the default `"passthrough"` makes `handler/` relay
    every request unparsed while `/healthz` stays green.
 2. **`/healthz` + `/readyz`**, the latter per-subsystem: a proxy listening with
    a dead ref store would mint no handles and still look up.
@@ -60,6 +60,8 @@ import sys
 import time
 import urllib.error
 import urllib.request
+
+from prices import row_dollars
 
 
 # ------------------------------------------------------------------- plumbing
@@ -106,6 +108,19 @@ def redact(text):
     for pattern in _SECRET_PATTERNS:
         text = pattern.sub(lambda m: f"{m.group(1)}REDACTED", text)
     return text
+
+
+def printable_cmd(cmd_str, api_key=""):
+    """The harbor command as it may be shown or stored: no key in it.
+
+    Pattern redaction alone is not enough here. The key is substituted into the
+    command verbatim, and a virtual key need not look like `sk-...` at all, so
+    the exact value is removed as well as anything secret-shaped.
+    """
+    # Match first, before a pattern can hide just part of a compound key.
+    if api_key:
+        cmd_str = cmd_str.replace(api_key, "REDACTED")
+    return redact(cmd_str)
 
 
 def redact_file(path):
@@ -365,7 +380,7 @@ class KompressorRs:
             f'path_prefix = "{"/v1/messages" if cfg.provider == "anthropic" else "/v1"}"',
             f'base_url = "{cfg.upstream}"',
             "forward_auth = true",
-            # THE line. Default "passthrough" means handler.rs never parses the
+            # THE line. Default "passthrough" means handler/ never parses the
             # body, so the proxy relays byte-for-byte and reports itself
             # healthy while compressing nothing.
             f'api_family = "{cfg.provider}"',
@@ -722,7 +737,7 @@ def harbor_run(krs, cfg):
     agent_base = (krs.agent_base.rstrip("/").removesuffix("/v1")
                   if cfg.provider == "anthropic" else krs.agent_base)
     print(f"  agent  -> {cfg.provider} base_url={agent_base}  "
-          f"key=...{cfg.api_key[-6:]}  model={cfg.model}")
+          f"model={cfg.model}")
     # From the effective config, not from `cfg`: this line hardcoded "auto" and
     # so contradicted a run that had deliberately set something else --
     # printing `retrieve_tool=auto` while the proxy was running `always`, on the
@@ -730,7 +745,9 @@ def harbor_run(krs, cfg):
     tool = re.search(r'^retrieve_tool\s*=\s*"([^"]+)"', krs.effective or "", re.M)
     print(f"  proxy  -> upstream {cfg.upstream}  mode={cfg.mode}  "
           f"retrieve_tool={tool.group(1) if tool else 'unknown'}")
-    print("  $ " + cmd_str)
+    # Redacted: by here `{vk}` has been substituted, so the raw string carries
+    # the provider key into scrollback, a tee'd log and ab.py's ledger tail.
+    print("  $ " + printable_cmd(cmd_str, cfg.api_key))
     start = int(time.time())
     subprocess.run(cmd, env=run_env, check=False)
     end = int(time.time())
@@ -743,7 +760,7 @@ def per_request_rows(stats_db, start_ms, end_ms):
 
     The join key is `request_id`, NOT the `compression_event_id` column.
     That column is declared as a foreign key in the schema and is deliberately
-    never written (kompressor-stats/src/writer.rs: the rowid it would point at
+    never written (kompressor-stats/src/writer/: the rowid it would point at
     may not exist yet, because the proxy can finish a request before the
     compression event it queued has been committed). Joining on it returns
     NULL for every row and reports a fully working run as "nothing was
@@ -1078,7 +1095,7 @@ def is_keepwarm_ping(row):
     The stats database flags these in `proxy_requests.keep_warm`. A row read
     from a database or dump older than that column falls back to the id the
     proxy gives every ping: `<request_id>.keepwarm<n>`
-    (kompressor-proxy/src/keepwarm.rs).
+    (kompressor-proxy/src/keepwarm/).
     """
     flag = row.get("keep_warm")
     if flag is not None:
@@ -1093,6 +1110,52 @@ def billed_prompt_of(rows, provider):
         return prompt
     return (prompt + sum(r.get("cache_read_tokens") or 0 for r in rows)
             + sum(r.get("cache_write_tokens") or 0 for r in rows))
+
+
+def full_cost(rows):
+    """What the run cost by the proxy's own rows, keep-warm pings included.
+
+    Harbor's figure is too low for a trial whose agent was woken again by a
+    background task: on the 2.7.3 keepwarm_check run it said $5.46 where Claude
+    Code's own totals came to $7.15. It also never sees the pings. Compared on
+    it, 2.8.0 looked 22% dearer than 2.7.3 when it was 6% cheaper.
+
+    Rows whose model has no price are counted by name, never guessed at.
+    """
+    by_model, unpriced = {}, {}
+    total = pings = 0.0
+    for row in rows:
+        dollars = row_dollars(row)
+        name = row.get("model") or "unknown"
+        if dollars is None:
+            unpriced[name] = unpriced.get(name, 0) + 1
+            continue
+        if not dollars:
+            continue
+        total += dollars
+        by_model[name] = by_model.get(name, 0.0) + dollars
+        if is_keepwarm_ping(row):
+            pings += dollars
+    return {"usd": total if by_model or not unpriced else None,
+            "keepwarm_usd": pings, "by_model": by_model, "unpriced": unpriced}
+
+
+def full_cost_line(cost):
+    """The report's `full cost` line. A partial total says that it is one."""
+    notes = []
+    if cost["keepwarm_usd"]:
+        notes.append(f"{fmt_usd(cost['keepwarm_usd'])} of it keep-warm pings")
+    if len(cost["by_model"]) > 1:
+        ranked = sorted(cost["by_model"].items(), key=lambda item: -item[1])
+        notes.append(", ".join(f"{name} {fmt_usd(usd)}" for name, usd in ranked))
+    if cost["unpriced"]:
+        notes.append("NOT PRICED: " + ", ".join(
+            f"{count:,} {name} request(s)"
+            for name, count in sorted(cost["unpriced"].items())))
+    return (f"  full cost        {fmt_usd(cost['usd'])}"
+            + (f"  ({'; '.join(notes)})" if notes else "")
+            + ("  <- every proxied request at list price; compare runs on "
+               "THIS, not harbor cost" if cost["usd"] is not None else ""))
 
 
 def efficiency(rows, retrievals, abandoned=(), provider="openai"):
@@ -1310,6 +1373,7 @@ def efficiency(rows, retrievals, abandoned=(), provider="openai"):
         # for billed prompt per request; `requests` and `billed_prompt` include
         # the pings.
         "agent_requests": len(turns),
+        "full_cost": full_cost(rows),
         "agent_billed_prompt": billed_prompt - ping_billed,
         "keepwarm_pings": len(pings),
         "keepwarm_billed_prompt": ping_billed,
@@ -1579,6 +1643,8 @@ def report(cfg, krs, acc, eff, selftest, effective, window):
     hstats = (acc.get("stats") or {})
     if hstats.get("cost_usd") is not None:
         add(f"  harbor cost      {fmt_usd(hstats['cost_usd'])}")
+    if eff.get("full_cost"):
+        add(full_cost_line(eff["full_cost"]))
     if hstats.get("n_errored_trials"):
         add(f"  errored trials   {hstats['n_errored_trials']}")
     if hstats.get("n_input_tokens") is not None:
@@ -2046,11 +2112,12 @@ def main():
         "stamp": cfg.stamp,
         "tool": "kompressor-rs",
         "provenance": provenance,
-        "config": {k: v for k, v in vars(cfg).items() if k != "api_key"},
+        "config": {k: printable_cmd(v, cfg.api_key) if k == "harbor_cmd" else v
+                   for k, v in vars(cfg).items() if k != "api_key"},
         "effective_config_toml": effective,
         "server_config": server_config,
         "agent_base_url": krs.agent_base,
-        "harbor_cmd": redact(cmd_str),
+        "harbor_cmd": printable_cmd(cmd_str, cfg.api_key),
         "window": window,
         "selftest": selftest,
         "proxy_preflight": proxy_preflight,
@@ -2085,6 +2152,21 @@ def self_test():
         ran += 1
         if got != want:
             failures.append(f"{name}: got {got!r}, want {want!r}")
+
+    # The command line is printed and stored after the key has been substituted
+    # into it. It was printed raw once: the whole key in scrollback and in the
+    # ledger tail ab.py keeps on failure.
+    shaped = "sk-ant-" + "a1B2" * 8
+    check("a secret-shaped key is not shown in the command",
+          printable_cmd(f"harbor run --ae ANTHROPIC_API_KEY={shaped} -m x", shaped),
+          "harbor run --ae ANTHROPIC_API_KEY=REDACTED -m x")
+    for key in ("vk_123", f"{shaped}.private"):
+        check("the entire virtual key is hidden",
+              printable_cmd(f"harbor run --ae OPENAI_API_KEY={key}", key),
+              "harbor run --ae OPENAI_API_KEY=REDACTED")
+    check("a key of no known shape is not shown either",
+          printable_cmd("harbor run --ae OPENAI_API_KEY=vk_0123456789abcdef", "vk_0123456789abcdef"),
+          "harbor run --ae OPENAI_API_KEY=REDACTED")
 
     # A real loss: the prefix shrank, same conversation, no rounds in between.
     real = [

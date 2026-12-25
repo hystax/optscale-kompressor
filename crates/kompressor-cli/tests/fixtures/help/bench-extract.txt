@@ -1,0 +1,21 @@
+Build a corpus from what real runs elided, so floors track real traffic
+
+Usage: kompressor bench extract [OPTIONS] --from <PATH>... --out <OUT>
+
+Options:
+      --from <PATH>...
+          Run dumps to walk, or `kompressor-refs.db` files directly
+      --out <OUT>
+          Corpus to write; gzipped when the name ends in `.gz`
+      --min-bytes <MIN_BYTES>
+          Drop fragments shorter than this [default: 200]
+      --exclude <TEXT>
+          Drop fragments containing this text; repeatable. Use it to keep a harness's own self-test payloads out of a corpus of real traffic
+      --task <TASK>
+          Task label recorded on every payload
+      --max-control-ratio <MAX_CONTROL_RATIO>
+          Drop fragments whose control-character share exceeds this: a binary file an agent dumped is not the tool text a corpus is for [default: 0.01]
+      --json
+          
+  -h, --help
+          Print help

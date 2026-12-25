@@ -1,0 +1,501 @@
+{
+  "tenant": "acme",
+  "from_ms": 1700524800000,
+  "to_ms": 1700697600000,
+  "bucket_ms": 2880000,
+  "rows": 317,
+  "truncated": false,
+  "pings": 84,
+  "warm": 66,
+  "cold": 12,
+  "failed": 6,
+  "ping_cost": 1049178.6,
+  "avoided_cost": 456580.74999999994,
+  "net": -592597.8500000001,
+  "return_ratio": 0.4351792440295674,
+  "bridged": 10,
+  "not_bridged": 12,
+  "unneeded": 12,
+  "trailing_pings": 24,
+  "trailing_cost": 142333.5,
+  "unpinged_expired": 32,
+  "missed_cost": 1689807.65,
+  "unarmable_expired": 8,
+  "gaps": [
+    {
+      "label": "under 1m",
+      "upto_ms": 60000,
+      "pauses": 0,
+      "pinged": 0,
+      "bridged": 0,
+      "not_bridged": 0,
+      "unneeded": 0,
+      "ping_cost": 0.0,
+      "avoided_cost": 0.0,
+      "unpinged_expired": 0,
+      "missed_cost": 0.0
+    },
+    {
+      "label": "1-5m",
+      "upto_ms": 300000,
+      "pauses": 80,
+      "pinged": 12,
+      "bridged": 0,
+      "not_bridged": 0,
+      "unneeded": 12,
+      "ping_cost": 41038.200000000004,
+      "avoided_cost": 0.0,
+      "unpinged_expired": 0,
+      "missed_cost": 0.0
+    },
+    {
+      "label": "5-10m",
+      "upto_ms": 600000,
+      "pauses": 46,
+      "pinged": 0,
+      "bridged": 0,
+      "not_bridged": 0,
+      "unneeded": 0,
+      "ping_cost": 0.0,
+      "avoided_cost": 0.0,
+      "unpinged_expired": 20,
+      "missed_cost": 947706.5
+    },
+    {
+      "label": "10-30m",
+      "upto_ms": 1800000,
+      "pauses": 22,
+      "pinged": 22,
+      "bridged": 10,
+      "not_bridged": 12,
+      "unneeded": 0,
+      "ping_cost": 850684.7000000002,
+      "avoided_cost": 456580.74999999994,
+      "unpinged_expired": 0,
+      "missed_cost": 0.0
+    },
+    {
+      "label": "30-60m",
+      "upto_ms": 3600000,
+      "pauses": 0,
+      "pinged": 0,
+      "bridged": 0,
+      "not_bridged": 0,
+      "unneeded": 0,
+      "ping_cost": 0.0,
+      "avoided_cost": 0.0,
+      "unpinged_expired": 0,
+      "missed_cost": 0.0
+    },
+    {
+      "label": "over 1h",
+      "upto_ms": null,
+      "pauses": 12,
+      "pinged": 0,
+      "bridged": 0,
+      "not_bridged": 0,
+      "unneeded": 0,
+      "ping_cost": 0.0,
+      "avoided_cost": 0.0,
+      "unpinged_expired": 12,
+      "missed_cost": 742101.15
+    }
+  ],
+  "timeline": [
+    {
+      "bucket_ms": 1700524800000,
+      "pings": 4,
+      "ping_cost": 7968.650000000001,
+      "avoided_cost": 44498.4
+    },
+    {
+      "bucket_ms": 1700527680000,
+      "pings": 1,
+      "ping_cost": 56698.0,
+      "avoided_cost": 0.0
+    },
+    {
+      "bucket_ms": 1700530560000,
+      "pings": 0,
+      "ping_cost": 0.0,
+      "avoided_cost": 0.0
+    },
+    {
+      "bucket_ms": 1700533440000,
+      "pings": 2,
+      "ping_cost": 6915.6,
+      "avoided_cost": 0.0
+    },
+    {
+      "bucket_ms": 1700536320000,
+      "pings": 2,
+      "ping_cost": 3773.8,
+      "avoided_cost": 0.0
+    },
+    {
+      "bucket_ms": 1700539200000,
+      "pings": 3,
+      "ping_cost": 102935.15,
+      "avoided_cost": 73472.09999999999
+    },
+    {
+      "bucket_ms": 1700542080000,
+      "pings": 0,
+      "ping_cost": 0.0,
+      "avoided_cost": 0.0
+    },
+    {
+      "bucket_ms": 1700544960000,
+      "pings": 2,
+      "ping_cost": 7234.6,
+      "avoided_cost": 0.0
+    },
+    {
+      "bucket_ms": 1700550720000,
+      "pings": 4,
+      "ping_cost": 15979.400000000001,
+      "avoided_cost": 32619.600000000002
+    },
+    {
+      "bucket_ms": 1700553600000,
+      "pings": 1,
+      "ping_cost": 46903.0,
+      "avoided_cost": 0.0
+    },
+    {
+      "bucket_ms": 1700556480000,
+      "pings": 0,
+      "ping_cost": 0.0,
+      "avoided_cost": 0.0
+    },
+    {
+      "bucket_ms": 1700559360000,
+      "pings": 2,
+      "ping_cost": 14013.0,
+      "avoided_cost": 0.0
+    },
+    {
+      "bucket_ms": 1700562240000,
+      "pings": 0,
+      "ping_cost": 0.0,
+      "avoided_cost": 0.0
+    },
+    {
+      "bucket_ms": 1700565120000,
+      "pings": 5,
+      "ping_cost": 62361.7,
+      "avoided_cost": 33629.4
+    },
+    {
+      "bucket_ms": 1700570880000,
+      "pings": 2,
+      "ping_cost": 13756.800000000001,
+      "avoided_cost": 0.0
+    },
+    {
+      "bucket_ms": 1700573760000,
+      "pings": 0,
+      "ping_cost": 0.0,
+      "avoided_cost": 0.0
+    },
+    {
+      "bucket_ms": 1700576640000,
+      "pings": 3,
+      "ping_cost": 11774.400000000001,
+      "avoided_cost": 43689.649999999994
+    },
+    {
+      "bucket_ms": 1700579520000,
+      "pings": 2,
+      "ping_cost": 64722.3,
+      "avoided_cost": 0.0
+    },
+    {
+      "bucket_ms": 1700582400000,
+      "pings": 0,
+      "ping_cost": 0.0,
+      "avoided_cost": 0.0
+    },
+    {
+      "bucket_ms": 1700585280000,
+      "pings": 2,
+      "ping_cost": 14565.6,
+      "avoided_cost": 0.0
+    },
+    {
+      "bucket_ms": 1700588160000,
+      "pings": 0,
+      "ping_cost": 0.0,
+      "avoided_cost": 0.0
+    },
+    {
+      "bucket_ms": 1700591040000,
+      "pings": 5,
+      "ping_cost": 78062.25,
+      "avoided_cost": 0.0
+    },
+    {
+      "bucket_ms": 1700596800000,
+      "pings": 1,
+      "ping_cost": 7416.900000000001,
+      "avoided_cost": 0.0
+    },
+    {
+      "bucket_ms": 1700599680000,
+      "pings": 1,
+      "ping_cost": 7416.900000000001,
+      "avoided_cost": 0.0
+    },
+    {
+      "bucket_ms": 1700611200000,
+      "pings": 4,
+      "ping_cost": 8212.6,
+      "avoided_cost": 45450.0
+    },
+    {
+      "bucket_ms": 1700614080000,
+      "pings": 1,
+      "ping_cost": 59941.75,
+      "avoided_cost": 0.0
+    },
+    {
+      "bucket_ms": 1700616960000,
+      "pings": 0,
+      "ping_cost": 0.0,
+      "avoided_cost": 0.0
+    },
+    {
+      "bucket_ms": 1700619840000,
+      "pings": 2,
+      "ping_cost": 6949.5,
+      "avoided_cost": 0.0
+    },
+    {
+      "bucket_ms": 1700622720000,
+      "pings": 2,
+      "ping_cost": 3708.8,
+      "avoided_cost": 0.0
+    },
+    {
+      "bucket_ms": 1700625600000,
+      "pings": 3,
+      "ping_cost": 99766.75,
+      "avoided_cost": 72204.59999999999
+    },
+    {
+      "bucket_ms": 1700628480000,
+      "pings": 0,
+      "ping_cost": 0.0,
+      "avoided_cost": 0.0
+    },
+    {
+      "bucket_ms": 1700631360000,
+      "pings": 2,
+      "ping_cost": 7236.8,
+      "avoided_cost": 0.0
+    },
+    {
+      "bucket_ms": 1700637120000,
+      "pings": 4,
+      "ping_cost": 16731.9,
+      "avoided_cost": 34354.8
+    },
+    {
+      "bucket_ms": 1700640000000,
+      "pings": 1,
+      "ping_cost": 49421.0,
+      "avoided_cost": 0.0
+    },
+    {
+      "bucket_ms": 1700642880000,
+      "pings": 0,
+      "ping_cost": 0.0,
+      "avoided_cost": 0.0
+    },
+    {
+      "bucket_ms": 1700645760000,
+      "pings": 2,
+      "ping_cost": 14217.2,
+      "avoided_cost": 0.0
+    },
+    {
+      "bucket_ms": 1700648640000,
+      "pings": 0,
+      "ping_cost": 0.0,
+      "avoided_cost": 0.0
+    },
+    {
+      "bucket_ms": 1700651520000,
+      "pings": 5,
+      "ping_cost": 64052.2,
+      "avoided_cost": 32934.6
+    },
+    {
+      "bucket_ms": 1700657280000,
+      "pings": 2,
+      "ping_cost": 14508.6,
+      "avoided_cost": 0.0
+    },
+    {
+      "bucket_ms": 1700660160000,
+      "pings": 0,
+      "ping_cost": 0.0,
+      "avoided_cost": 0.0
+    },
+    {
+      "bucket_ms": 1700663040000,
+      "pings": 3,
+      "ping_cost": 11686.400000000001,
+      "avoided_cost": 43727.6
+    },
+    {
+      "bucket_ms": 1700665920000,
+      "pings": 2,
+      "ping_cost": 66448.95,
+      "avoided_cost": 0.0
+    },
+    {
+      "bucket_ms": 1700668800000,
+      "pings": 0,
+      "ping_cost": 0.0,
+      "avoided_cost": 0.0
+    },
+    {
+      "bucket_ms": 1700671680000,
+      "pings": 2,
+      "ping_cost": 14157.6,
+      "avoided_cost": 0.0
+    },
+    {
+      "bucket_ms": 1700674560000,
+      "pings": 0,
+      "ping_cost": 0.0,
+      "avoided_cost": 0.0
+    },
+    {
+      "bucket_ms": 1700677440000,
+      "pings": 5,
+      "ping_cost": 75696.1,
+      "avoided_cost": 0.0
+    },
+    {
+      "bucket_ms": 1700683200000,
+      "pings": 1,
+      "ping_cost": 6972.200000000001,
+      "avoided_cost": 0.0
+    },
+    {
+      "bucket_ms": 1700686080000,
+      "pings": 1,
+      "ping_cost": 6972.200000000001,
+      "avoided_cost": 0.0
+    }
+  ],
+  "conversations": [
+    {
+      "conversation": "000000000000a061",
+      "model": "claude-sonnet-5-5",
+      "turns": 16,
+      "pings": 7,
+      "ping_cost": 113943.55,
+      "bridged": 1,
+      "not_bridged": 1,
+      "trailing_pings": 2,
+      "avoided_cost": 73472.09999999999,
+      "missed_cost": 101345.4,
+      "net": -40471.45000000001
+    },
+    {
+      "conversation": "000000000000a071",
+      "model": "claude-sonnet-5-5",
+      "turns": 16,
+      "pings": 7,
+      "ping_cost": 110712.34999999999,
+      "bridged": 1,
+      "not_bridged": 1,
+      "trailing_pings": 2,
+      "avoided_cost": 72204.59999999999,
+      "missed_cost": 99438.3,
+      "net": -38507.75
+    },
+    {
+      "conversation": "000000000000a065",
+      "model": null,
+      "turns": 12,
+      "pings": 7,
+      "ping_cost": 92896.04999999999,
+      "bridged": 0,
+      "not_bridged": 1,
+      "trailing_pings": 2,
+      "avoided_cost": 0.0,
+      "missed_cost": 167959.8,
+      "net": -92896.04999999999
+    },
+    {
+      "conversation": "000000000000a074",
+      "model": "claude-haiku-5-5",
+      "turns": 16,
+      "pings": 7,
+      "ping_cost": 92292.95000000001,
+      "bridged": 1,
+      "not_bridged": 1,
+      "trailing_pings": 2,
+      "avoided_cost": 43727.6,
+      "missed_cost": 163011.34999999998,
+      "net": -48565.35000000001
+    },
+    {
+      "conversation": "000000000000a064",
+      "model": "claude-haiku-5-5",
+      "turns": 16,
+      "pings": 7,
+      "ping_cost": 91062.3,
+      "bridged": 1,
+      "not_bridged": 1,
+      "trailing_pings": 2,
+      "avoided_cost": 43689.649999999994,
+      "missed_cost": 164161.34999999998,
+      "net": -47372.65000000001
+    },
+    {
+      "conversation": "000000000000a075",
+      "model": null,
+      "turns": 12,
+      "pings": 7,
+      "ping_cost": 89640.5,
+      "bridged": 0,
+      "not_bridged": 1,
+      "trailing_pings": 2,
+      "avoided_cost": 0.0,
+      "missed_cost": 159869.55,
+      "net": -89640.5
+    },
+    {
+      "conversation": "000000000000a072",
+      "model": "gpt-5.5",
+      "turns": 16,
+      "pings": 7,
+      "ping_cost": 80370.1,
+      "bridged": 1,
+      "not_bridged": 1,
+      "trailing_pings": 2,
+      "avoided_cost": 34354.8,
+      "missed_cost": 129129.3,
+      "net": -46015.3
+    },
+    {
+      "conversation": "000000000000a073",
+      "model": "gpt-5.5-codex",
+      "turns": 16,
+      "pings": 7,
+      "ping_cost": 78560.8,
+      "bridged": 1,
+      "not_bridged": 1,
+      "trailing_pings": 2,
+      "avoided_cost": 32934.6,
+      "missed_cost": 128813.40000000002,
+      "net": -45626.200000000004
+    }
+  ],
+  "conversations_total": 12
+}

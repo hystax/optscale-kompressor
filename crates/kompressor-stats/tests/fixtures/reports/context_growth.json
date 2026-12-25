@@ -1,0 +1,1113 @@
+{
+  "tenant": "acme",
+  "from_ms": 1700524800000,
+  "to_ms": 1700697600000,
+  "bucket_ms": 2880000,
+  "large_context": 200000,
+  "turns": 184,
+  "unmeasured": 33,
+  "without_conversation": 12,
+  "conversations": 12,
+  "large_conversations": 0,
+  "billed": {
+    "requests": 184,
+    "uncached": 1566012,
+    "read": 3713127,
+    "write_5m": 2336566,
+    "write_1h": 788867,
+    "output": 21456,
+    "input": 8404572,
+    "read_share": 0.4417984639788915,
+    "cost": 6374176.449999999,
+    "baseline": 8404572.0,
+    "saved_share": 0.2415822661760766
+  },
+  "median_context": 37153,
+  "largest_context": 74232,
+  "beyond": 0,
+  "beyond_cost": 0.0,
+  "beyond_cost_share": 0.0,
+  "by_size": [
+    {
+      "size": "under 50K",
+      "turns": 126,
+      "billed": {
+        "requests": 126,
+        "uncached": 826972,
+        "read": 2491588,
+        "write_5m": 1205893,
+        "write_1h": 389990,
+        "output": 11814,
+        "input": 4914443,
+        "read_share": 0.5069929593241798,
+        "cost": 3322181.150000001,
+        "baseline": 4914443.0,
+        "saved_share": 0.32399640203376034
+      },
+      "input_share": 0.5847344754735875,
+      "cost_share": 0.5211937849633894,
+      "median_upstream_ms": 2583
+    },
+    {
+      "size": "50–100K",
+      "turns": 58,
+      "billed": {
+        "requests": 58,
+        "uncached": 739040,
+        "read": 1221539,
+        "write_5m": 1130673,
+        "write_1h": 398877,
+        "output": 9642,
+        "input": 3490129,
+        "read_share": 0.3499982378874821,
+        "cost": 3051995.3,
+        "baseline": 3490129.0,
+        "saved_share": 0.1255351019976626
+      },
+      "input_share": 0.4152655245264125,
+      "cost_share": 0.47880621503661075,
+      "median_upstream_ms": 2338
+    },
+    {
+      "size": "100–200K",
+      "turns": 0,
+      "billed": {
+        "requests": 0,
+        "uncached": 0,
+        "read": 0,
+        "write_5m": 0,
+        "write_1h": 0,
+        "output": 0,
+        "input": 0,
+        "read_share": 0.0,
+        "cost": 0.0,
+        "baseline": 0.0,
+        "saved_share": 0.0
+      },
+      "input_share": 0.0,
+      "cost_share": 0.0,
+      "median_upstream_ms": null
+    },
+    {
+      "size": "200–400K",
+      "turns": 0,
+      "billed": {
+        "requests": 0,
+        "uncached": 0,
+        "read": 0,
+        "write_5m": 0,
+        "write_1h": 0,
+        "output": 0,
+        "input": 0,
+        "read_share": 0.0,
+        "cost": 0.0,
+        "baseline": 0.0,
+        "saved_share": 0.0
+      },
+      "input_share": 0.0,
+      "cost_share": 0.0,
+      "median_upstream_ms": null
+    },
+    {
+      "size": "400–600K",
+      "turns": 0,
+      "billed": {
+        "requests": 0,
+        "uncached": 0,
+        "read": 0,
+        "write_5m": 0,
+        "write_1h": 0,
+        "output": 0,
+        "input": 0,
+        "read_share": 0.0,
+        "cost": 0.0,
+        "baseline": 0.0,
+        "saved_share": 0.0
+      },
+      "input_share": 0.0,
+      "cost_share": 0.0,
+      "median_upstream_ms": null
+    },
+    {
+      "size": "600K+",
+      "turns": 0,
+      "billed": {
+        "requests": 0,
+        "uncached": 0,
+        "read": 0,
+        "write_5m": 0,
+        "write_1h": 0,
+        "output": 0,
+        "input": 0,
+        "read_share": 0.0,
+        "cost": 0.0,
+        "baseline": 0.0,
+        "saved_share": 0.0
+      },
+      "input_share": 0.0,
+      "cost_share": 0.0,
+      "median_upstream_ms": null
+    }
+  ],
+  "by_peak": [
+    {
+      "size": "under 50K",
+      "conversations": 0,
+      "turns": 0,
+      "billed": {
+        "requests": 0,
+        "uncached": 0,
+        "read": 0,
+        "write_5m": 0,
+        "write_1h": 0,
+        "output": 0,
+        "input": 0,
+        "read_share": 0.0,
+        "cost": 0.0,
+        "baseline": 0.0,
+        "saved_share": 0.0
+      },
+      "input_share": 0.0,
+      "cost_share": 0.0
+    },
+    {
+      "size": "50–100K",
+      "conversations": 12,
+      "turns": 172,
+      "billed": {
+        "requests": 172,
+        "uncached": 1561997,
+        "read": 3628941,
+        "write_5m": 2160721,
+        "write_1h": 788867,
+        "output": 20516,
+        "input": 8140526,
+        "read_share": 0.44578704127964214,
+        "cost": 6141936.600000001,
+        "baseline": 8140526.0,
+        "saved_share": 0.2455110885955034
+      },
+      "input_share": 1.0,
+      "cost_share": 1.0
+    },
+    {
+      "size": "100–200K",
+      "conversations": 0,
+      "turns": 0,
+      "billed": {
+        "requests": 0,
+        "uncached": 0,
+        "read": 0,
+        "write_5m": 0,
+        "write_1h": 0,
+        "output": 0,
+        "input": 0,
+        "read_share": 0.0,
+        "cost": 0.0,
+        "baseline": 0.0,
+        "saved_share": 0.0
+      },
+      "input_share": 0.0,
+      "cost_share": 0.0
+    },
+    {
+      "size": "200–400K",
+      "conversations": 0,
+      "turns": 0,
+      "billed": {
+        "requests": 0,
+        "uncached": 0,
+        "read": 0,
+        "write_5m": 0,
+        "write_1h": 0,
+        "output": 0,
+        "input": 0,
+        "read_share": 0.0,
+        "cost": 0.0,
+        "baseline": 0.0,
+        "saved_share": 0.0
+      },
+      "input_share": 0.0,
+      "cost_share": 0.0
+    },
+    {
+      "size": "400–600K",
+      "conversations": 0,
+      "turns": 0,
+      "billed": {
+        "requests": 0,
+        "uncached": 0,
+        "read": 0,
+        "write_5m": 0,
+        "write_1h": 0,
+        "output": 0,
+        "input": 0,
+        "read_share": 0.0,
+        "cost": 0.0,
+        "baseline": 0.0,
+        "saved_share": 0.0
+      },
+      "input_share": 0.0,
+      "cost_share": 0.0
+    },
+    {
+      "size": "600K+",
+      "conversations": 0,
+      "turns": 0,
+      "billed": {
+        "requests": 0,
+        "uncached": 0,
+        "read": 0,
+        "write_5m": 0,
+        "write_1h": 0,
+        "output": 0,
+        "input": 0,
+        "read_share": 0.0,
+        "cost": 0.0,
+        "baseline": 0.0,
+        "saved_share": 0.0
+      },
+      "input_share": 0.0,
+      "cost_share": 0.0
+    }
+  ],
+  "growth": [
+    {
+      "turns": "1",
+      "samples": 12,
+      "median_context": 27159,
+      "p90_context": 40785
+    },
+    {
+      "turns": "2–5",
+      "samples": 48,
+      "median_context": 36687,
+      "p90_context": 45400
+    },
+    {
+      "turns": "6–20",
+      "samples": 112,
+      "median_context": 45599,
+      "p90_context": 68764
+    },
+    {
+      "turns": "21–50",
+      "samples": 0,
+      "median_context": null,
+      "p90_context": null
+    },
+    {
+      "turns": "51–100",
+      "samples": 0,
+      "median_context": null,
+      "p90_context": null
+    },
+    {
+      "turns": "101–200",
+      "samples": 0,
+      "median_context": null,
+      "p90_context": null
+    },
+    {
+      "turns": "201–500",
+      "samples": 0,
+      "median_context": null,
+      "p90_context": null
+    },
+    {
+      "turns": "501+",
+      "samples": 0,
+      "median_context": null,
+      "p90_context": null
+    }
+  ],
+  "timeline": [
+    {
+      "bucket_ms": 1700524800000,
+      "turns": 7,
+      "within": 255085,
+      "beyond": 0,
+      "median_context": 30640,
+      "largest_context": 42231
+    },
+    {
+      "bucket_ms": 1700527680000,
+      "turns": 1,
+      "within": 48346,
+      "beyond": 0,
+      "median_context": 48346,
+      "largest_context": 48346
+    },
+    {
+      "bucket_ms": 1700530560000,
+      "turns": 7,
+      "within": 370848,
+      "beyond": 0,
+      "median_context": 51949,
+      "largest_context": 69170
+    },
+    {
+      "bucket_ms": 1700533440000,
+      "turns": 0,
+      "within": 0,
+      "beyond": 0,
+      "median_context": null,
+      "largest_context": null
+    },
+    {
+      "bucket_ms": 1700536320000,
+      "turns": 4,
+      "within": 128947,
+      "beyond": 0,
+      "median_context": 26881,
+      "largest_context": 37708
+    },
+    {
+      "bucket_ms": 1700539200000,
+      "turns": 4,
+      "within": 188493,
+      "beyond": 0,
+      "median_context": 41642,
+      "largest_context": 52040
+    },
+    {
+      "bucket_ms": 1700542080000,
+      "turns": 0,
+      "within": 0,
+      "beyond": 0,
+      "median_context": null,
+      "largest_context": null
+    },
+    {
+      "bucket_ms": 1700544960000,
+      "turns": 7,
+      "within": 394790,
+      "beyond": 0,
+      "median_context": 56019,
+      "largest_context": 72318
+    },
+    {
+      "bucket_ms": 1700547840000,
+      "turns": 0,
+      "within": 0,
+      "beyond": 0,
+      "median_context": null,
+      "largest_context": null
+    },
+    {
+      "bucket_ms": 1700550720000,
+      "turns": 7,
+      "within": 256052,
+      "beyond": 0,
+      "median_context": 30244,
+      "largest_context": 42800
+    },
+    {
+      "bucket_ms": 1700553600000,
+      "turns": 1,
+      "within": 50980,
+      "beyond": 0,
+      "median_context": 50980,
+      "largest_context": 50980
+    },
+    {
+      "bucket_ms": 1700556480000,
+      "turns": 6,
+      "within": 313245,
+      "beyond": 0,
+      "median_context": 33754,
+      "largest_context": 63623
+    },
+    {
+      "bucket_ms": 1700559360000,
+      "turns": 1,
+      "within": 70112,
+      "beyond": 0,
+      "median_context": 70112,
+      "largest_context": 70112
+    },
+    {
+      "bucket_ms": 1700562240000,
+      "turns": 4,
+      "within": 128039,
+      "beyond": 0,
+      "median_context": 26533,
+      "largest_context": 37376
+    },
+    {
+      "bucket_ms": 1700565120000,
+      "turns": 4,
+      "within": 180099,
+      "beyond": 0,
+      "median_context": 41065,
+      "largest_context": 49043
+    },
+    {
+      "bucket_ms": 1700568000000,
+      "turns": 0,
+      "within": 0,
+      "beyond": 0,
+      "median_context": null,
+      "largest_context": null
+    },
+    {
+      "bucket_ms": 1700570880000,
+      "turns": 7,
+      "within": 369361,
+      "beyond": 0,
+      "median_context": 51844,
+      "largest_context": 68764
+    },
+    {
+      "bucket_ms": 1700573760000,
+      "turns": 0,
+      "within": 0,
+      "beyond": 0,
+      "median_context": null,
+      "largest_context": null
+    },
+    {
+      "bucket_ms": 1700576640000,
+      "turns": 6,
+      "within": 216179,
+      "beyond": 0,
+      "median_context": 30408,
+      "largest_context": 44344
+    },
+    {
+      "bucket_ms": 1700579520000,
+      "turns": 2,
+      "within": 99689,
+      "beyond": 0,
+      "median_context": 15997,
+      "largest_context": 51696
+    },
+    {
+      "bucket_ms": 1700582400000,
+      "turns": 4,
+      "within": 114854,
+      "beyond": 0,
+      "median_context": 900,
+      "largest_context": 57964
+    },
+    {
+      "bucket_ms": 1700585280000,
+      "turns": 5,
+      "within": 280910,
+      "beyond": 0,
+      "median_context": 23425,
+      "largest_context": 72865
+    },
+    {
+      "bucket_ms": 1700588160000,
+      "turns": 1,
+      "within": 27854,
+      "beyond": 0,
+      "median_context": 27854,
+      "largest_context": 27854
+    },
+    {
+      "bucket_ms": 1700591040000,
+      "turns": 7,
+      "within": 293325,
+      "beyond": 0,
+      "median_context": 38519,
+      "largest_context": 52976
+    },
+    {
+      "bucket_ms": 1700593920000,
+      "turns": 0,
+      "within": 0,
+      "beyond": 0,
+      "median_context": null,
+      "largest_context": null
+    },
+    {
+      "bucket_ms": 1700596800000,
+      "turns": 7,
+      "within": 404458,
+      "beyond": 0,
+      "median_context": 56306,
+      "largest_context": 74232
+    },
+    {
+      "bucket_ms": 1700599680000,
+      "turns": 0,
+      "within": 0,
+      "beyond": 0,
+      "median_context": null,
+      "largest_context": null
+    },
+    {
+      "bucket_ms": 1700602560000,
+      "turns": 0,
+      "within": 0,
+      "beyond": 0,
+      "median_context": null,
+      "largest_context": null
+    },
+    {
+      "bucket_ms": 1700605440000,
+      "turns": 0,
+      "within": 0,
+      "beyond": 0,
+      "median_context": null,
+      "largest_context": null
+    },
+    {
+      "bucket_ms": 1700608320000,
+      "turns": 0,
+      "within": 0,
+      "beyond": 0,
+      "median_context": null,
+      "largest_context": null
+    },
+    {
+      "bucket_ms": 1700611200000,
+      "turns": 7,
+      "within": 264377,
+      "beyond": 0,
+      "median_context": 31393,
+      "largest_context": 44554
+    },
+    {
+      "bucket_ms": 1700614080000,
+      "turns": 1,
+      "within": 51269,
+      "beyond": 0,
+      "median_context": 51269,
+      "largest_context": 51269
+    },
+    {
+      "bucket_ms": 1700616960000,
+      "turns": 7,
+      "within": 378099,
+      "beyond": 0,
+      "median_context": 54130,
+      "largest_context": 69449
+    },
+    {
+      "bucket_ms": 1700619840000,
+      "turns": 0,
+      "within": 0,
+      "beyond": 0,
+      "median_context": null,
+      "largest_context": null
+    },
+    {
+      "bucket_ms": 1700622720000,
+      "turns": 4,
+      "within": 127640,
+      "beyond": 0,
+      "median_context": 27159,
+      "largest_context": 37093
+    },
+    {
+      "bucket_ms": 1700625600000,
+      "turns": 4,
+      "within": 183517,
+      "beyond": 0,
+      "median_context": 40337,
+      "largest_context": 51074
+    },
+    {
+      "bucket_ms": 1700628480000,
+      "turns": 0,
+      "within": 0,
+      "beyond": 0,
+      "median_context": null,
+      "largest_context": null
+    },
+    {
+      "bucket_ms": 1700631360000,
+      "turns": 7,
+      "within": 393276,
+      "beyond": 0,
+      "median_context": 54616,
+      "largest_context": 72348
+    },
+    {
+      "bucket_ms": 1700634240000,
+      "turns": 0,
+      "within": 0,
+      "beyond": 0,
+      "median_context": null,
+      "largest_context": null
+    },
+    {
+      "bucket_ms": 1700637120000,
+      "turns": 7,
+      "within": 268535,
+      "beyond": 0,
+      "median_context": 30887,
+      "largest_context": 45599
+    },
+    {
+      "bucket_ms": 1700640000000,
+      "turns": 1,
+      "within": 52456,
+      "beyond": 0,
+      "median_context": 52456,
+      "largest_context": 52456
+    },
+    {
+      "bucket_ms": 1700642880000,
+      "turns": 6,
+      "within": 318795,
+      "beyond": 0,
+      "median_context": 30777,
+      "largest_context": 65580
+    },
+    {
+      "bucket_ms": 1700645760000,
+      "turns": 1,
+      "within": 71089,
+      "beyond": 0,
+      "median_context": 71089,
+      "largest_context": 71089
+    },
+    {
+      "bucket_ms": 1700648640000,
+      "turns": 4,
+      "within": 128635,
+      "beyond": 0,
+      "median_context": 27420,
+      "largest_context": 36687
+    },
+    {
+      "bucket_ms": 1700651520000,
+      "turns": 4,
+      "within": 185078,
+      "beyond": 0,
+      "median_context": 40783,
+      "largest_context": 51732
+    },
+    {
+      "bucket_ms": 1700654400000,
+      "turns": 0,
+      "within": 0,
+      "beyond": 0,
+      "median_context": null,
+      "largest_context": null
+    },
+    {
+      "bucket_ms": 1700657280000,
+      "turns": 7,
+      "within": 396194,
+      "beyond": 0,
+      "median_context": 55607,
+      "largest_context": 72535
+    },
+    {
+      "bucket_ms": 1700660160000,
+      "turns": 0,
+      "within": 0,
+      "beyond": 0,
+      "median_context": null,
+      "largest_context": null
+    },
+    {
+      "bucket_ms": 1700663040000,
+      "turns": 6,
+      "within": 215584,
+      "beyond": 0,
+      "median_context": 31046,
+      "largest_context": 45010
+    },
+    {
+      "bucket_ms": 1700665920000,
+      "turns": 2,
+      "within": 101436,
+      "beyond": 0,
+      "median_context": 24647,
+      "largest_context": 52141
+    },
+    {
+      "bucket_ms": 1700668800000,
+      "turns": 4,
+      "within": 115196,
+      "beyond": 0,
+      "median_context": 900,
+      "largest_context": 58653
+    },
+    {
+      "bucket_ms": 1700671680000,
+      "turns": 5,
+      "within": 273456,
+      "beyond": 0,
+      "median_context": 15280,
+      "largest_context": 70829
+    },
+    {
+      "bucket_ms": 1700674560000,
+      "turns": 1,
+      "within": 27326,
+      "beyond": 0,
+      "median_context": 27326,
+      "largest_context": 27326
+    },
+    {
+      "bucket_ms": 1700677440000,
+      "turns": 7,
+      "within": 284963,
+      "beyond": 0,
+      "median_context": 37162,
+      "largest_context": 50556
+    },
+    {
+      "bucket_ms": 1700680320000,
+      "turns": 0,
+      "within": 0,
+      "beyond": 0,
+      "median_context": null,
+      "largest_context": null
+    },
+    {
+      "bucket_ms": 1700683200000,
+      "turns": 7,
+      "within": 375985,
+      "beyond": 0,
+      "median_context": 53045,
+      "largest_context": 69776
+    }
+  ],
+  "top": [
+    {
+      "conversation": "000000000000a061",
+      "model": "claude-sonnet-5-5",
+      "first_ms": 1700538000048,
+      "last_ms": 1700546498622,
+      "turns": 15,
+      "first_context": 26881,
+      "peak_context": 72318,
+      "last_context": 72318,
+      "median_growth": 3798,
+      "shrinks": 2,
+      "billed": {
+        "requests": 15,
+        "uncached": 736,
+        "read": 314992,
+        "write_5m": 0,
+        "write_1h": 396502,
+        "output": 1788,
+        "input": 712230,
+        "read_share": 0.4422616289681704,
+        "cost": 809489.6000000001,
+        "baseline": 712230.0,
+        "saved_share": -0.13655644946155054
+      },
+      "cost_share": 0.1317971273099758,
+      "beyond": 0,
+      "beyond_cost": 0.0
+    },
+    {
+      "conversation": "000000000000a071",
+      "model": "claude-sonnet-5-5",
+      "first_ms": 1700624400048,
+      "last_ms": 1700632903834,
+      "turns": 15,
+      "first_context": 27159,
+      "peak_context": 72348,
+      "last_context": 72348,
+      "median_growth": 3244,
+      "shrinks": 1,
+      "billed": {
+        "requests": 15,
+        "uncached": 743,
+        "read": 311325,
+        "write_5m": 0,
+        "write_1h": 392365,
+        "output": 1788,
+        "input": 704433,
+        "read_share": 0.4419511862732155,
+        "cost": 801039.25,
+        "baseline": 704433.0,
+        "saved_share": -0.13714043777051899
+      },
+      "cost_share": 0.13042128275957782,
+      "beyond": 0,
+      "beyond_cost": 0.0
+    },
+    {
+      "conversation": "000000000000a064",
+      "model": "claude-haiku-5-5",
+      "first_ms": 1700577600159,
+      "last_ms": 1700586099386,
+      "turns": 15,
+      "first_context": 27365,
+      "peak_context": 72865,
+      "last_context": 72865,
+      "median_growth": 2874,
+      "shrinks": 2,
+      "billed": {
+        "requests": 15,
+        "uncached": 801,
+        "read": 313467,
+        "write_5m": 395564,
+        "write_1h": 0,
+        "output": 1788,
+        "input": 709832,
+        "read_share": 0.44160730989868024,
+        "cost": 526602.7000000001,
+        "baseline": 709832.0,
+        "saved_share": 0.2581305153895569
+      },
+      "cost_share": 0.0857388693982937,
+      "beyond": 0,
+      "beyond_cost": 0.0
+    },
+    {
+      "conversation": "000000000000a074",
+      "model": "claude-haiku-5-5",
+      "first_ms": 1700664000159,
+      "last_ms": 1700672505634,
+      "turns": 15,
+      "first_context": 26911,
+      "peak_context": 70829,
+      "last_context": 70829,
+      "median_growth": 2709,
+      "shrinks": 2,
+      "billed": {
+        "requests": 15,
+        "uncached": 909,
+        "read": 311033,
+        "write_5m": 391930,
+        "write_1h": 0,
+        "output": 1788,
+        "input": 703872,
+        "read_share": 0.4418885820149118,
+        "cost": 521924.80000000005,
+        "baseline": 703872.0,
+        "saved_share": 0.25849472631387516
+      },
+      "cost_share": 0.08497723665854838,
+      "beyond": 0,
+      "beyond_cost": 0.0
+    },
+    {
+      "conversation": "000000000000a070",
+      "model": "claude-opus-5-5",
+      "first_ms": 1700611200011,
+      "last_ms": 1700619696689,
+      "turns": 15,
+      "first_context": 27277,
+      "peak_context": 69449,
+      "last_context": 69449,
+      "median_growth": 2428,
+      "shrinks": 1,
+      "billed": {
+        "requests": 15,
+        "uncached": 736,
+        "read": 306492,
+        "write_5m": 386517,
+        "write_1h": 0,
+        "output": 1788,
+        "input": 693745,
+        "read_share": 0.44179345436723866,
+        "cost": 499206.85,
+        "baseline": 693745.0,
+        "saved_share": 0.28041737237745856
+      },
+      "cost_share": 0.0812784114378517,
+      "beyond": 0,
+      "beyond_cost": 0.0
+    },
+    {
+      "conversation": "000000000000a060",
+      "model": "claude-opus-5-5",
+      "first_ms": 1700524800011,
+      "last_ms": 1700533299618,
+      "turns": 15,
+      "first_context": 26816,
+      "peak_context": 69170,
+      "last_context": 69170,
+      "median_growth": 2566,
+      "shrinks": 2,
+      "billed": {
+        "requests": 15,
+        "uncached": 916,
+        "read": 298986,
+        "write_5m": 374377,
+        "write_1h": 0,
+        "output": 1788,
+        "input": 674279,
+        "read_share": 0.4434158560477191,
+        "cost": 483836.55,
+        "baseline": 674279.0,
+        "saved_share": 0.2824386492831602
+      },
+      "cost_share": 0.07877589456068301,
+      "beyond": 0,
+      "beyond_cost": 0.0
+    },
+    {
+      "conversation": "000000000000a072",
+      "model": "gpt-5.5",
+      "first_ms": 1700637600085,
+      "last_ms": 1700646103422,
+      "turns": 15,
+      "first_context": 27811,
+      "peak_context": 71089,
+      "last_context": 71089,
+      "median_growth": 3076,
+      "shrinks": 1,
+      "billed": {
+        "requests": 15,
+        "uncached": 397614,
+        "read": 313261,
+        "write_5m": 0,
+        "write_1h": 0,
+        "output": 1788,
+        "input": 710875,
+        "read_share": 0.44066959732723754,
+        "cost": 428940.1,
+        "baseline": 710875.0,
+        "saved_share": 0.39660263759451386
+      },
+      "cost_share": 0.06983792375844451,
+      "beyond": 0,
+      "beyond_cost": 0.0
+    },
+    {
+      "conversation": "000000000000a073",
+      "model": "gpt-5.5-codex",
+      "first_ms": 1700650800122,
+      "last_ms": 1700659297344,
+      "turns": 15,
+      "first_context": 27420,
+      "peak_context": 72535,
+      "last_context": 72535,
+      "median_growth": 3828,
+      "shrinks": 2,
+      "billed": {
+        "requests": 15,
+        "uncached": 396167,
+        "read": 313740,
+        "write_5m": 0,
+        "write_1h": 0,
+        "output": 1788,
+        "input": 709907,
+        "read_share": 0.4419452125419245,
+        "cost": 427541.0,
+        "baseline": 709907.0,
+        "saved_share": 0.3977506912877321
+      },
+      "cost_share": 0.06961012915698282,
+      "beyond": 0,
+      "beyond_cost": 0.0
+    },
+    {
+      "conversation": "000000000000a065",
+      "model": "",
+      "first_ms": 1700592130062,
+      "last_ms": 1700599293548,
+      "turns": 11,
+      "first_context": 42596,
+      "peak_context": 74232,
+      "last_context": 74232,
+      "median_growth": 2804,
+      "shrinks": 1,
+      "billed": {
+        "requests": 11,
+        "uncached": 632,
+        "read": 279082,
+        "write_5m": 314740,
+        "write_1h": 0,
+        "output": 1318,
+        "input": 594454,
+        "read_share": 0.4694761915976678,
+        "cost": 421965.20000000007,
+        "baseline": 594454.0,
+        "saved_share": 0.2901634104573271
+      },
+      "cost_share": 0.0687023047421232,
+      "beyond": 0,
+      "beyond_cost": 0.0
+    },
+    {
+      "conversation": "000000000000a062",
+      "model": "gpt-5.5",
+      "first_ms": 1700551200085,
+      "last_ms": 1700559703432,
+      "turns": 15,
+      "first_context": 26717,
+      "peak_context": 70112,
+      "last_context": 70112,
+      "median_growth": 3082,
+      "shrinks": 1,
+      "billed": {
+        "requests": 15,
+        "uncached": 384550,
+        "read": 305839,
+        "write_5m": 0,
+        "write_1h": 0,
+        "output": 1788,
+        "input": 690389,
+        "read_share": 0.4429951809776807,
+        "cost": 415133.9,
+        "baseline": 690389.0,
+        "saved_share": 0.39869566287991265
+      },
+      "cost_share": 0.06759006597365398,
+      "beyond": 0,
+      "beyond_cost": 0.0
+    },
+    {
+      "conversation": "000000000000a063",
+      "model": "gpt-5.5-codex",
+      "first_ms": 1700564400122,
+      "last_ms": 1700572895661,
+      "turns": 15,
+      "first_context": 26533,
+      "peak_context": 68764,
+      "last_context": 68764,
+      "median_growth": 2801,
+      "shrinks": 2,
+      "billed": {
+        "requests": 15,
+        "uncached": 377625,
+        "read": 299874,
+        "write_5m": 0,
+        "write_1h": 0,
+        "output": 1788,
+        "input": 677499,
+        "read_share": 0.44261910349683176,
+        "cost": 407612.4000000001,
+        "baseline": 677499.0,
+        "saved_share": 0.39835719314714846
+      },
+      "cost_share": 0.06636545222560586,
+      "beyond": 0,
+      "beyond_cost": 0.0
+    },
+    {
+      "conversation": "000000000000a075",
+      "model": "",
+      "first_ms": 1700678531767,
+      "last_ms": 1700685708614,
+      "turns": 11,
+      "first_context": 40785,
+      "peak_context": 69776,
+      "last_context": 69776,
+      "median_growth": 2489,
+      "shrinks": 1,
+      "billed": {
+        "requests": 11,
+        "uncached": 568,
+        "read": 260850,
+        "write_5m": 297593,
+        "write_1h": 0,
+        "output": 1318,
+        "input": 559011,
+        "read_share": 0.466627669222967,
+        "cost": 398644.25,
+        "baseline": 559011.0,
+        "saved_share": 0.28687583965252916
+      },
+      "cost_share": 0.06490530201825918,
+      "beyond": 0,
+      "beyond_cost": 0.0
+    }
+  ],
+  "truncated": false
+}

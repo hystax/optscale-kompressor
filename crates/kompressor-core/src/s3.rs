@@ -8,9 +8,10 @@
 //!
 //! # What this speaks
 //!
-//! Five calls of the S3 REST API, signed with Signature Version 4: `PutObject`
+//! S3 REST calls signed with Signature Version 4: `PutObject`
 //! (an archive up to [`SINGLE_PUT_MAX`] goes in one, streamed from the file),
-//! the multipart calls for a larger one, `ListObjectsV2` and `DeleteObject`.
+//! the multipart calls for a larger one, `ListObjectsV2`, `DeleteObject` and
+//! `GetObject` when checking an existing upload or repairing its checksum.
 //! There is no SDK behind it: the request is built and signed here, over the
 //! HTTP client and the SHA-256 the crate already has, so a self-hosted store's
 //! quirks are one place to read.
@@ -126,7 +127,7 @@ impl S3 {
     /// and remove a small object. Returns how long it took.
     pub fn probe(&self) -> Result<Duration, CoreError> {
         let started = std::time::Instant::now();
-        self.list_page(None, 1)?;
+        self.list_page(None, 1, &mut |_, _| {})?;
         let name = ".kompressor-probe";
         self.put_bytes(name, b"kompressor can write here\n")?;
         // A key that may write and not delete is a configuration `keep`
@@ -139,25 +140,50 @@ impl S3 {
 
     /// The archives in the bucket under the prefix, newest first.
     pub fn list(&self) -> Result<Vec<Remote>, CoreError> {
+        self.archives(false)
+    }
+
+    fn archives(&self, complete_only: bool) -> Result<Vec<Remote>, CoreError> {
         let mut found = Vec::new();
-        let mut token = None;
-        loop {
-            let (mut page, next) = self.list_page(token.as_deref(), 1_000)?;
-            found.append(&mut page);
-            match next {
-                Some(next) => token = Some(next),
-                None => break,
+        let mut checksums = std::collections::HashSet::new();
+        self.visit_objects(|name, bytes| {
+            if complete_only
+                && let Some(archive) = name.strip_suffix(".sha256")
+                && backup::archive_time(archive).is_some()
+                && bytes == checksum_size(archive)
+            {
+                checksums.insert(archive.to_string());
             }
+            if let Some(created_at_ms) = backup::archive_time(name) {
+                found.push(Remote {
+                    name: name.to_string(),
+                    bytes,
+                    created_at_ms,
+                });
+            }
+        })?;
+        // A failed upload must not cost a previous good backup its slot.
+        if complete_only {
+            found.retain(|archive| archive.bytes > 0 && checksums.contains(&archive.name));
         }
         found.sort_by_key(|remote| std::cmp::Reverse(remote.created_at_ms));
         Ok(found)
+    }
+
+    fn visit_objects(&self, mut visit: impl FnMut(&str, u64)) -> Result<(), CoreError> {
+        let mut token = None;
+        while let Some(next) = self.list_page(token.as_deref(), 1_000, &mut visit)? {
+            token = Some(next);
+        }
+        Ok(())
     }
 
     fn list_page(
         &self,
         token: Option<&str>,
         max: u32,
-    ) -> Result<(Vec<Remote>, Option<String>), CoreError> {
+        visit: &mut impl FnMut(&str, u64),
+    ) -> Result<Option<String>, CoreError> {
         let mut query = vec![
             ("list-type".to_string(), "2".to_string()),
             ("max-keys".to_string(), max.to_string()),
@@ -170,23 +196,29 @@ impl S3 {
             .call(Method::GET, None, &query, empty_hash(), None, CALL_TIMEOUT)?
             .text()
             .map_err(|error| CoreError::ObjectStore(format!("listing: {error}")))?;
+        // A partial listing is not evidence that an object is absent.
+        if !body.trim_end().ends_with("</ListBucketResult>") {
+            return Err(CoreError::ObjectStore("incomplete bucket listing".into()));
+        }
         let prefix = self.prefix();
-        let remotes = blocks(&body, "Contents")
-            .filter_map(|entry| {
-                let key = unescape(tag(entry, "Key")?);
-                let name = key.strip_prefix(&prefix)?;
-                let created_at_ms = backup::archive_time(name)?;
-                Some(Remote {
-                    name: name.to_string(),
-                    bytes: tag(entry, "Size")?.trim().parse().ok()?,
-                    created_at_ms,
-                })
-            })
-            .collect();
-        let next = (tag(&body, "IsTruncated").map(str::trim) == Some("true"))
-            .then(|| tag(&body, "NextContinuationToken").map(unescape))
-            .flatten();
-        Ok((remotes, next))
+        for entry in blocks(&body, "Contents") {
+            let invalid = || CoreError::ObjectStore("invalid bucket listing entry".into());
+            let key = unescape(tag(entry, "Key").ok_or_else(invalid)?);
+            let name = key.strip_prefix(&prefix).ok_or_else(invalid)?;
+            let bytes = tag(entry, "Size")
+                .and_then(|s| s.trim().parse().ok())
+                .ok_or_else(invalid)?;
+            visit(name, bytes);
+        }
+        match tag(&body, "IsTruncated").map(str::trim) {
+            Some("false") => Ok(None),
+            Some("true") => tag(&body, "NextContinuationToken")
+                .map(unescape)
+                .filter(|next| !next.is_empty() && Some(next.as_str()) != token)
+                .map(Some)
+                .ok_or_else(|| CoreError::ObjectStore("invalid bucket continuation token".into())),
+            _ => Err(CoreError::ObjectStore("incomplete bucket listing".into())),
+        }
     }
 
     pub fn delete(&self, name: &str) -> Result<(), CoreError> {
@@ -325,9 +357,19 @@ impl S3 {
                 CALL_TIMEOUT,
             )?
             .text()
-            .unwrap_or_default();
-        // Completing can answer 200 and carry an error in the body.
-        if done.contains("<Error>") {
+            .map_err(|error| CoreError::ObjectStore(format!("multipart completion: {error}")))?;
+        // A 200 can precede an error or an interrupted response. Only a
+        // complete result permits writing the checksum and pruning backups.
+        let result = done.trim_end();
+        let complete = result
+            .split_once("<CompleteMultipartUploadResult")
+            .is_some_and(|(_, rest)| {
+                rest.split_once('>').is_some_and(|(attributes, tail)| {
+                    (attributes.ends_with('/') && tail.is_empty())
+                        || tail.ends_with("</CompleteMultipartUploadResult>")
+                })
+            });
+        if !complete || result.contains("<Error") {
             return Err(CoreError::ObjectStore(format!(
                 "completing the upload: {}",
                 describe_error(&done)
@@ -404,11 +446,19 @@ impl S3 {
             "{:04}{:02}{:02}T{:02}{:02}{:02}Z",
             now.0, now.1, now.2, now.3, now.4, now.5
         );
-        let headers = [
+        // The listing and the upload are separate requests. A second writer
+        // may have claimed the same second-resolution name in between.
+        let create_archive = key.is_some_and(|k| k.ends_with(".tar.gz"))
+            && ((method == Method::PUT && query.is_empty())
+                || (method == Method::POST && query.iter().any(|(k, _)| k == "uploadId")));
+        let mut headers = vec![
             ("host".to_string(), host),
             ("x-amz-content-sha256".to_string(), payload_hash.to_string()),
             ("x-amz-date".to_string(), amz_date.clone()),
         ];
+        if create_archive {
+            headers.push(("if-none-match".to_string(), "*".to_string()));
+        }
         let signed = sign(
             method.as_str(),
             &path,
@@ -434,6 +484,9 @@ impl S3 {
             .header("x-amz-content-sha256", payload_hash)
             .header("x-amz-date", &amz_date)
             .header("authorization", signed);
+        if create_archive {
+            request = request.header("if-none-match", "*");
+        }
         request = match body {
             Some(body) => request.body(body),
             None => request,
@@ -589,6 +642,24 @@ fn escape(text: &str) -> String {
         .replace('"', "&quot;")
 }
 
+fn checksum_size(name: &str) -> u64 {
+    // 64 hex digits, two spaces, the archive name and a newline.
+    (64 + 2 + name.len() + 1) as u64
+}
+
+// A damaged local copy must never get a fresh checksum and displace
+// healthy backups during remote retention.
+fn upload_digest(path: &Path) -> Result<String, CoreError> {
+    let digest = backup::sha256_file(path)?;
+    if backup::checksum_state(path, &digest) == backup::ChecksumMatch::Differs {
+        return Err(CoreError::ObjectStore(format!(
+            "{} differs from its local checksum",
+            path.display()
+        )));
+    }
+    Ok(digest)
+}
+
 /// Copy `archive` to the bucket as `name`, with its checksum beside it, then
 /// remove what is past `keep`. The archive is read, not changed.
 pub fn upload_archive(config: &Config, archive: &Path, name: &str) -> Result<Uploaded, CoreError> {
@@ -598,8 +669,12 @@ pub fn upload_archive(config: &Config, archive: &Path, name: &str) -> Result<Upl
         )));
     }
     let s3 = S3::new(&config.maintenance.s3)?;
-    let sha256 = backup::sha256_file(archive)?;
+    let sha256 = upload_digest(archive)?;
     let bytes = s3.put_file(archive, name, &sha256)?;
+    finish_upload(&s3, name, bytes, &sha256)
+}
+
+fn finish_upload(s3: &S3, name: &str, bytes: u64, sha256: &str) -> Result<Uploaded, CoreError> {
     // The checksum goes after the archive: one there, in the bucket, is
     // proof the archive finished uploading.
     s3.put_bytes(
@@ -607,12 +682,19 @@ pub fn upload_archive(config: &Config, archive: &Path, name: &str) -> Result<Upl
         format!("{sha256}  {name}\n").as_bytes(),
     )?;
     let mut removed = Vec::new();
-    if config.maintenance.s3.keep > 0 {
+    if s3.config.keep > 0 {
         // Pruning is housekeeping: an archive that is up is not a failed
         // backup because an older one could not be removed.
-        match s3.list() {
+        match s3.archives(true) {
             Ok(remote) => {
-                for old in remote.iter().skip(config.maintenance.s3.keep as usize) {
+                // One dated in the future takes no slot; see
+                // `backup::archives_until`.
+                let now_ms = backup::now_ms();
+                for old in remote
+                    .iter()
+                    .filter(|remote| remote.created_at_ms <= now_ms)
+                    .skip(s3.config.keep as usize)
+                {
                     if s3.delete(&old.name).is_ok() {
                         let _ = s3.delete(&format!("{}.sha256", old.name));
                         removed.push(old.name.clone());
@@ -642,397 +724,80 @@ pub fn sync_newest(config: &Config) -> Result<Option<(String, Option<Uploaded>)>
     if dir.as_os_str().is_empty() {
         return Ok(None);
     }
-    let Some(newest) = backup::list_archives(dir).into_iter().next() else {
+    let Some(newest) = backup::archives_until(dir, backup::now_ms())
+        .into_iter()
+        .next()
+    else {
         return Ok(None);
     };
     let s3 = S3::new(&config.maintenance.s3)?;
-    if s3.list()?.iter().any(|remote| remote.name == newest.name) {
-        return Ok(Some((newest.name, None)));
+    // The archive PUT can succeed while the checksum PUT fails.
+    let checksum = format!("{}.sha256", newest.name);
+    let mut archive_bytes = None;
+    let mut checksum_present = false;
+    s3.visit_objects(|name, bytes| {
+        if name == newest.name {
+            archive_bytes = Some(bytes);
+        }
+        checksum_present |= name == checksum && bytes == checksum_size(&newest.name);
+    })?;
+    if archive_bytes.is_some_and(|bytes| bytes != newest.bytes) {
+        return Err(CoreError::ObjectStore(format!(
+            "{} already exists with a different size, refusing to overwrite it",
+            newest.name
+        )));
     }
-    let uploaded = upload_archive(config, &dir.join(&newest.name), &newest.name)?;
+    let path = dir.join(&newest.name);
+    let uploaded = if let Some(bytes) = archive_bytes {
+        let sha256 = upload_digest(&path)?;
+        if checksum_present {
+            // Independent deployments can produce equal-length archives in the same second.
+            use std::io::Read;
+            let remote = s3.call(
+                Method::GET,
+                Some(&s3.key(&checksum)),
+                &[],
+                empty_hash(),
+                None,
+                UPLOAD_TIMEOUT,
+            )?;
+            let expected = format!("{sha256}  {}\n", newest.name);
+            let mut actual = Vec::new();
+            remote
+                .take(expected.len() as u64 + 1)
+                .read_to_end(&mut actual)?;
+            if actual != expected.as_bytes() {
+                return Err(CoreError::ObjectStore(format!(
+                    "{} already exists with a different checksum",
+                    newest.name
+                )));
+            }
+            return Ok(Some((newest.name, None)));
+        }
+        // Names have only second resolution. A same-size object might be
+        // another deployment's backup. Verify it before repairing its sidecar
+        // and never overwrite the archive during a retry.
+        let remote = s3.call(
+            Method::GET,
+            Some(&s3.key(&newest.name)),
+            &[],
+            empty_hash(),
+            None,
+            UPLOAD_TIMEOUT,
+        )?;
+        if backup::sha256_reader(remote)? != sha256 {
+            return Err(CoreError::ObjectStore(format!(
+                "{} already exists with different contents, refusing to replace its checksum",
+                newest.name
+            )));
+        }
+        finish_upload(&s3, &newest.name, bytes, &sha256)?
+    } else {
+        upload_archive(config, &path, &newest.name)?
+    };
     Ok(Some((newest.name, Some(uploaded))))
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_signature_matches_the_one_aws_publishes() {
-        // "Example 1: GET Object" from the Signature Version 4 documentation.
-        let headers = [
-            (
-                "host".to_string(),
-                "examplebucket.s3.amazonaws.com".to_string(),
-            ),
-            ("range".to_string(), "bytes=0-9".to_string()),
-            ("x-amz-content-sha256".to_string(), empty_hash().to_string()),
-            ("x-amz-date".to_string(), "20130524T000000Z".to_string()),
-        ];
-        let header = sign(
-            "GET",
-            "/test.txt",
-            "",
-            &headers,
-            empty_hash(),
-            &Credentials {
-                access_key_id: "AKIAIOSFODNN7EXAMPLE",
-                secret_access_key: "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY",
-                region: "us-east-1",
-            },
-            "20130524T000000Z",
-        );
-        assert_eq!(
-            header,
-            concat!(
-                "AWS4-HMAC-SHA256 Credential=AKIAIOSFODNN7EXAMPLE/20130524/us-east-1/s3/aws4_request, ",
-                "SignedHeaders=host;range;x-amz-content-sha256;x-amz-date, ",
-                "Signature=f0e8bdb87c964420e857bd35b5d6ed310bd44f0170aba48dd91039c6036bdb41"
-            )
-        );
-    }
-
-    #[test]
-    fn keys_are_encoded_the_way_the_signature_wants() {
-        assert_eq!(encode("a b/c+d~e", true), "a%20b/c%2Bd~e");
-        assert_eq!(encode("a/b", false), "a%2Fb");
-    }
-
-    #[test]
-    fn a_listing_is_read_for_archives_and_nothing_else() {
-        let xml = "<ListBucketResult><IsTruncated>false</IsTruncated>\
-            <Contents><Key>kompressor/kompressor-backup-20261120-071530.tar.gz</Key><Size>42</Size></Contents>\
-            <Contents><Key>kompressor/kompressor-backup-20261120-071530.tar.gz.sha256</Key><Size>90</Size></Contents>\
-            <Contents><Key>kompressor/notes.txt</Key><Size>1</Size></Contents>\
-            </ListBucketResult>";
-        let found: Vec<_> = blocks(xml, "Contents")
-            .filter_map(|entry| {
-                let key = unescape(tag(entry, "Key")?);
-                let name = key.strip_prefix("kompressor/")?;
-                backup::archive_time(name)?;
-                Some(name.to_string())
-            })
-            .collect();
-        assert_eq!(found, vec!["kompressor-backup-20261120-071530.tar.gz"]);
-    }
-
-    #[test]
-    fn the_prefix_is_kept_to_a_folder_whatever_it_was_written_as() {
-        let client = |prefix: &str| {
-            let mut config = S3Config {
-                enabled: true,
-                bucket: "b".into(),
-                access_key_id: "k".into(),
-                secret_access_key: "s".into(),
-                ..S3Config::default()
-            };
-            config.prefix = prefix.into();
-            S3::new(&config).expect("valid")
-        };
-        assert_eq!(client("").prefix(), "");
-        assert_eq!(client("/").prefix(), "");
-        assert_eq!(client("backups").prefix(), "backups/");
-        assert_eq!(client("/a/b/").prefix(), "a/b/");
-        assert_eq!(client("x").destination("n"), "s3://b/x/n");
-    }
-
-    #[test]
-    fn settings_that_cannot_work_are_named() {
-        let mut config = S3Config::default();
-        assert!(config.problem().expect("no bucket").contains("bucket"));
-        config.bucket = "b".into();
-        assert!(config.problem().expect("no keys").contains("access_key_id"));
-        config.access_key_id = "k".into();
-        config.secret_access_key = "s".into();
-        assert_eq!(config.problem(), None);
-        config.endpoint = "ftp://x".into();
-        assert!(config.problem().expect("scheme").contains("endpoint"));
-        assert!(
-            !format!("{:?}", config).contains("\"s\""),
-            "secret in Debug"
-        );
-    }
-
-    use std::collections::HashMap;
-    use std::io::{BufRead, BufReader, Read, Write};
-    use std::net::TcpListener;
-    use std::sync::{Arc, Mutex};
-
-    /// What the fake store holds, and every request it saw.
-    #[derive(Default)]
-    struct Store {
-        objects: HashMap<String, Vec<u8>>,
-        uploads: HashMap<String, Vec<(u32, Vec<u8>)>>,
-        seen: Vec<String>,
-        /// Refuse every request with this status, when set.
-        refuse: Option<u16>,
-    }
-
-    /// A store that speaks enough S3 to be uploaded to: it checks each
-    /// request is signed and that its payload is the one signed for.
-    fn fake_store() -> (String, Arc<Mutex<Store>>) {
-        let listener = TcpListener::bind("127.0.0.1:0").expect("a port");
-        let url = format!("http://{}", listener.local_addr().expect("addr"));
-        let store = Arc::new(Mutex::new(Store::default()));
-        let shared = store.clone();
-        std::thread::spawn(move || {
-            for stream in listener.incoming().flatten() {
-                let store = shared.clone();
-                std::thread::spawn(move || serve(stream, store));
-            }
-        });
-        (url, store)
-    }
-
-    fn serve(stream: std::net::TcpStream, store: Arc<Mutex<Store>>) {
-        let mut reader = BufReader::new(stream.try_clone().expect("clone"));
-        let mut out = stream;
-        loop {
-            let mut line = String::new();
-            if reader.read_line(&mut line).unwrap_or(0) == 0 {
-                return;
-            }
-            let mut parts = line.split_whitespace();
-            let (method, target) = (
-                parts.next().unwrap_or("").to_string(),
-                parts.next().unwrap_or("").to_string(),
-            );
-            let mut headers = HashMap::new();
-            loop {
-                let mut header = String::new();
-                reader.read_line(&mut header).expect("header");
-                let header = header.trim_end().to_string();
-                if header.is_empty() {
-                    break;
-                }
-                if let Some((name, value)) = header.split_once(':') {
-                    headers.insert(name.to_ascii_lowercase(), value.trim().to_string());
-                }
-            }
-            let length: usize = headers
-                .get("content-length")
-                .and_then(|v| v.parse().ok())
-                .unwrap_or(0);
-            let mut body = vec![0u8; length];
-            reader.read_exact(&mut body).expect("body");
-            let (path, query) = target.split_once('?').unwrap_or((&target, ""));
-            let query: HashMap<&str, &str> = query
-                .split('&')
-                .filter(|pair| !pair.is_empty())
-                .map(|pair| pair.split_once('=').unwrap_or((pair, "")))
-                .collect();
-            let mut store = store.lock().expect("lock");
-            store.seen.push(format!("{method} {target}"));
-            let signed = headers
-                .get("authorization")
-                .is_some_and(|a| a.starts_with("AWS4-HMAC-SHA256 Credential=AK/"))
-                && headers.get("x-amz-content-sha256") == Some(&sha256_hex(&body));
-            let (status, reply, extra): (u16, String, String) = if !signed {
-                (
-                    403,
-                    "<Error><Code>SignatureDoesNotMatch</Code><Message>bad</Message></Error>"
-                        .into(),
-                    String::new(),
-                )
-            } else if let Some(code) = store.refuse {
-                (
-                    code,
-                    "<Error><Code>AccessDenied</Code><Message>no</Message></Error>".into(),
-                    String::new(),
-                )
-            } else {
-                let key = path.trim_start_matches("/bucket/").to_string();
-                match (
-                    method.as_str(),
-                    query.contains_key("uploads"),
-                    query.get("uploadId"),
-                    query.get("partNumber"),
-                ) {
-                    ("POST", true, _, _) => {
-                        store.uploads.insert("u1".into(), Vec::new());
-                        (200, "<InitiateMultipartUploadResult><UploadId>u1</UploadId></InitiateMultipartUploadResult>".into(), String::new())
-                    }
-                    ("PUT", _, Some(_), Some(number)) => {
-                        let number: u32 = number.parse().expect("number");
-                        store
-                            .uploads
-                            .get_mut("u1")
-                            .expect("started")
-                            .push((number, body));
-                        (200, String::new(), format!("ETag: \"etag{number}\"\r\n"))
-                    }
-                    ("POST", _, Some(_), _) => {
-                        let mut parts = store.uploads.remove("u1").expect("started");
-                        parts.sort();
-                        let whole: Vec<u8> =
-                            parts.into_iter().flat_map(|(_, bytes)| bytes).collect();
-                        store.objects.insert(key, whole);
-                        (
-                            200,
-                            "<CompleteMultipartUploadResult/>".into(),
-                            String::new(),
-                        )
-                    }
-                    ("DELETE", _, Some(_), _) => {
-                        store.uploads.remove("u1");
-                        (204, String::new(), String::new())
-                    }
-                    ("PUT", ..) => {
-                        store.objects.insert(key, body);
-                        (200, String::new(), String::new())
-                    }
-                    ("DELETE", ..) => {
-                        store.objects.remove(&key);
-                        (204, String::new(), String::new())
-                    }
-                    ("GET", ..) => {
-                        let prefix = query
-                            .get("prefix")
-                            .copied()
-                            .unwrap_or("")
-                            .replace("%2F", "/");
-                        let mut keys: Vec<_> = store.objects.iter().collect();
-                        keys.sort();
-                        let items: String = keys
-                            .into_iter()
-                            .filter(|(k, _)| k.starts_with(prefix.as_str()))
-                            .map(|(k, v)| {
-                                format!(
-                                    "<Contents><Key>{k}</Key><Size>{}</Size></Contents>",
-                                    v.len()
-                                )
-                            })
-                            .collect();
-                        (
-                            200,
-                            format!(
-                                "<ListBucketResult><IsTruncated>false</IsTruncated>{items}</ListBucketResult>"
-                            ),
-                            String::new(),
-                        )
-                    }
-                    _ => (400, String::new(), String::new()),
-                }
-            };
-            let _ = write!(
-                out,
-                "HTTP/1.1 {status} X\r\n{extra}Content-Length: {}\r\n\r\n{reply}",
-                reply.len()
-            );
-        }
-    }
-
-    fn configured(endpoint: &str, keep: u32) -> Config {
-        let mut config = Config::default();
-        config.maintenance.s3 = S3Config {
-            enabled: true,
-            endpoint: endpoint.to_string(),
-            bucket: "bucket".into(),
-            prefix: "kompressor".into(),
-            access_key_id: "AK".into(),
-            secret_access_key: "SK".into(),
-            keep,
-            ..S3Config::default()
-        };
-        config
-    }
-
-    #[test]
-    fn an_archive_goes_up_with_its_checksum_and_the_old_ones_are_pruned() {
-        let (url, store) = fake_store();
-        let config = configured(&url, 2);
-        let dir = tempfile::tempdir().expect("dir");
-        for (index, ms) in [1_000_000_000_000_i64, 1_000_000_100_000, 1_000_000_200_000]
-            .into_iter()
-            .enumerate()
-        {
-            let name = backup::archive_name(ms);
-            let path = dir.path().join(&name);
-            std::fs::write(&path, format!("archive {index}")).expect("write");
-            let done = upload_archive(&config, &path, &name).expect("uploaded");
-            assert_eq!(done.bytes, format!("archive {index}").len() as u64);
-            assert_eq!(done.destination, format!("s3://bucket/kompressor/{name}"));
-        }
-        let kept = S3::new(&config.maintenance.s3)
-            .expect("client")
-            .list()
-            .expect("list");
-        assert_eq!(kept.len(), 2, "keep = 2: {kept:?}");
-        let held = store.lock().expect("lock");
-        assert!(
-            held.objects
-                .keys()
-                .all(|k| k.starts_with("kompressor/kompressor-backup-"))
-        );
-        assert_eq!(held.objects.len(), 4, "two archives and their checksums");
-        let newest = backup::archive_name(1_000_000_200_000);
-        let sum = held.objects[&format!("kompressor/{newest}.sha256")].clone();
-        assert_eq!(
-            String::from_utf8(sum).expect("text"),
-            format!("{}  {newest}\n", sha256_hex(b"archive 2"))
-        );
-    }
-
-    #[test]
-    fn a_large_archive_is_sent_in_parts_and_comes_back_whole() {
-        let (url, store) = fake_store();
-        let config = configured(&url, 0);
-        let mut client = S3::new(&config.maintenance.s3).expect("client");
-        client.single_max = 10;
-        client.part_size = 7;
-        let dir = tempfile::tempdir().expect("dir");
-        let path = dir.path().join("big");
-        let content: Vec<u8> = (0..100u8).collect();
-        std::fs::write(&path, &content).expect("write");
-        let name = backup::archive_name(1_000_000_000_000);
-        let sent = client
-            .put_file(&path, &name, &sha256_hex(&content))
-            .expect("sent");
-        assert_eq!(sent, 100);
-        assert_eq!(
-            store.lock().expect("lock").objects[&format!("kompressor/{name}")],
-            content
-        );
-    }
-
-    #[test]
-    fn a_refusal_is_reported_with_the_stores_reason_and_no_key() {
-        let (url, store) = fake_store();
-        store.lock().expect("lock").refuse = Some(403);
-        let config = configured(&url, 0);
-        let error = S3::new(&config.maintenance.s3)
-            .expect("client")
-            .probe()
-            .expect_err("refused")
-            .to_string();
-        assert!(
-            error.contains("403") && error.contains("AccessDenied: no"),
-            "{error}"
-        );
-        assert!(!error.contains("SK"), "{error}");
-    }
-
-    #[test]
-    fn the_newest_local_archive_is_uploaded_once() {
-        let (url, store) = fake_store();
-        let dir = tempfile::tempdir().expect("dir");
-        let mut config = configured(&url, 0);
-        config.maintenance.backup_dir = dir.path().to_path_buf();
-        assert!(sync_newest(&config).expect("nothing to do").is_none());
-        let name = backup::archive_name(1_000_000_000_000);
-        std::fs::write(dir.path().join(&name), b"one").expect("write");
-        let (synced, uploaded) = sync_newest(&config).expect("synced").expect("one");
-        assert_eq!(synced, name);
-        assert!(uploaded.is_some());
-        let (_, again) = sync_newest(&config).expect("synced").expect("one");
-        assert!(again.is_none(), "already in the bucket");
-        let puts = store
-            .lock()
-            .expect("lock")
-            .seen
-            .iter()
-            .filter(|r| r.starts_with("PUT"))
-            .count();
-        assert_eq!(puts, 2, "the archive and its checksum, once");
-    }
-}
+#[path = "s3_tests.rs"]
+mod tests;

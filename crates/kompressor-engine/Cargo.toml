@@ -7,6 +7,9 @@ license.workspace = true
 repository.workspace = true
 description = "OptScale Kompressor engine: deterministic prompt compression — content detection, per-type compressors, CCR fragment handles."
 
+[lints]
+workspace = true
+
 [features]
 default = ["code-aware"]
 # Statically linked tree-sitter grammars for the source-code compressor.

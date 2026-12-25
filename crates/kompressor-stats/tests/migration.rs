@@ -504,4 +504,22 @@ fn a_v15_database_gains_the_backup_record_and_keeps_its_rows() {
     // Once one works again, the failure is history.
     assert!(kompressor_stats::writer::record_backup(&path, &event(T0 + 3 * DAY, true)).unwrap());
     assert_eq!(reader.last_backup().unwrap(), (Some(T0 + 3 * DAY), None));
+    // A future success must not hide an overdue backup or a failure.
+    assert_eq!(reader.backups_until(1, T0).unwrap(), [event(T0, true)]);
+    assert_eq!(
+        reader.last_backup_until(T0 + 2 * DAY).unwrap(),
+        (Some(T0 + DAY), Some(T0 + 2 * DAY))
+    );
+    let conn = Connection::open(&path).unwrap();
+    conn.execute(
+        "WITH RECURSIVE retries(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM retries WHERE n<205)
+         INSERT INTO backups(time_ms, origin, destination, bytes, databases, ok)
+         SELECT ?1+n, 'schedule', 'bucket', 0, 0, 0 FROM retries",
+        [T0 + DAY],
+    )
+    .unwrap();
+    assert_eq!(
+        reader.last_backup_until(T0 + DAY + 205).unwrap(),
+        (Some(T0 + DAY), Some(T0 + DAY + 205))
+    );
 }

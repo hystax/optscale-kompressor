@@ -234,7 +234,7 @@ pub(crate) struct Fixture {
 }
 
 impl Fixture {
-    pub fn build(fill: impl FnOnce(&mut StatsWriter)) -> Fixture {
+    pub(crate) fn build(fill: impl FnOnce(&mut StatsWriter)) -> Fixture {
         let dir = tempfile::tempdir().unwrap();
         let base = dir.path().join("base.db");
         {
@@ -261,7 +261,7 @@ impl Fixture {
     }
 
     /// A writable copy of the base file.
-    pub fn copy(&self) -> StatsWriter {
+    pub(crate) fn copy(&self) -> StatsWriter {
         let n = self.runs.fetch_add(1, Ordering::Relaxed);
         let path = self.base.with_file_name(format!("run-{n}.db"));
         let _ = std::fs::remove_file(&path);
@@ -269,11 +269,11 @@ impl Fixture {
         StatsWriter::open(&StatsConfig::at(&path)).unwrap()
     }
 
-    pub fn reader(&self) -> StatsReader {
+    pub(crate) fn reader(&self) -> StatsReader {
         StatsReader::open(&self.base).unwrap()
     }
 
-    pub fn path(&self) -> &Path {
+    pub(crate) fn path(&self) -> &Path {
         &self.base
     }
 }

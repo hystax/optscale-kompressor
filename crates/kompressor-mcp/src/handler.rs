@@ -158,6 +158,27 @@ impl KompressorTools {
     pub(crate) fn request_id(context: &RequestContext<RoleServer>) -> String {
         unique_request_id(&context.id.to_string())
     }
+
+    /// The engine options one call runs with, refused if a knob is out of
+    /// range.
+    ///
+    /// The HTTP API validates after the same merge; this surface did not, so
+    /// the values that API answers 422 to went straight to the engine from
+    /// here: `max_nested_depth` past its cap, which bounds a recursion, and
+    /// `ref_ttl_seconds: 0`, a recoverable handle that has already expired.
+    /// The options come from the model, which is to say from whatever text it
+    /// was last shown.
+    fn validated_options(
+        &self,
+        identity: &Identity,
+        patch: Option<&kompressor_engine::EngineOptionsPatch>,
+    ) -> Result<kompressor_engine::EngineOptions, ErrorData> {
+        let options = self.core.options_for(identity, patch);
+        options
+            .validate()
+            .map_err(|reason| ErrorData::invalid_params(reason, None))?;
+        Ok(options)
+    }
 }
 
 #[tool_router]
@@ -318,7 +339,7 @@ impl KompressorTools {
     ) -> Result<CallToolResult, ErrorData> {
         let identity = self.identity(&context)?;
         let patch = patch_from(input.options, input.mode)?;
-        let options = self.core.options_for(&identity, patch.as_ref());
+        let options = self.validated_options(&identity, patch.as_ref())?;
 
         let mut messages: Vec<_> = input.messages.into_iter().map(Into::into).collect();
         // Off the runtime, as the HTTP surface already does. Compression is CPU
@@ -387,7 +408,7 @@ impl KompressorTools {
     ) -> Result<CallToolResult, ErrorData> {
         let identity = self.identity(&context)?;
         let patch = patch_from(input.options, input.mode)?;
-        let options = self.core.options_for(&identity, patch.as_ref());
+        let options = self.validated_options(&identity, patch.as_ref())?;
 
         let request = RequestInfo {
             request_id: &Self::request_id(&context),

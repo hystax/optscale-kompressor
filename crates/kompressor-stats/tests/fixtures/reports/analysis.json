@@ -1,0 +1,868 @@
+{
+  "tenant": "acme",
+  "from_ms": 1700524800000,
+  "to_ms": 1700697600000,
+  "conversations": [
+    {
+      "conversation": "000000000000a075",
+      "models": [],
+      "first_ms": 1700678051767,
+      "last_ms": 1700686190723,
+      "client_turns": 12,
+      "pings": 7,
+      "compressions": 10,
+      "saved_gross": 17381,
+      "retrieved_tokens": 3355,
+      "saved_net": 14026,
+      "retrieval_rounds": 9,
+      "errors": 1,
+      "latency_samples": 12,
+      "latency_ms_total": 38962.755000000005,
+      "cache": {
+        "conversation": "000000000000a075",
+        "model": null,
+        "api_family": "anthropic_messages",
+        "first_ms": 1700678051767,
+        "last_ms": 1700686190723,
+        "turns": 12,
+        "pings": 7,
+        "branches": 0,
+        "tokens": {
+          "requests": 19,
+          "with_usage": 18,
+          "uncached": 589,
+          "read": 562695,
+          "write_5m": 345141,
+          "write_1h": 0,
+          "output": 1325,
+          "input": 908425,
+          "read_share": 0.6194182238489694,
+          "cost": 488284.75,
+          "baseline": 908425.0,
+          "saved_share": 0.46249305115997463
+        },
+        "losses": {
+          "events": 8,
+          "tokens": 312586,
+          "ttl_expiry_events": 4,
+          "ttl_expiry_tokens": 186565,
+          "prefix_change_events": 4,
+          "prefix_change_tokens": 126021,
+          "cost": 359473.89999999997
+        },
+        "longest_gap_ms": 4500000,
+        "long_ttl": false
+      }
+    },
+    {
+      "conversation": "000000000000a065",
+      "models": [],
+      "first_ms": 1700591650062,
+      "last_ms": 1700599775827,
+      "client_turns": 12,
+      "pings": 7,
+      "compressions": 10,
+      "saved_gross": 19380,
+      "retrieved_tokens": 1967,
+      "saved_net": 17413,
+      "retrieval_rounds": 4,
+      "errors": 1,
+      "latency_samples": 12,
+      "latency_ms_total": 25769.158,
+      "cache": {
+        "conversation": "000000000000a065",
+        "model": null,
+        "api_family": "anthropic_messages",
+        "first_ms": 1700591650062,
+        "last_ms": 1700599775827,
+        "turns": 12,
+        "pings": 7,
+        "branches": 0,
+        "tokens": {
+          "requests": 19,
+          "with_usage": 18,
+          "uncached": 653,
+          "read": 595820,
+          "write_5m": 363701,
+          "write_1h": 0,
+          "output": 1325,
+          "input": 960174,
+          "read_share": 0.6205333616615322,
+          "cost": 514861.2500000001,
+          "baseline": 960174.0,
+          "saved_share": 0.4637833871777406
+        },
+        "losses": {
+          "events": 8,
+          "tokens": 328112,
+          "ttl_expiry_events": 4,
+          "ttl_expiry_tokens": 195013,
+          "prefix_change_events": 4,
+          "prefix_change_tokens": 133099,
+          "cost": 377328.80000000005
+        },
+        "longest_gap_ms": 4500000,
+        "long_ttl": false
+      }
+    },
+    {
+      "conversation": "000000000000a060",
+      "models": [
+        "claude-opus-5-5"
+      ],
+      "first_ms": 1700524800011,
+      "last_ms": 1700533782821,
+      "client_turns": 16,
+      "pings": 7,
+      "compressions": 12,
+      "saved_gross": 22638,
+      "retrieved_tokens": 3744,
+      "saved_net": 18894,
+      "retrieval_rounds": 11,
+      "errors": 1,
+      "latency_samples": 16,
+      "latency_ms_total": 42818.185,
+      "cache": {
+        "conversation": "000000000000a060",
+        "model": "claude-opus-5-5",
+        "api_family": "anthropic_messages",
+        "first_ms": 1700524800011,
+        "last_ms": 1700533782821,
+        "turns": 16,
+        "pings": 7,
+        "branches": 0,
+        "tokens": {
+          "requests": 23,
+          "with_usage": 22,
+          "uncached": 937,
+          "read": 596311,
+          "write_5m": 419733,
+          "write_1h": 0,
+          "output": 1788,
+          "input": 1016981,
+          "read_share": 0.5863541206767875,
+          "cost": 555418.8,
+          "baseline": 1016981.0,
+          "saved_share": 0.4538552834320405
+        },
+        "losses": {
+          "events": 10,
+          "tokens": 350713,
+          "ttl_expiry_events": 5,
+          "ttl_expiry_tokens": 206015,
+          "prefix_change_events": 5,
+          "prefix_change_tokens": 144698,
+          "cost": 420855.60000000003
+        },
+        "longest_gap_ms": 4500000,
+        "long_ttl": false
+      }
+    },
+    {
+      "conversation": "000000000000a063",
+      "models": [
+        "gpt-5.5-codex"
+      ],
+      "first_ms": 1700564400122,
+      "last_ms": 1700573377676,
+      "client_turns": 16,
+      "pings": 7,
+      "compressions": 13,
+      "saved_gross": 22211,
+      "retrieved_tokens": 2492,
+      "saved_net": 19719,
+      "retrieval_rounds": 9,
+      "errors": 1,
+      "latency_samples": 16,
+      "latency_ms_total": 37560.292,
+      "cache": {
+        "conversation": "000000000000a063",
+        "model": "gpt-5.5-codex",
+        "api_family": "openai_responses",
+        "first_ms": 1700564400122,
+        "last_ms": 1700573377676,
+        "turns": 16,
+        "pings": 7,
+        "branches": 0,
+        "tokens": {
+          "requests": 23,
+          "with_usage": 22,
+          "uncached": 423806,
+          "read": 599249,
+          "write_5m": 0,
+          "write_1h": 0,
+          "output": 1795,
+          "input": 1023055,
+          "read_share": 0.5857446569343779,
+          "cost": 483730.90000000014,
+          "baseline": 1023055.0,
+          "saved_share": 0.52717019124094
+        },
+        "losses": {
+          "events": 9,
+          "tokens": 353359,
+          "ttl_expiry_events": 5,
+          "ttl_expiry_tokens": 209161,
+          "prefix_change_events": 4,
+          "prefix_change_tokens": 144198,
+          "cost": 318023.10000000003
+        },
+        "longest_gap_ms": 4500000,
+        "long_ttl": false
+      }
+    },
+    {
+      "conversation": "000000000000a074",
+      "models": [
+        "claude-haiku-5-5"
+      ],
+      "first_ms": 1700664000159,
+      "last_ms": 1700672988257,
+      "client_turns": 16,
+      "pings": 7,
+      "compressions": 13,
+      "saved_gross": 25841,
+      "retrieved_tokens": 5871,
+      "saved_net": 19970,
+      "retrieval_rounds": 12,
+      "errors": 1,
+      "latency_samples": 16,
+      "latency_ms_total": 48106.733,
+      "cache": {
+        "conversation": "000000000000a074",
+        "model": "claude-haiku-5-5",
+        "api_family": "anthropic_messages",
+        "first_ms": 1700664000159,
+        "last_ms": 1700672988257,
+        "turns": 16,
+        "pings": 7,
+        "branches": 0,
+        "tokens": {
+          "requests": 23,
+          "with_usage": 22,
+          "uncached": 930,
+          "read": 618540,
+          "write_5m": 441147,
+          "write_1h": 0,
+          "output": 1788,
+          "input": 1060617,
+          "read_share": 0.5831888419665158,
+          "cost": 614217.7500000001,
+          "baseline": 1060617.0,
+          "saved_share": 0.42088638028619174
+        },
+        "losses": {
+          "events": 10,
+          "tokens": 370462,
+          "ttl_expiry_events": 5,
+          "ttl_expiry_tokens": 217848,
+          "prefix_change_events": 5,
+          "prefix_change_tokens": 152614,
+          "cost": 426031.3
+        },
+        "longest_gap_ms": 4500000,
+        "long_ttl": false
+      }
+    },
+    {
+      "conversation": "000000000000a071",
+      "models": [
+        "claude-sonnet-5-5"
+      ],
+      "first_ms": 1700624400048,
+      "last_ms": 1700633384720,
+      "client_turns": 16,
+      "pings": 7,
+      "compressions": 13,
+      "saved_gross": 22342,
+      "retrieved_tokens": 1878,
+      "saved_net": 20464,
+      "retrieval_rounds": 6,
+      "errors": 1,
+      "latency_samples": 16,
+      "latency_ms_total": 44681.695999999996,
+      "cache": {
+        "conversation": "000000000000a071",
+        "model": "claude-sonnet-5-5",
+        "api_family": "anthropic_messages",
+        "first_ms": 1700624400048,
+        "last_ms": 1700633384720,
+        "turns": 16,
+        "pings": 7,
+        "branches": 0,
+        "tokens": {
+          "requests": 23,
+          "with_usage": 22,
+          "uncached": 764,
+          "read": 617992,
+          "write_5m": 0,
+          "write_1h": 440044,
+          "output": 1795,
+          "input": 1058800,
+          "read_share": 0.5836720816018134,
+          "cost": 911751.6,
+          "baseline": 1058800.0,
+          "saved_share": 0.1388821307140159
+        },
+        "losses": {
+          "events": 10,
+          "tokens": 367781,
+          "ttl_expiry_events": 1,
+          "ttl_expiry_tokens": 50994,
+          "prefix_change_events": 9,
+          "prefix_change_tokens": 316787,
+          "cost": 717172.95
+        },
+        "longest_gap_ms": 4500000,
+        "long_ttl": true
+      }
+    },
+    {
+      "conversation": "000000000000a061",
+      "models": [
+        "claude-sonnet-5-5"
+      ],
+      "first_ms": 1700538000048,
+      "last_ms": 1700546979469,
+      "client_turns": 16,
+      "pings": 7,
+      "compressions": 13,
+      "saved_gross": 24666,
+      "retrieved_tokens": 4138,
+      "saved_net": 20528,
+      "retrieval_rounds": 9,
+      "errors": 1,
+      "latency_samples": 16,
+      "latency_ms_total": 39430.83899999999,
+      "cache": {
+        "conversation": "000000000000a061",
+        "model": "claude-sonnet-5-5",
+        "api_family": "anthropic_messages",
+        "first_ms": 1700538000048,
+        "last_ms": 1700546979469,
+        "turns": 16,
+        "pings": 7,
+        "branches": 0,
+        "tokens": {
+          "requests": 23,
+          "with_usage": 22,
+          "uncached": 757,
+          "read": 625723,
+          "write_5m": 0,
+          "write_1h": 445695,
+          "output": 1795,
+          "input": 1072175,
+          "read_share": 0.5836015575815515,
+          "cost": 923433.1500000001,
+          "baseline": 1072175.0,
+          "saved_share": 0.13872907874180973
+        },
+        "losses": {
+          "events": 10,
+          "tokens": 373485,
+          "ttl_expiry_events": 1,
+          "ttl_expiry_tokens": 51972,
+          "prefix_change_events": 9,
+          "prefix_change_tokens": 321513,
+          "cost": 728295.7499999998
+        },
+        "longest_gap_ms": 4500000,
+        "long_ttl": true
+      }
+    },
+    {
+      "conversation": "000000000000a070",
+      "models": [
+        "claude-opus-5-5"
+      ],
+      "first_ms": 1700611200011,
+      "last_ms": 1700620178726,
+      "client_turns": 16,
+      "pings": 7,
+      "compressions": 13,
+      "saved_gross": 22824,
+      "retrieved_tokens": 2012,
+      "saved_net": 20812,
+      "retrieval_rounds": 5,
+      "errors": 1,
+      "latency_samples": 16,
+      "latency_ms_total": 38721.626,
+      "cache": {
+        "conversation": "000000000000a070",
+        "model": "claude-opus-5-5",
+        "api_family": "anthropic_messages",
+        "first_ms": 1700611200011,
+        "last_ms": 1700620178726,
+        "turns": 16,
+        "pings": 7,
+        "branches": 0,
+        "tokens": {
+          "requests": 23,
+          "with_usage": 22,
+          "uncached": 757,
+          "read": 609374,
+          "write_5m": 434468,
+          "write_1h": 0,
+          "output": 1788,
+          "input": 1044599,
+          "read_share": 0.5833568670848813,
+          "cost": 574310.7,
+          "baseline": 1044599.0,
+          "saved_share": 0.4502094105010631
+        },
+        "losses": {
+          "events": 10,
+          "tokens": 365073,
+          "ttl_expiry_events": 5,
+          "ttl_expiry_tokens": 214873,
+          "prefix_change_events": 5,
+          "prefix_change_tokens": 150200,
+          "cost": 438087.5999999999
+        },
+        "longest_gap_ms": 4500000,
+        "long_ttl": false
+      }
+    },
+    {
+      "conversation": "000000000000a064",
+      "models": [
+        "claude-haiku-5-5"
+      ],
+      "first_ms": 1700577600159,
+      "last_ms": 1700586580673,
+      "client_turns": 16,
+      "pings": 7,
+      "compressions": 13,
+      "saved_gross": 25623,
+      "retrieved_tokens": 4199,
+      "saved_net": 21424,
+      "retrieval_rounds": 11,
+      "errors": 1,
+      "latency_samples": 16,
+      "latency_ms_total": 40522.521,
+      "cache": {
+        "conversation": "000000000000a064",
+        "model": "claude-haiku-5-5",
+        "api_family": "anthropic_messages",
+        "first_ms": 1700577600159,
+        "last_ms": 1700586580673,
+        "turns": 16,
+        "pings": 7,
+        "branches": 0,
+        "tokens": {
+          "requests": 23,
+          "with_usage": 22,
+          "uncached": 822,
+          "read": 624655,
+          "write_5m": 443502,
+          "write_1h": 0,
+          "output": 1788,
+          "input": 1068979,
+          "read_share": 0.5843473071033201,
+          "cost": 617665.0000000002,
+          "baseline": 1068979.0,
+          "saved_share": 0.4221916426796034
+        },
+        "losses": {
+          "events": 10,
+          "tokens": 370781,
+          "ttl_expiry_events": 5,
+          "ttl_expiry_tokens": 217968,
+          "prefix_change_events": 5,
+          "prefix_change_tokens": 152813,
+          "cost": 426398.14999999997
+        },
+        "longest_gap_ms": 4500000,
+        "long_ttl": false
+      }
+    },
+    {
+      "conversation": "000000000000a062",
+      "models": [
+        "gpt-5.5"
+      ],
+      "first_ms": 1700551200085,
+      "last_ms": 1700560186100,
+      "client_turns": 16,
+      "pings": 7,
+      "compressions": 14,
+      "saved_gross": 26787,
+      "retrieved_tokens": 4986,
+      "saved_net": 21801,
+      "retrieval_rounds": 10,
+      "errors": 1,
+      "latency_samples": 16,
+      "latency_ms_total": 46022.57000000001,
+      "cache": {
+        "conversation": "000000000000a062",
+        "model": "gpt-5.5",
+        "api_family": "openai_chat",
+        "first_ms": 1700551200085,
+        "last_ms": 1700560186100,
+        "turns": 16,
+        "pings": 7,
+        "branches": 0,
+        "tokens": {
+          "requests": 23,
+          "with_usage": 22,
+          "uncached": 431471,
+          "read": 605583,
+          "write_5m": 0,
+          "write_1h": 0,
+          "output": 1788,
+          "input": 1037054,
+          "read_share": 0.5839454840345826,
+          "cost": 492029.30000000005,
+          "baseline": 1037054.0,
+          "saved_share": 0.5255509356311243
+        },
+        "losses": {
+          "events": 9,
+          "tokens": 359661,
+          "ttl_expiry_events": 5,
+          "ttl_expiry_tokens": 212419,
+          "prefix_change_events": 4,
+          "prefix_change_tokens": 147242,
+          "cost": 323694.9
+        },
+        "longest_gap_ms": 4500000,
+        "long_ttl": false
+      }
+    },
+    {
+      "conversation": "000000000000a073",
+      "models": [
+        "gpt-5.5-codex"
+      ],
+      "first_ms": 1700650800122,
+      "last_ms": 1700659779376,
+      "client_turns": 16,
+      "pings": 7,
+      "compressions": 13,
+      "saved_gross": 27617,
+      "retrieved_tokens": 3867,
+      "saved_net": 23750,
+      "retrieval_rounds": 11,
+      "errors": 1,
+      "latency_samples": 16,
+      "latency_ms_total": 39259.154,
+      "cache": {
+        "conversation": "000000000000a073",
+        "model": "gpt-5.5-codex",
+        "api_family": "openai_responses",
+        "first_ms": 1700650800122,
+        "last_ms": 1700659779376,
+        "turns": 16,
+        "pings": 7,
+        "branches": 0,
+        "tokens": {
+          "requests": 23,
+          "with_usage": 22,
+          "uncached": 444051,
+          "read": 620508,
+          "write_5m": 0,
+          "write_1h": 0,
+          "output": 1795,
+          "input": 1064559,
+          "read_share": 0.5828779804595142,
+          "cost": 506101.8,
+          "baseline": 1064559.0,
+          "saved_share": 0.5245901824135628
+        },
+        "losses": {
+          "events": 9,
+          "tokens": 369654,
+          "ttl_expiry_events": 5,
+          "ttl_expiry_tokens": 218412,
+          "prefix_change_events": 4,
+          "prefix_change_tokens": 151242,
+          "cost": 332688.60000000003
+        },
+        "longest_gap_ms": 4500000,
+        "long_ttl": false
+      }
+    },
+    {
+      "conversation": "000000000000a072",
+      "models": [
+        "gpt-5.5"
+      ],
+      "first_ms": 1700637600085,
+      "last_ms": 1700646585192,
+      "client_turns": 16,
+      "pings": 7,
+      "compressions": 14,
+      "saved_gross": 28096,
+      "retrieved_tokens": 3818,
+      "saved_net": 24278,
+      "retrieval_rounds": 8,
+      "errors": 1,
+      "latency_samples": 16,
+      "latency_ms_total": 45116.09599999999,
+      "cache": {
+        "conversation": "000000000000a072",
+        "model": "gpt-5.5",
+        "api_family": "openai_chat",
+        "first_ms": 1700637600085,
+        "last_ms": 1700646585192,
+        "turns": 16,
+        "pings": 7,
+        "branches": 0,
+        "tokens": {
+          "requests": 23,
+          "with_usage": 22,
+          "uncached": 447053,
+          "read": 622572,
+          "write_5m": 0,
+          "write_1h": 0,
+          "output": 1788,
+          "input": 1069625,
+          "read_share": 0.5820469790814538,
+          "cost": 509310.1999999999,
+          "baseline": 1069625.0,
+          "saved_share": 0.5238422811733086
+        },
+        "losses": {
+          "events": 9,
+          "tokens": 374342,
+          "ttl_expiry_events": 5,
+          "ttl_expiry_tokens": 220709,
+          "prefix_change_events": 4,
+          "prefix_change_tokens": 153633,
+          "cost": 336907.8
+        },
+        "longest_gap_ms": 4500000,
+        "long_ttl": false
+      }
+    }
+  ],
+  "unattributed": {
+    "conversation": null,
+    "models": [
+      "claude-haiku-5-5",
+      "claude-opus-5-5",
+      "gpt-5.5",
+      "gpt-5.5-codex"
+    ],
+    "first_ms": 1700542800003,
+    "last_ms": 1700677810519,
+    "client_turns": 49,
+    "pings": 0,
+    "compressions": 20,
+    "saved_gross": 53029,
+    "retrieved_tokens": 4401,
+    "saved_net": 48628,
+    "retrieval_rounds": 8,
+    "errors": 29,
+    "latency_samples": 49,
+    "latency_ms_total": 35233.58800000001,
+    "cache": null
+  },
+  "outcomes": [
+    {
+      "name": "compressed",
+      "messages": 1751,
+      "tokens": 1162099,
+      "requests": 101,
+      "example_request": "d6-c0-t1"
+    },
+    {
+      "name": "unchanged",
+      "messages": 1002,
+      "tokens": 450050,
+      "requests": 46,
+      "example_request": "d6-c0-t10"
+    },
+    {
+      "name": "discarded",
+      "messages": 474,
+      "tokens": 143181,
+      "requests": 14,
+      "example_request": "d6-c0-t12"
+    },
+    {
+      "name": "unrecorded",
+      "messages": 8,
+      "tokens": 22880,
+      "requests": 2,
+      "example_request": "d6-s0"
+    }
+  ],
+  "skips": [
+    {
+      "name": "protected:frozen",
+      "messages": 1535,
+      "tokens": 312067,
+      "requests": 163,
+      "example_request": "d6-c0-t1"
+    },
+    {
+      "name": "declined:text",
+      "messages": 171,
+      "tokens": 102206,
+      "requests": 163,
+      "example_request": "d6-c0-t1"
+    },
+    {
+      "name": "retrieved_before",
+      "messages": 37,
+      "tokens": 17850,
+      "requests": 37,
+      "example_request": "d6-c0-t12"
+    },
+    {
+      "name": "protected:recent",
+      "messages": 48,
+      "tokens": 12480,
+      "requests": 40,
+      "example_request": "d6-c0-t1"
+    },
+    {
+      "name": "below_min_chars",
+      "messages": 342,
+      "tokens": 7500,
+      "requests": 163,
+      "example_request": "d6-c0-t1"
+    },
+    {
+      "name": "below_min_saving",
+      "messages": 36,
+      "tokens": 4160,
+      "requests": 36,
+      "example_request": "d6-c0-t11"
+    },
+    {
+      "name": "opaque",
+      "messages": 50,
+      "tokens": 4140,
+      "requests": 50,
+      "example_request": "d6-c0-t10"
+    }
+  ],
+  "breakdowns": [
+    {
+      "name": "model: gpt-5.5-codex",
+      "messages": 562,
+      "tokens": 366871,
+      "requests": 28,
+      "example_request": "d6-c3-t0"
+    },
+    {
+      "name": "model: claude-haiku-5-5",
+      "messages": 546,
+      "tokens": 342680,
+      "requests": 32,
+      "example_request": "d6-c4-t0"
+    },
+    {
+      "name": "model: gpt-5.5",
+      "messages": 564,
+      "tokens": 284219,
+      "requests": 26,
+      "example_request": "d6-c2-t0"
+    },
+    {
+      "name": "model: unrecorded",
+      "messages": 522,
+      "tokens": 279255,
+      "requests": 26,
+      "example_request": "d6-c5-t0"
+    },
+    {
+      "name": "model: claude-sonnet-5-5",
+      "messages": 522,
+      "tokens": 259697,
+      "requests": 26,
+      "example_request": "d6-c1-t0"
+    },
+    {
+      "name": "model: claude-opus-5-5",
+      "messages": 519,
+      "tokens": 245488,
+      "requests": 25,
+      "example_request": "d6-c0-t1"
+    },
+    {
+      "name": "mode: recoverable",
+      "messages": 2125,
+      "tokens": 1151311,
+      "requests": 105,
+      "example_request": "d6-c0-t1"
+    },
+    {
+      "name": "mode: lossless",
+      "messages": 546,
+      "tokens": 342680,
+      "requests": 32,
+      "example_request": "d6-c4-t0"
+    },
+    {
+      "name": "mode: aggressive",
+      "messages": 564,
+      "tokens": 284219,
+      "requests": 26,
+      "example_request": "d6-c2-t0"
+    },
+    {
+      "name": "surface: proxy",
+      "messages": 3211,
+      "tokens": 1717834,
+      "requests": 157,
+      "example_request": "d6-c0-t1"
+    },
+    {
+      "name": "surface: api",
+      "messages": 8,
+      "tokens": 22880,
+      "requests": 2,
+      "example_request": "d6-s0"
+    },
+    {
+      "name": "surface: mcp",
+      "messages": 8,
+      "tokens": 19156,
+      "requests": 2,
+      "example_request": "d6-s1"
+    },
+    {
+      "name": "surface: cli",
+      "messages": 8,
+      "tokens": 18340,
+      "requests": 2,
+      "example_request": "d6-s2"
+    }
+  ],
+  "turns": null,
+  "turns_total": 0,
+  "turns_truncated": false,
+  "cache_truncated": false,
+  "usage": {
+    "requests": 317,
+    "with_usage": 268,
+    "uncached": 1756605,
+    "read": 7383208,
+    "write_5m": 2623537,
+    "write_1h": 885739,
+    "output": 21498,
+    "input": 12649089,
+    "read_share": 0.5836948415810814,
+    "cost": 7423355.050000004,
+    "baseline": 12649089.0,
+    "saved_share": 0.41313125000543494
+  },
+  "ping_usage": {
+    "requests": 84,
+    "with_usage": 84,
+    "uncached": 190593,
+    "read": 3670081,
+    "write_5m": 286971,
+    "write_1h": 96872,
+    "output": 42,
+    "input": 4244517,
+    "read_share": 0.8646639888590386,
+    "cost": 1049178.6,
+    "baseline": 4244517.0,
+    "saved_share": 0.7528155500378488
+  },
+  "raw_available_from_ms": 1700265600011
+}

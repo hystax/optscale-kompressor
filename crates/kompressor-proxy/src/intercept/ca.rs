@@ -254,17 +254,23 @@ impl Authority {
     }
 
     /// A `ServerConfig` presenting a leaf for `host`, minting one if this is
-    /// the first time that host has been asked for.
+    /// the first time that host has been asked for or the last one is ageing.
     pub fn server_config(&self, host: &str) -> Result<Arc<ServerConfig>, CaError> {
         let host = host.to_ascii_lowercase();
-        if let Some(found) = self.leaves.lock().expect("leaf cache mutex").get(&host) {
+        if let Some(found) = self
+            .leaves
+            .lock()
+            .expect("leaf cache mutex")
+            .get(&host, OffsetDateTime::now_utc())
+        {
             return Ok(found);
         }
         let built = self.mint(&host)?;
-        self.leaves
-            .lock()
-            .expect("leaf cache mutex")
-            .insert(host, Arc::clone(&built));
+        self.leaves.lock().expect("leaf cache mutex").insert(
+            host,
+            Arc::clone(&built),
+            OffsetDateTime::now_utc(),
+        );
         Ok(built)
     }
 
@@ -319,7 +325,8 @@ impl Authority {
 ///
 /// The CA gets three years, matching what mitmproxy issues for the same job.
 /// A leaf gets ninety days: it is minted on demand and cached in memory only,
-/// so nothing depends on it outliving the process.
+/// so nothing depends on it outliving the process. The process can outlive the
+/// leaf, though, so a cached one is replaced at [`LEAF_RENEW_DAYS`].
 fn validity(days: i64) -> (OffsetDateTime, OffsetDateTime) {
     let now = OffsetDateTime::now_utc();
     // Backdated slightly so a client whose clock is a little behind does not
@@ -329,6 +336,10 @@ fn validity(days: i64) -> (OffsetDateTime, OffsetDateTime) {
 
 const CA_DAYS: i64 = 365 * 3;
 const LEAF_DAYS: i64 = 90;
+/// Half its life, so no connection is ever handed one about to lapse. Measured
+/// on the wall clock, as the client does: a monotonic one stops while a laptop
+/// sleeps.
+const LEAF_RENEW_DAYS: i64 = LEAF_DAYS / 2;
 
 /// An IP literal belongs in an IP SAN; a name belongs in a DNS SAN. A client
 /// checking an address against a DNS entry fails the handshake.
@@ -410,7 +421,7 @@ fn write_private(path: &Path, bytes: &[u8]) -> Result<(), CaError> {
 struct LeafCache {
     limit: usize,
     order: Vec<String>,
-    entries: HashMap<String, Arc<ServerConfig>>,
+    entries: HashMap<String, (Arc<ServerConfig>, OffsetDateTime)>,
 }
 
 impl LeafCache {
@@ -422,12 +433,17 @@ impl LeafCache {
         }
     }
 
-    fn get(&self, host: &str) -> Option<Arc<ServerConfig>> {
-        self.entries.get(host).map(Arc::clone)
+    /// The leaf held for `host`, unless it is due to be replaced at `now`.
+    fn get(&self, host: &str, now: OffsetDateTime) -> Option<Arc<ServerConfig>> {
+        self.entries
+            .get(host)
+            .filter(|(_, minted)| now - *minted < TimeDuration::days(LEAF_RENEW_DAYS))
+            .map(|(config, _)| Arc::clone(config))
     }
 
-    fn insert(&mut self, host: String, config: Arc<ServerConfig>) {
-        if self.entries.contains_key(&host) {
+    fn insert(&mut self, host: String, config: Arc<ServerConfig>, now: OffsetDateTime) {
+        if let Some(held) = self.entries.get_mut(&host) {
+            *held = (config, now);
             return;
         }
         if self.order.len() >= self.limit {
@@ -435,7 +451,7 @@ impl LeafCache {
             self.entries.remove(&evicted);
         }
         self.order.push(host.clone());
-        self.entries.insert(host, config);
+        self.entries.insert(host, (config, now));
     }
 }
 
@@ -480,6 +496,25 @@ mod tests {
             "{} has mode {mode:o}",
             ca.certificate_path().display()
         );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A process up for months must not go on presenting its first leaf.
+    #[test]
+    fn a_leaf_is_replaced_long_before_it_expires() {
+        let dir = temp_dir("renew");
+        let authority = Authority::load_or_create(&dir, &["h2".into()], 1).unwrap();
+        let first = authority.server_config("api.anthropic.com").unwrap();
+        let second = authority.mint("api.anthropic.com").unwrap();
+        let mut leaves = authority.leaves.lock().unwrap();
+        let now = OffsetDateTime::now_utc();
+        let later = |days| now + TimeDuration::days(days);
+        let host = "api.anthropic.com";
+        assert!(Arc::ptr_eq(&leaves.get(host, later(40)).unwrap(), &first));
+        assert!(leaves.get(host, later(46)).is_none(), "due for another");
+        leaves.insert(host.to_string(), Arc::clone(&second), later(46));
+        assert!(Arc::ptr_eq(&leaves.get(host, later(90)).unwrap(), &second));
+        drop(leaves);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

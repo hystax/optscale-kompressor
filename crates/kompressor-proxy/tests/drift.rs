@@ -1,6 +1,6 @@
 //! What the proxy records about a request's cacheable prefix, end to end.
 //!
-//! The unit tests in `drift.rs` state the comparison. These state that it is
+//! The unit tests in `drift/` state the comparison. These state that it is
 //! made on the real request path — after every rewrite `prepare` makes — and
 //! that the verdict reaches the statistics row: a client that changes a tool is
 //! blamed for it, a change this proxy makes is its own, and a conversation it

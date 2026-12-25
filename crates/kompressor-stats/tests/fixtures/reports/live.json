@@ -1,0 +1,1029 @@
+{
+  "tenant": "acme",
+  "from_ms": 1700524800000,
+  "to_ms": 1700697600000,
+  "bucket_ms": 2880000,
+  "totals": {
+    "compressions": 171,
+    "proxy_requests": 317,
+    "messages_total": 3235,
+    "messages_compressed": 215,
+    "tokens_in": 1778210,
+    "tokens_out": 1439775,
+    "saved_gross": 338435,
+    "retrieved_tokens": 46728,
+    "saved_net": 291707,
+    "ratio": 0.19032341511969902,
+    "refs_emitted": 143,
+    "engine_ms_total": 3377.2630000000004,
+    "engine_ms_avg": 19.750076023391816
+  },
+  "rates": [
+    {
+      "window": "1m",
+      "compressions": 0,
+      "proxy_requests": 0,
+      "tokens_in": 0,
+      "saved_gross": 0,
+      "requests_per_min": 0.0,
+      "saved_per_min": 0.0
+    },
+    {
+      "window": "5m",
+      "compressions": 0,
+      "proxy_requests": 0,
+      "tokens_in": 0,
+      "saved_gross": 0,
+      "requests_per_min": 0.0,
+      "saved_per_min": 0.0
+    },
+    {
+      "window": "15m",
+      "compressions": 0,
+      "proxy_requests": 0,
+      "tokens_in": 0,
+      "saved_gross": 0,
+      "requests_per_min": 0.0,
+      "saved_per_min": 0.0
+    }
+  ],
+  "timeline": [
+    {
+      "bucket_ms": 1700524800000,
+      "compressions": 5,
+      "proxy_requests": 11,
+      "tokens_in": 52974,
+      "tokens_out": 43418,
+      "saved_gross": 9556
+    },
+    {
+      "bucket_ms": 1700527680000,
+      "compressions": 1,
+      "proxy_requests": 2,
+      "tokens_in": 8795,
+      "tokens_out": 5876,
+      "saved_gross": 2919
+    },
+    {
+      "bucket_ms": 1700530560000,
+      "compressions": 6,
+      "proxy_requests": 8,
+      "tokens_in": 67925,
+      "tokens_out": 57762,
+      "saved_gross": 10163
+    },
+    {
+      "bucket_ms": 1700533440000,
+      "compressions": 0,
+      "proxy_requests": 2,
+      "tokens_in": 0,
+      "tokens_out": 0,
+      "saved_gross": 0
+    },
+    {
+      "bucket_ms": 1700536320000,
+      "compressions": 3,
+      "proxy_requests": 6,
+      "tokens_in": 34766,
+      "tokens_out": 26829,
+      "saved_gross": 7937
+    },
+    {
+      "bucket_ms": 1700539200000,
+      "compressions": 4,
+      "proxy_requests": 7,
+      "tokens_in": 40960,
+      "tokens_out": 32382,
+      "saved_gross": 8578
+    },
+    {
+      "bucket_ms": 1700542080000,
+      "compressions": 0,
+      "proxy_requests": 6,
+      "tokens_in": 0,
+      "tokens_out": 0,
+      "saved_gross": 0
+    },
+    {
+      "bucket_ms": 1700544960000,
+      "compressions": 6,
+      "proxy_requests": 11,
+      "tokens_in": 53354,
+      "tokens_out": 45203,
+      "saved_gross": 8151
+    },
+    {
+      "bucket_ms": 1700550720000,
+      "compressions": 6,
+      "proxy_requests": 11,
+      "tokens_in": 51460,
+      "tokens_out": 41311,
+      "saved_gross": 10149
+    },
+    {
+      "bucket_ms": 1700553600000,
+      "compressions": 1,
+      "proxy_requests": 2,
+      "tokens_in": 7983,
+      "tokens_out": 5383,
+      "saved_gross": 2600
+    },
+    {
+      "bucket_ms": 1700556480000,
+      "compressions": 10,
+      "proxy_requests": 8,
+      "tokens_in": 127452,
+      "tokens_out": 102149,
+      "saved_gross": 25303
+    },
+    {
+      "bucket_ms": 1700559360000,
+      "compressions": 1,
+      "proxy_requests": 3,
+      "tokens_in": 9254,
+      "tokens_out": 6201,
+      "saved_gross": 3053
+    },
+    {
+      "bucket_ms": 1700562240000,
+      "compressions": 3,
+      "proxy_requests": 4,
+      "tokens_in": 28198,
+      "tokens_out": 22934,
+      "saved_gross": 5264
+    },
+    {
+      "bucket_ms": 1700565120000,
+      "compressions": 4,
+      "proxy_requests": 9,
+      "tokens_in": 42161,
+      "tokens_out": 34052,
+      "saved_gross": 8109
+    },
+    {
+      "bucket_ms": 1700570880000,
+      "compressions": 6,
+      "proxy_requests": 10,
+      "tokens_in": 56768,
+      "tokens_out": 47930,
+      "saved_gross": 8838
+    },
+    {
+      "bucket_ms": 1700573760000,
+      "compressions": 0,
+      "proxy_requests": 10,
+      "tokens_in": 0,
+      "tokens_out": 0,
+      "saved_gross": 0
+    },
+    {
+      "bucket_ms": 1700576640000,
+      "compressions": 5,
+      "proxy_requests": 9,
+      "tokens_in": 49090,
+      "tokens_out": 37164,
+      "saved_gross": 11926
+    },
+    {
+      "bucket_ms": 1700579520000,
+      "compressions": 2,
+      "proxy_requests": 4,
+      "tokens_in": 22405,
+      "tokens_out": 19228,
+      "saved_gross": 3177
+    },
+    {
+      "bucket_ms": 1700582400000,
+      "compressions": 1,
+      "proxy_requests": 4,
+      "tokens_in": 8867,
+      "tokens_out": 5884,
+      "saved_gross": 2983
+    },
+    {
+      "bucket_ms": 1700585280000,
+      "compressions": 5,
+      "proxy_requests": 8,
+      "tokens_in": 58828,
+      "tokens_out": 51291,
+      "saved_gross": 7537
+    },
+    {
+      "bucket_ms": 1700588160000,
+      "compressions": 3,
+      "proxy_requests": 1,
+      "tokens_in": 32692,
+      "tokens_out": 22785,
+      "saved_gross": 9907
+    },
+    {
+      "bucket_ms": 1700591040000,
+      "compressions": 7,
+      "proxy_requests": 12,
+      "tokens_in": 80247,
+      "tokens_out": 67683,
+      "saved_gross": 12564
+    },
+    {
+      "bucket_ms": 1700596800000,
+      "compressions": 6,
+      "proxy_requests": 9,
+      "tokens_in": 62881,
+      "tokens_out": 52654,
+      "saved_gross": 10227
+    },
+    {
+      "bucket_ms": 1700599680000,
+      "compressions": 0,
+      "proxy_requests": 1,
+      "tokens_in": 0,
+      "tokens_out": 0,
+      "saved_gross": 0
+    },
+    {
+      "bucket_ms": 1700608320000,
+      "compressions": 1,
+      "proxy_requests": 0,
+      "tokens_in": 8074,
+      "tokens_out": 5349,
+      "saved_gross": 2725
+    },
+    {
+      "bucket_ms": 1700611200000,
+      "compressions": 5,
+      "proxy_requests": 11,
+      "tokens_in": 41712,
+      "tokens_out": 33471,
+      "saved_gross": 8241
+    },
+    {
+      "bucket_ms": 1700614080000,
+      "compressions": 1,
+      "proxy_requests": 2,
+      "tokens_in": 10446,
+      "tokens_out": 7366,
+      "saved_gross": 3080
+    },
+    {
+      "bucket_ms": 1700616960000,
+      "compressions": 6,
+      "proxy_requests": 8,
+      "tokens_in": 55562,
+      "tokens_out": 46784,
+      "saved_gross": 8778
+    },
+    {
+      "bucket_ms": 1700619840000,
+      "compressions": 0,
+      "proxy_requests": 2,
+      "tokens_in": 0,
+      "tokens_out": 0,
+      "saved_gross": 0
+    },
+    {
+      "bucket_ms": 1700622720000,
+      "compressions": 3,
+      "proxy_requests": 6,
+      "tokens_in": 30626,
+      "tokens_out": 25663,
+      "saved_gross": 4963
+    },
+    {
+      "bucket_ms": 1700625600000,
+      "compressions": 4,
+      "proxy_requests": 7,
+      "tokens_in": 42216,
+      "tokens_out": 32462,
+      "saved_gross": 9754
+    },
+    {
+      "bucket_ms": 1700628480000,
+      "compressions": 0,
+      "proxy_requests": 6,
+      "tokens_in": 0,
+      "tokens_out": 0,
+      "saved_gross": 0
+    },
+    {
+      "bucket_ms": 1700631360000,
+      "compressions": 6,
+      "proxy_requests": 11,
+      "tokens_in": 57775,
+      "tokens_out": 50150,
+      "saved_gross": 7625
+    },
+    {
+      "bucket_ms": 1700637120000,
+      "compressions": 6,
+      "proxy_requests": 11,
+      "tokens_in": 48011,
+      "tokens_out": 37365,
+      "saved_gross": 10646
+    },
+    {
+      "bucket_ms": 1700640000000,
+      "compressions": 1,
+      "proxy_requests": 2,
+      "tokens_in": 11462,
+      "tokens_out": 8343,
+      "saved_gross": 3119
+    },
+    {
+      "bucket_ms": 1700642880000,
+      "compressions": 10,
+      "proxy_requests": 8,
+      "tokens_in": 114674,
+      "tokens_out": 90171,
+      "saved_gross": 24503
+    },
+    {
+      "bucket_ms": 1700645760000,
+      "compressions": 1,
+      "proxy_requests": 3,
+      "tokens_in": 11435,
+      "tokens_out": 7874,
+      "saved_gross": 3561
+    },
+    {
+      "bucket_ms": 1700648640000,
+      "compressions": 3,
+      "proxy_requests": 4,
+      "tokens_in": 35049,
+      "tokens_out": 27106,
+      "saved_gross": 7943
+    },
+    {
+      "bucket_ms": 1700651520000,
+      "compressions": 4,
+      "proxy_requests": 9,
+      "tokens_in": 43286,
+      "tokens_out": 34223,
+      "saved_gross": 9063
+    },
+    {
+      "bucket_ms": 1700657280000,
+      "compressions": 6,
+      "proxy_requests": 10,
+      "tokens_in": 63897,
+      "tokens_out": 53286,
+      "saved_gross": 10611
+    },
+    {
+      "bucket_ms": 1700660160000,
+      "compressions": 0,
+      "proxy_requests": 11,
+      "tokens_in": 0,
+      "tokens_out": 0,
+      "saved_gross": 0
+    },
+    {
+      "bucket_ms": 1700663040000,
+      "compressions": 5,
+      "proxy_requests": 9,
+      "tokens_in": 53797,
+      "tokens_out": 41343,
+      "saved_gross": 12454
+    },
+    {
+      "bucket_ms": 1700665920000,
+      "compressions": 2,
+      "proxy_requests": 4,
+      "tokens_in": 26844,
+      "tokens_out": 23783,
+      "saved_gross": 3061
+    },
+    {
+      "bucket_ms": 1700668800000,
+      "compressions": 1,
+      "proxy_requests": 4,
+      "tokens_in": 9978,
+      "tokens_out": 7134,
+      "saved_gross": 2844
+    },
+    {
+      "bucket_ms": 1700671680000,
+      "compressions": 5,
+      "proxy_requests": 8,
+      "tokens_in": 52495,
+      "tokens_out": 45013,
+      "saved_gross": 7482
+    },
+    {
+      "bucket_ms": 1700674560000,
+      "compressions": 3,
+      "proxy_requests": 1,
+      "tokens_in": 32629,
+      "tokens_out": 23695,
+      "saved_gross": 8934
+    },
+    {
+      "bucket_ms": 1700677440000,
+      "compressions": 7,
+      "proxy_requests": 12,
+      "tokens_in": 78394,
+      "tokens_out": 65297,
+      "saved_gross": 13097
+    },
+    {
+      "bucket_ms": 1700683200000,
+      "compressions": 6,
+      "proxy_requests": 9,
+      "tokens_in": 52788,
+      "tokens_out": 45778,
+      "saved_gross": 7010
+    },
+    {
+      "bucket_ms": 1700686080000,
+      "compressions": 0,
+      "proxy_requests": 1,
+      "tokens_in": 0,
+      "tokens_out": 0,
+      "saved_gross": 0
+    }
+  ],
+  "upstream": {
+    "requests": 317,
+    "status_2xx": 266,
+    "status_3xx": 6,
+    "status_4xx": 16,
+    "status_5xx": 21,
+    "no_status": 6,
+    "errors": 43,
+    "streamed": 233,
+    "with_usage": 268,
+    "prompt_tokens": 4204517,
+    "completion_tokens": 21498,
+    "cache_read_tokens": 7383208,
+    "cache_write_tokens": 3509276,
+    "cache_read_share": 0.5836948415810814,
+    "retrieve_rounds": 113,
+    "retrieve_tokens_injected": 44184,
+    "upstream_ms": {
+      "samples": 297,
+      "p50": 1520.588,
+      "p95": 4453.498,
+      "p99": 4673.421,
+      "max": 4696.041
+    },
+    "total_ms": {
+      "samples": 233,
+      "p50": 2125.4860000000003,
+      "p95": 4517.089,
+      "p99": 4708.519,
+      "max": 4732.546
+    }
+  },
+  "by_provider": [
+    {
+      "provider": "anthropic",
+      "hosts": [
+        "https://api.anthropic.com"
+      ],
+      "requests": 77,
+      "tokens_in": 784440,
+      "tokens_out": 642006,
+      "saved": 142434,
+      "ratio": 0.18157411656723269
+    },
+    {
+      "provider": "openrouter",
+      "hosts": [
+        "https://api.anthropic.com",
+        "https://openrouter.ai"
+      ],
+      "requests": 34,
+      "tokens_in": 366871,
+      "tokens_out": 288992,
+      "saved": 77879,
+      "ratio": 0.21227897544368457
+    },
+    {
+      "provider": "openai",
+      "hosts": [
+        "https://api.openai.com"
+      ],
+      "requests": 28,
+      "tokens_in": 284219,
+      "tokens_out": 229336,
+      "saved": 54883,
+      "ratio": 0.19310109457847646
+    },
+    {
+      "provider": "bedrock",
+      "hosts": [
+        "https://bedrock.example"
+      ],
+      "requests": 26,
+      "tokens_in": 282304,
+      "tokens_out": 230840,
+      "saved": 51464,
+      "ratio": 0.1822999319882113
+    },
+    {
+      "provider": "",
+      "hosts": [],
+      "requests": 6,
+      "tokens_in": 60376,
+      "tokens_out": 48601,
+      "saved": 11775,
+      "ratio": 0.1950278256260766
+    }
+  ],
+  "by_model": [
+    {
+      "model": "gpt-5.5-codex",
+      "compressions": 34,
+      "tokens_in": 366871,
+      "tokens_out": 288992,
+      "saved": 77879,
+      "ratio": 0.21227897544368457
+    },
+    {
+      "model": "claude-haiku-5-5",
+      "compressions": 32,
+      "tokens_in": 342680,
+      "tokens_out": 279441,
+      "saved": 63239,
+      "ratio": 0.18454243025563208
+    },
+    {
+      "model": "gpt-5.5",
+      "compressions": 28,
+      "tokens_in": 284219,
+      "tokens_out": 229336,
+      "saved": 54883,
+      "ratio": 0.19310109457847646
+    },
+    {
+      "model": "",
+      "compressions": 26,
+      "tokens_in": 279255,
+      "tokens_out": 229291,
+      "saved": 49964,
+      "ratio": 0.17891890924065817
+    },
+    {
+      "model": "claude-sonnet-5-5",
+      "compressions": 26,
+      "tokens_in": 259697,
+      "tokens_out": 212689,
+      "saved": 47008,
+      "ratio": 0.18101094737328502
+    },
+    {
+      "model": "claude-opus-5-5",
+      "compressions": 25,
+      "tokens_in": 245488,
+      "tokens_out": 200026,
+      "saved": 45462,
+      "ratio": 0.18519031480153816
+    }
+  ],
+  "by_type": [
+    {
+      "content_type": "json",
+      "messages": 102,
+      "share": 0.3148148148148148
+    },
+    {
+      "content_type": "log",
+      "messages": 98,
+      "share": 0.30246913580246915
+    },
+    {
+      "content_type": "diff",
+      "messages": 76,
+      "share": 0.2345679012345679
+    },
+    {
+      "content_type": "code",
+      "messages": 48,
+      "share": 0.14814814814814814
+    }
+  ],
+  "skipped_by_reason": [
+    {
+      "reason": "protected:frozen",
+      "messages": 1535
+    },
+    {
+      "reason": "below_min_chars",
+      "messages": 342
+    },
+    {
+      "reason": "declined:text",
+      "messages": 171
+    },
+    {
+      "reason": "opaque",
+      "messages": 50
+    },
+    {
+      "reason": "protected:recent",
+      "messages": 48
+    },
+    {
+      "reason": "retrieved_before",
+      "messages": 37
+    },
+    {
+      "reason": "below_min_saving",
+      "messages": 36
+    }
+  ],
+  "retrievals": {
+    "retrievals": 104,
+    "hits": 81,
+    "misses": 23,
+    "expiries": 11,
+    "ranged": 28,
+    "ranged_share": 0.2692307692307692,
+    "hit_rate": 0.7788461538461539,
+    "retrieved_tokens": 46728,
+    "withheld": 15,
+    "top_refs": [
+      {
+        "reference": "k_000000000023",
+        "retrievals": 9,
+        "hits": 7,
+        "returned_tokens": 3954,
+        "withheld": 1
+      },
+      {
+        "reference": "k_000000000011",
+        "retrievals": 8,
+        "hits": 6,
+        "returned_tokens": 2462,
+        "withheld": 0
+      },
+      {
+        "reference": "k_000000000017",
+        "retrievals": 7,
+        "hits": 5,
+        "returned_tokens": 2843,
+        "withheld": 1
+      },
+      {
+        "reference": "k_000000000006",
+        "retrievals": 6,
+        "hits": 5,
+        "returned_tokens": 3229,
+        "withheld": 1
+      },
+      {
+        "reference": "k_000000000009",
+        "retrievals": 5,
+        "hits": 4,
+        "returned_tokens": 3469,
+        "withheld": 2
+      },
+      {
+        "reference": "k_000000000021",
+        "retrievals": 4,
+        "hits": 4,
+        "returned_tokens": 1984,
+        "withheld": 3
+      },
+      {
+        "reference": "k_000000000000",
+        "retrievals": 5,
+        "hits": 3,
+        "returned_tokens": 1986,
+        "withheld": 1
+      },
+      {
+        "reference": "k_000000000004",
+        "retrievals": 6,
+        "hits": 6,
+        "returned_tokens": 3850,
+        "withheld": 0
+      },
+      {
+        "reference": "k_000000000005",
+        "retrievals": 6,
+        "hits": 6,
+        "returned_tokens": 2750,
+        "withheld": 0
+      },
+      {
+        "reference": "k_000000000020",
+        "retrievals": 5,
+        "hits": 4,
+        "returned_tokens": 1362,
+        "withheld": 0
+      },
+      {
+        "reference": "k_000000000022",
+        "retrievals": 5,
+        "hits": 4,
+        "returned_tokens": 3090,
+        "withheld": 0
+      },
+      {
+        "reference": "k_000000000002",
+        "retrievals": 4,
+        "hits": 3,
+        "returned_tokens": 1507,
+        "withheld": 0
+      },
+      {
+        "reference": "k_000000000003",
+        "retrievals": 3,
+        "hits": 3,
+        "returned_tokens": 1463,
+        "withheld": 1
+      },
+      {
+        "reference": "k_000000000010",
+        "retrievals": 4,
+        "hits": 3,
+        "returned_tokens": 2129,
+        "withheld": 0
+      },
+      {
+        "reference": "k_000000000013",
+        "retrievals": 4,
+        "hits": 3,
+        "returned_tokens": 1629,
+        "withheld": 0
+      },
+      {
+        "reference": "k_000000000018",
+        "retrievals": 3,
+        "hits": 3,
+        "returned_tokens": 1282,
+        "withheld": 1
+      },
+      {
+        "reference": "k_000000000019",
+        "retrievals": 3,
+        "hits": 1,
+        "returned_tokens": 542,
+        "withheld": 1
+      },
+      {
+        "reference": "k_000000000024",
+        "retrievals": 4,
+        "hits": 3,
+        "returned_tokens": 2377,
+        "withheld": 0
+      },
+      {
+        "reference": "k_000000000012",
+        "retrievals": 3,
+        "hits": 2,
+        "returned_tokens": 1499,
+        "withheld": 0
+      },
+      {
+        "reference": "k_000000000014",
+        "retrievals": 3,
+        "hits": 2,
+        "returned_tokens": 1370,
+        "withheld": 0
+      }
+    ]
+  },
+  "recent": [
+    {
+      "time_ms": 1700686190723,
+      "request_id": "d7-c5-p6",
+      "surface": "proxy",
+      "provider": null,
+      "api_family": "anthropic_messages",
+      "model": null,
+      "upstream": "https://api.anthropic.com",
+      "status": 529,
+      "tokens_in": 0,
+      "tokens_out": 0,
+      "saved": 0,
+      "messages_compressed": 0,
+      "refs_emitted": 0,
+      "prompt_tokens": 3,
+      "cache_read_tokens": 69692,
+      "retrieve_rounds": 0,
+      "total_ms": null,
+      "error": "overloaded_error"
+    },
+    {
+      "time_ms": 1700685950723,
+      "request_id": "d7-c5-p5",
+      "surface": "proxy",
+      "provider": null,
+      "api_family": "anthropic_messages",
+      "model": null,
+      "upstream": "https://api.anthropic.com",
+      "status": 200,
+      "tokens_in": 0,
+      "tokens_out": 0,
+      "saved": 0,
+      "messages_compressed": 0,
+      "refs_emitted": 0,
+      "prompt_tokens": 3,
+      "cache_read_tokens": 69692,
+      "retrieve_rounds": 0,
+      "total_ms": null,
+      "error": null
+    },
+    {
+      "time_ms": 1700685708614,
+      "request_id": "d7-c5-t15",
+      "surface": "proxy",
+      "provider": "anthropic",
+      "api_family": "anthropic_messages",
+      "model": null,
+      "upstream": "https://api.anthropic.com",
+      "status": 200,
+      "tokens_in": 8851,
+      "tokens_out": 6571,
+      "saved": 2280,
+      "messages_compressed": 1,
+      "refs_emitted": 1,
+      "prompt_tokens": 84,
+      "cache_read_tokens": 22233,
+      "retrieve_rounds": 0,
+      "total_ms": 2109.5350000000003,
+      "error": null
+    },
+    {
+      "time_ms": 1700685343888,
+      "request_id": "d7-c5-t14",
+      "surface": "proxy",
+      "provider": "anthropic",
+      "api_family": "anthropic_messages",
+      "model": null,
+      "upstream": "https://api.anthropic.com",
+      "status": 200,
+      "tokens_in": 8098,
+      "tokens_out": 8098,
+      "saved": 0,
+      "messages_compressed": 0,
+      "refs_emitted": 0,
+      "prompt_tokens": 73,
+      "cache_read_tokens": 20887,
+      "retrieve_rounds": 1,
+      "total_ms": 4726.387,
+      "error": null
+    },
+    {
+      "time_ms": 1700685282678,
+      "request_id": "d7-c5-t13",
+      "surface": "proxy",
+      "provider": null,
+      "api_family": "anthropic_messages",
+      "model": null,
+      "upstream": "https://api.anthropic.com",
+      "status": 200,
+      "tokens_in": 0,
+      "tokens_out": 0,
+      "saved": 0,
+      "messages_compressed": 0,
+      "refs_emitted": 0,
+      "prompt_tokens": 28,
+      "cache_read_tokens": 58418,
+      "retrieve_rounds": 0,
+      "total_ms": 1210.683,
+      "error": null
+    },
+    {
+      "time_ms": 1700685160664,
+      "request_id": "d7-c5-t12",
+      "surface": "proxy",
+      "provider": "anthropic",
+      "api_family": "anthropic_messages",
+      "model": null,
+      "upstream": "https://api.anthropic.com",
+      "status": 429,
+      "tokens_in": 6211,
+      "tokens_out": 6211,
+      "saved": 0,
+      "messages_compressed": 1,
+      "refs_emitted": 1,
+      "prompt_tokens": null,
+      "cache_read_tokens": null,
+      "retrieve_rounds": 0,
+      "total_ms": 2014.455,
+      "error": "upstream error, request req_7512"
+    },
+    {
+      "time_ms": 1700684977484,
+      "request_id": "d7-c5-t11",
+      "surface": "proxy",
+      "provider": "anthropic",
+      "api_family": "anthropic_messages",
+      "model": null,
+      "upstream": "https://api.anthropic.com",
+      "status": 200,
+      "tokens_in": 6003,
+      "tokens_out": 4014,
+      "saved": 1989,
+      "messages_compressed": 3,
+      "refs_emitted": 3,
+      "prompt_tokens": 55,
+      "cache_read_tokens": 8192,
+      "retrieve_rounds": 0,
+      "total_ms": 3180.914,
+      "error": null
+    },
+    {
+      "time_ms": 1700684914095,
+      "request_id": "d7-c5-t10",
+      "surface": "proxy",
+      "provider": "anthropic",
+      "api_family": "anthropic_messages",
+      "model": null,
+      "upstream": "https://api.anthropic.com",
+      "status": 200,
+      "tokens_in": 13612,
+      "tokens_out": 13612,
+      "saved": 0,
+      "messages_compressed": 0,
+      "refs_emitted": 0,
+      "prompt_tokens": 48,
+      "cache_read_tokens": 55618,
+      "retrieve_rounds": 4,
+      "total_ms": 3389.466,
+      "error": null
+    },
+    {
+      "time_ms": 1700684790104,
+      "request_id": "d7-c5-t9",
+      "surface": "proxy",
+      "provider": "anthropic",
+      "api_family": "anthropic_messages",
+      "model": null,
+      "upstream": "https://api.anthropic.com",
+      "status": 200,
+      "tokens_in": 10013,
+      "tokens_out": 7272,
+      "saved": 2741,
+      "messages_compressed": 1,
+      "refs_emitted": 1,
+      "prompt_tokens": 71,
+      "cache_read_tokens": 17671,
+      "retrieve_rounds": 0,
+      "total_ms": 3991.685,
+      "error": null
+    },
+    {
+      "time_ms": 1700684727325,
+      "request_id": "d7-c5-t8",
+      "surface": "proxy",
+      "provider": null,
+      "api_family": "anthropic_messages",
+      "model": null,
+      "upstream": "https://api.anthropic.com",
+      "status": 200,
+      "tokens_in": 0,
+      "tokens_out": 0,
+      "saved": 0,
+      "messages_compressed": 0,
+      "refs_emitted": 0,
+      "prompt_tokens": 30,
+      "cache_read_tokens": 0,
+      "retrieve_rounds": 0,
+      "total_ms": 2779.209,
+      "error": null
+    },
+    {
+      "time_ms": 1700680223209,
+      "request_id": "d7-c5-t7",
+      "surface": "proxy",
+      "provider": "anthropic",
+      "api_family": "anthropic_messages",
+      "model": null,
+      "upstream": "https://api.anthropic.com",
+      "status": 200,
+      "tokens_in": 13662,
+      "tokens_out": 9963,
+      "saved": 3699,
+      "messages_compressed": 2,
+      "refs_emitted": 2,
+      "prompt_tokens": 51,
+      "cache_read_tokens": 0,
+      "retrieve_rounds": 0,
+      "total_ms": 4116.868,
+      "error": null
+    },
+    {
+      "time_ms": 1700680103209,
+      "request_id": "d7-c5-p4",
+      "surface": "proxy",
+      "provider": null,
+      "api_family": "anthropic_messages",
+      "model": null,
+      "upstream": "https://api.anthropic.com",
+      "status": 200,
+      "tokens_in": 0,
+      "tokens_out": 0,
+      "saved": 0,
+      "messages_compressed": 0,
+      "refs_emitted": 0,
+      "prompt_tokens": 3,
+      "cache_read_tokens": 0,
+      "retrieve_rounds": 0,
+      "total_ms": null,
+      "error": null
+    }
+  ]
+}

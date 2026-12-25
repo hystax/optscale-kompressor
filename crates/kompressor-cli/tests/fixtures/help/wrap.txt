@@ -1,0 +1,18 @@
+Run a coding agent with its API traffic compressed
+
+Usage: kompressor wrap [OPTIONS] [AGENT] [-- <ARGS>...]
+
+Arguments:
+  [AGENT]    Agent to run. Omit it and pass --env with a command after `--`
+  [ARGS]...  Arguments for the agent, after `--`. With no agent named, the first of these is the command to run
+
+Options:
+  -p, --port <PORT>       Port for the proxy. Defaults to the configured listener
+      --config <PATH>     Configuration the proxy runs under
+      --mode <MODE>       Compression mode for this session, overriding the configuration
+      --no-proxy          Require a proxy to be running already rather than starting one
+      --attach            Configure an agent this command does not launch, and hold the proxy up until interrupted. For editor-hosted agents that never see our environment
+      --print             Print the environment instead of running anything, for `eval $(...)`
+      --env <NAME=SHAPE>  Point an unlisted tool at the proxy: NAME=root or NAME=v1, repeatable
+      --list              List the agents this command knows
+  -h, --help              Print help

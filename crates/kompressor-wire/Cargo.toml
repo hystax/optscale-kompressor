@@ -7,6 +7,9 @@ license.workspace = true
 repository.workspace = true
 description = "OptScale Kompressor provider request-body walkers: map OpenAI Chat, OpenAI Responses and Anthropic Messages bodies onto the engine's message view and write compressed text back in place."
 
+[lints]
+workspace = true
+
 [dependencies]
 kompressor-engine = { path = "../kompressor-engine", default-features = false }
 # preserve_order + arbitrary_precision are load-bearing here rather than a

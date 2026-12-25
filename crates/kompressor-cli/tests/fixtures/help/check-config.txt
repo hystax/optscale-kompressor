@@ -1,0 +1,7 @@
+Load a configuration, validate it, and print it with secrets removed
+
+Usage: kompressor check-config [OPTIONS]
+
+Options:
+      --config <CONFIG>  Configuration file. Without one the built-in defaults are validated, which is a working single-tenant deployment
+  -h, --help             Print help

@@ -1,0 +1,47 @@
+[
+  {
+    "time_ms": 1700618400000,
+    "origin": "schedule",
+    "destination": "/backups/7.tar.gz",
+    "bytes": 1005439,
+    "databases": 2,
+    "ok": false,
+    "error": "disk full"
+  },
+  {
+    "time_ms": 1700532000000,
+    "origin": "schedule",
+    "destination": "/backups/6.tar.gz",
+    "bytes": 1004662,
+    "databases": 2,
+    "ok": true,
+    "error": null
+  },
+  {
+    "time_ms": 1700445600000,
+    "origin": "schedule",
+    "destination": "/backups/5.tar.gz",
+    "bytes": 1003885,
+    "databases": 2,
+    "ok": true,
+    "error": null
+  },
+  {
+    "time_ms": 1700359200000,
+    "origin": "schedule",
+    "destination": "/backups/4.tar.gz",
+    "bytes": 1003108,
+    "databases": 2,
+    "ok": true,
+    "error": null
+  },
+  {
+    "time_ms": 1700272800000,
+    "origin": "schedule",
+    "destination": "/backups/3.tar.gz",
+    "bytes": 1002331,
+    "databases": 2,
+    "ok": true,
+    "error": null
+  }
+]

@@ -16,7 +16,7 @@ use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::Duration;
 
-use kompressor_core::config::{Config, Upstream};
+use kompressor_core::config::{Config, EnvEffect, Upstream};
 
 use super::paths::Paths;
 use crate::error::CliError;
@@ -46,14 +46,14 @@ const STOP_POLL: Duration = Duration::from_millis(100);
 /// How the proxy behind this session came to exist, which decides who may stop
 /// it.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Ownership {
+pub(crate) enum Ownership {
     /// This session started it, so this session may stop it.
     Started,
     /// It was already listening. Left alone on exit.
     Adopted,
 }
 
-pub struct Proxy {
+pub(crate) struct Proxy {
     pub port: u16,
     pub ownership: Ownership,
     pub log_path: PathBuf,
@@ -64,7 +64,7 @@ pub struct Proxy {
 }
 
 /// Whether something is already serving `/healthz` on `port`.
-pub async fn is_serving(client: &reqwest::Client, port: u16) -> bool {
+pub(crate) async fn is_serving(client: &reqwest::Client, port: u16) -> bool {
     client
         .get(format!("http://127.0.0.1:{port}/healthz"))
         .timeout(Duration::from_millis(1500))
@@ -84,7 +84,7 @@ fn port_is_free(port: u16) -> bool {
 /// Only consulted when the preferred port is occupied by something that is not
 /// a kompressor proxy — a wrap session must not fail because an unrelated
 /// service happens to own 8817.
-pub fn find_free_port(start: u16) -> Result<u16, CliError> {
+pub(crate) fn find_free_port(start: u16) -> Result<u16, CliError> {
     (start..start.saturating_add(64))
         .find(|port| port_is_free(*port))
         .ok_or_else(|| {
@@ -103,7 +103,7 @@ pub fn find_free_port(start: u16) -> Result<u16, CliError> {
 /// the user has already defined is left alone: an explicit mount is a decision,
 /// and silently overriding it would route their traffic somewhere they did not
 /// choose.
-pub fn write_config(
+pub(crate) fn write_config(
     paths: &Paths,
     base: &Config,
     upstreams: Vec<Upstream>,
@@ -129,6 +129,16 @@ pub fn write_config(
         .upstreams
         .sort_by_key(|u| std::cmp::Reverse(u.path_prefix.len()));
 
+    // One listener, on the port given with `--listen`. The configuration may
+    // name others for the service that runs from it, and beside that service
+    // every one of them is taken: the proxy exited before serving anything.
+    // The statistics pages are on the API listener as well.
+    config.server.api_listen.clear();
+    config.server.mcp_listen.clear();
+    config.server.proxy_listen.clear();
+    config.server.stats_listen.clear();
+    config.proxy.intercept.listen = None;
+
     let dir = paths.run_dir();
     super::paths::ensure_dir(&dir)
         .map_err(|e| CliError::runtime(&format!("could not create {}", dir.display()), e))?;
@@ -141,15 +151,67 @@ pub fn write_config(
     Ok(path)
 }
 
+/// Make the paths of the two databases absolute.
+///
+/// They are relative by default, and a proxy outlives the directory it was
+/// started from: a session elsewhere that shares it has to open the same files.
+pub(crate) fn anchor_stores(config: &mut Config) -> Result<(), CliError> {
+    for path in [&mut config.refs.path, &mut config.stats.path] {
+        *path = std::path::absolute(&*path)
+            .map_err(|e| CliError::runtime("could not read the working directory", e))?;
+    }
+    Ok(())
+}
+
+/// Point `config` at the databases of the proxy already serving on `port`.
+///
+/// Only a relative path is in doubt: that proxy resolved it against a working
+/// directory of its own. One a wrap session started wrote down where its files
+/// are, and is known to be that proxy by another session still using it.
+/// Returns whether the paths are certain.
+pub(crate) fn adopt_stores(paths: &Paths, port: u16, config: &mut Config) -> bool {
+    if config.refs.path.is_absolute() && config.stats.path.is_absolute() {
+        return true;
+    }
+    if other_live_clients(paths, port) == 0 {
+        return false;
+    }
+    let theirs = std::fs::read_to_string(paths.proxy_config(port))
+        .ok()
+        .and_then(|text| toml::from_str::<Config>(&text).ok());
+    match theirs {
+        Some(theirs) if theirs.refs.path.is_absolute() && theirs.stats.path.is_absolute() => {
+            config.refs.path = theirs.refs.path;
+            config.stats.path = theirs.stats.path;
+            true
+        }
+        _ => false,
+    }
+}
+
+/// The environment variables the generated configuration already accounts for.
+///
+/// The proxy reads its environment over its file, so left in place they undid
+/// what this command decided: `KOMPRESSOR_MODE` won over `--mode`, and
+/// `KOMPRESSOR__SERVER__STATS_LISTEN` put back a listener that is taken.
+fn settled_variables(config: &Config) -> impl Iterator<Item = &str> {
+    config
+        .env
+        .iter()
+        .filter(|variable| variable.effect != EnvEffect::Elsewhere)
+        .map(|variable| variable.name.as_str())
+}
+
 /// Start a proxy on `port` and wait until it answers.
 ///
 /// Spawned into its own process group so that a Ctrl-C meant for the wrapped
 /// agent cannot reach it. Without that, interrupting the agent would also kill a
 /// proxy that other wrap sessions are still using.
-pub async fn start(
+pub(crate) async fn start(
     paths: &Paths,
     client: &reqwest::Client,
     port: u16,
+    config: &Config,
     config_path: &std::path::Path,
 ) -> Result<Proxy, CliError> {
     let log_dir = paths.log_dir();
@@ -192,6 +254,9 @@ pub async fn start(
         .stdin(Stdio::piped())
         .stdout(Stdio::from(log))
         .stderr(Stdio::from(log_err));
+    for name in settled_variables(config) {
+        command.env_remove(name);
+    }
     // Out of reach of the terminal's interrupt keys: the proxy may serve other
     // sessions, and it is stopped through its stdin, not by whoever pressed
     // Ctrl-C here. A process group of its own does that on Unix. On Windows a
@@ -277,7 +342,7 @@ fn log_tail(path: &std::path::Path, lines: usize) -> String {
 }
 
 /// Register this process as a client of the proxy on `port`.
-pub fn register_client(paths: &Paths, port: u16) -> std::io::Result<()> {
+pub(crate) fn register_client(paths: &Paths, port: u16) -> std::io::Result<()> {
     let dir = paths.clients(port);
     super::paths::ensure_dir(&dir)?;
     let me = super::paths::ProcessId::current();
@@ -301,7 +366,7 @@ fn held_marker(dir: &Path, pid: u32) -> PathBuf {
 }
 
 /// Drop this process's client marker, whichever kind it is.
-pub fn unregister_client(paths: &Paths, port: u16) {
+pub(crate) fn unregister_client(paths: &Paths, port: u16) {
     let dir = paths.clients(port);
     let pid = std::process::id();
     super::paths::let_go(&held_marker(&dir, pid));
@@ -313,7 +378,7 @@ pub fn unregister_client(paths: &Paths, port: u16) {
 /// Sweeps dead markers as it goes. That is not tidiness: a marker left by a
 /// crashed session would otherwise keep the proxy alive forever, and the sweep
 /// is the only thing that ever removes it.
-pub fn other_live_clients(paths: &Paths, port: u16) -> usize {
+pub(crate) fn other_live_clients(paths: &Paths, port: u16) -> usize {
     live_clients_in(&paths.clients(port), std::process::id())
 }
 
@@ -323,7 +388,7 @@ pub fn other_live_clients(paths: &Paths, port: u16) -> usize {
 /// Also called by a proxy whose supervisor has gone (`serve
 /// --stop-when-unused`), which is how a proxy outlives a crashed or departed
 /// owner only for as long as some session still uses it.
-pub fn live_clients_in(dir: &Path, me: u32) -> usize {
+pub(crate) fn live_clients_in(dir: &Path, me: u32) -> usize {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return 0;
     };
@@ -378,7 +443,7 @@ pub fn live_clients_in(dir: &Path, me: u32) -> usize {
 /// `serve` drains its statistics queue on the way out, which a kill would
 /// discard, so killing is only the answer to a proxy that ignored the request.
 /// `hurry` resolving, before or during the wait, cuts the wait short.
-pub async fn stop(
+pub(crate) async fn stop(
     child: &mut std::process::Child,
     port: u16,
     hurry: impl std::future::Future<Output = ()>,
@@ -412,197 +477,5 @@ pub async fn stop(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[cfg(unix)]
-    fn mode_of(path: &std::path::Path) -> u32 {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::metadata(path).unwrap().permissions().mode() & 0o777
-    }
-
-    /// The generated proxy configuration is the user's own, credentials and
-    /// all. It must not be readable by other users of the machine.
-    #[cfg(unix)]
-    #[test]
-    fn the_generated_proxy_configuration_is_readable_by_its_owner_alone() {
-        let (paths, dir) = scratch("private-config");
-        let mut config = Config::default();
-        config.auth.secret = "cluster-secret-that-must-stay-private".into();
-        let path = write_config(&paths, &config, Vec::new(), 8817).unwrap();
-        assert!(
-            std::fs::read_to_string(&path)
-                .unwrap()
-                .contains("cluster-secret-that-must-stay-private"),
-            "the premise: the secret is in the file"
-        );
-        assert_eq!(mode_of(&path), 0o600);
-
-        // A file an earlier version left world-readable is tightened on rewrite.
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
-        let again = write_config(&paths, &config, Vec::new(), 8817).unwrap();
-        assert_eq!(again, path);
-        assert_eq!(mode_of(&path), 0o600);
-        let _ = std::fs::remove_dir_all(dir);
-    }
-
-    /// A scratch layout per test. No environment is touched, so these run in
-    /// parallel with everything else in the binary.
-    fn scratch(tag: &str) -> (Paths, PathBuf) {
-        let dir = std::env::temp_dir().join(format!(
-            "kompressor-wrap-{tag}-{}-{:?}",
-            std::process::id(),
-            std::thread::current().id()
-        ));
-        let _ = std::fs::remove_dir_all(&dir);
-        (Paths::at(&dir), dir)
-    }
-
-    #[test]
-    fn a_registered_client_does_not_count_itself() {
-        let (paths, dir) = scratch("selfcount");
-        register_client(&paths, 9101).expect("marker written");
-        assert_eq!(
-            other_live_clients(&paths, 9101),
-            0,
-            "this process is the only client, and it is not an *other* client"
-        );
-        unregister_client(&paths, 9101);
-        let _ = std::fs::remove_dir_all(dir);
-    }
-
-    #[test]
-    fn a_dead_peers_marker_is_swept_rather_than_believed() {
-        let (paths, dir) = scratch("sweep");
-        let clients = paths.clients(9102);
-        super::super::paths::ensure_dir(&clients).unwrap();
-        // What a killed session leaves: its marker, locked by no one.
-        std::fs::write(clients.join("1.held"), "").unwrap();
-        assert_eq!(
-            other_live_clients(&paths, 9102),
-            0,
-            "a dead marker counts for nothing"
-        );
-        assert!(
-            !clients.join("1.held").exists(),
-            "and it is removed, or it would pin the proxy forever"
-        );
-        let _ = std::fs::remove_dir_all(dir);
-    }
-
-    /// A marker with no lock, from a session that could not take one or from
-    /// an older version, goes by its pid. Read as an abandoned lock, it would
-    /// be removed under a live session, and its proxy stopped with it.
-    #[test]
-    fn a_pid_marker_is_judged_by_its_pid_not_reaped() {
-        let (paths, dir) = scratch("pid-marker");
-        let clients = paths.clients(9104);
-        super::super::paths::ensure_dir(&clients).unwrap();
-        // pid 1 is running (init on Linux, assumed alive elsewhere), and a
-        // marker with no start time is believed until it goes stale.
-        std::fs::write(clients.join("1"), "1\n").unwrap();
-        assert_eq!(other_live_clients(&paths, 9104), 1);
-        assert!(clients.join("1").exists());
-        let _ = std::fs::remove_dir_all(dir);
-    }
-
-    /// A process that ignores the stop line, as a wedged proxy would.
-    fn deaf_child() -> std::process::Child {
-        let mut command = if cfg!(windows) {
-            let mut ping = std::process::Command::new("ping");
-            ping.args(["-n", "30", "127.0.0.1"]);
-            ping
-        } else {
-            let mut sleep = std::process::Command::new("sleep");
-            sleep.arg("30");
-            sleep
-        };
-        command
-            .stdin(Stdio::piped())
-            .stdout(Stdio::null())
-            .spawn()
-            .unwrap()
-    }
-
-    /// Once this process is asked to stop, a proxy that will not go is killed
-    /// on the short timeout: Windows ends a wrap five seconds after a close.
-    #[tokio::test]
-    async fn a_hurried_stop_kills_a_deaf_proxy_on_the_short_timeout() {
-        let mut child = deaf_child();
-        let begun = std::time::Instant::now();
-        stop(&mut child, 9105, std::future::ready(())).await;
-        assert!(begun.elapsed() < STOP_TIMEOUT, "{:?}", begun.elapsed());
-        assert!(child.try_wait().unwrap().is_some(), "and it is gone");
-    }
-
-    #[test]
-    fn unregistering_is_idempotent() {
-        let (paths, dir) = scratch("idempotent");
-        register_client(&paths, 9103).unwrap();
-        unregister_client(&paths, 9103);
-        unregister_client(&paths, 9103); // must not panic on an already-removed marker
-        let _ = std::fs::remove_dir_all(dir);
-    }
-
-    #[test]
-    fn the_generated_config_keeps_the_users_own_upstream() {
-        let (paths, dir) = scratch("config");
-        let mut base = Config::default();
-        base.proxy.upstreams.push(Upstream {
-            name: "anthropic".into(),
-            path_prefix: "/v1/messages".into(),
-            base_url: "http://my-own-gateway.internal".into(),
-            ..Default::default()
-        });
-        let path = write_config(
-            &paths,
-            &base,
-            super::super::agents::upstreams_for(&[super::super::agents::Provider::Anthropic]),
-            9104,
-        )
-        .expect("config written");
-        let text = std::fs::read_to_string(path).unwrap();
-        assert!(
-            text.contains("my-own-gateway.internal"),
-            "an explicit mount is a decision and must survive"
-        );
-        assert!(
-            !text.contains("api.anthropic.com"),
-            "and must not be shadowed by the built-in default"
-        );
-        let _ = std::fs::remove_dir_all(dir);
-    }
-
-    #[test]
-    fn the_generated_config_adds_what_is_missing_longest_prefix_first() {
-        let (paths, dir) = scratch("order");
-        let path = write_config(
-            &paths,
-            &Config::default(),
-            super::super::agents::upstreams_for(&[
-                super::super::agents::Provider::Anthropic,
-                super::super::agents::Provider::OpenAi,
-            ]),
-            9105,
-        )
-        .expect("config written");
-        let text = std::fs::read_to_string(path).unwrap();
-        let anthropic = text.find("/v1/messages").expect("anthropic mounted");
-        let openai = text.find("api.openai.com").expect("openai mounted");
-        assert!(
-            anthropic < openai,
-            "the narrower prefix has to be matched first"
-        );
-        let _ = std::fs::remove_dir_all(dir);
-    }
-
-    #[test]
-    fn a_free_port_is_found_above_an_occupied_one() {
-        let taken = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
-        let port = taken.local_addr().unwrap().port();
-        let found = find_free_port(port).expect("some port is free");
-        assert_ne!(found, port, "the occupied port must not be offered");
-        assert!(found > port);
-    }
-}
+#[path = "proxy_tests.rs"]
+mod tests;

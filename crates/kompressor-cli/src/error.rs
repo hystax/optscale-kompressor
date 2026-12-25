@@ -9,7 +9,7 @@ use std::fmt;
 
 /// Failure, classified by what the caller should do about it.
 #[derive(Debug)]
-pub enum CliError {
+pub(crate) enum CliError {
     /// Something went wrong while doing the work: a file that would not open, a
     /// database that would not answer, a handle that does not resolve.
     Runtime(String),
@@ -26,7 +26,7 @@ pub enum CliError {
 
 impl CliError {
     /// Process exit code: 0 success, 1 runtime, 2 usage or config, 3 regression.
-    pub fn code(&self) -> i32 {
+    pub(crate) fn code(&self) -> i32 {
         match self {
             CliError::Runtime(_) => 1,
             CliError::Usage(_) => 2,
@@ -41,7 +41,7 @@ impl CliError {
     }
 
     /// A runtime failure from anything that renders itself.
-    pub fn runtime(context: &str, error: impl fmt::Display) -> CliError {
+    pub(crate) fn runtime(context: &str, error: impl fmt::Display) -> CliError {
         CliError::Runtime(format!("{context}: {error}"))
     }
 }
@@ -58,4 +58,4 @@ impl fmt::Display for CliError {
     }
 }
 
-pub type CliResult = Result<(), CliError>;
+pub(crate) type CliResult = Result<(), CliError>;

@@ -30,7 +30,7 @@ use kompressor_engine::markers::has_marker;
 
 /// `--color`: when standard error gets colour.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, clap::ValueEnum)]
-pub enum ColorWhen {
+pub(crate) enum ColorWhen {
     /// When standard error is a terminal that takes colour, and neither
     /// `NO_COLOR` nor `TERM=dumb` says otherwise.
     #[default]
@@ -40,7 +40,7 @@ pub enum ColorWhen {
 }
 
 /// Standard error, colouring or stripping as `when` says.
-pub fn stderr(when: ColorWhen) -> AutoStream<std::io::Stderr> {
+pub(crate) fn stderr(when: ColorWhen) -> AutoStream<std::io::Stderr> {
     let raw = std::io::stderr();
     match when {
         ColorWhen::Auto => AutoStream::auto(raw),
@@ -51,7 +51,7 @@ pub fn stderr(when: ColorWhen) -> AutoStream<std::io::Stderr> {
 
 /// Write `text` to standard error under `when`. A closed standard error is not
 /// worth failing a compression that already printed its payload.
-pub fn write_stderr(when: ColorWhen, text: &str) {
+pub(crate) fn write_stderr(when: ColorWhen, text: &str) {
     let mut stream = stderr(when);
     let _ = stream.write_all(text.as_bytes());
     let _ = stream.flush();
@@ -63,13 +63,13 @@ const fn fg(color: AnsiColor) -> Style {
     Style::new().fg_color(Some(anstyle::Color::Ansi(color)))
 }
 
-pub const LABEL: Style = Style::new().dimmed();
-pub const VALUE: Style = Style::new().bold();
-pub const GOOD: Style = fg(AnsiColor::Green);
-pub const WARN: Style = fg(AnsiColor::Yellow);
-pub const BAD: Style = fg(AnsiColor::Red).bold();
-pub const HANDLE: Style = fg(AnsiColor::Cyan);
-pub const MARKER: Style = fg(AnsiColor::Yellow).bold();
+pub(crate) const LABEL: Style = Style::new().dimmed();
+pub(crate) const VALUE: Style = Style::new().bold();
+pub(crate) const GOOD: Style = fg(AnsiColor::Green);
+pub(crate) const WARN: Style = fg(AnsiColor::Yellow);
+pub(crate) const BAD: Style = fg(AnsiColor::Red).bold();
+pub(crate) const HANDLE: Style = fg(AnsiColor::Cyan);
+pub(crate) const MARKER: Style = fg(AnsiColor::Yellow).bold();
 const KEY: Style = fg(AnsiColor::Blue);
 const STRING: Style = fg(AnsiColor::Green);
 const NUMBER: Style = fg(AnsiColor::Magenta);
@@ -87,7 +87,7 @@ const GUTTER: Style = Style::new().dimmed();
 
 /// `text` wrapped in `style`. With colour off the wrapping is stripped and
 /// `text` is all that is left.
-pub fn paint(style: Style, text: &str) -> String {
+pub(crate) fn paint(style: Style, text: &str) -> String {
     if text.is_empty() {
         return String::new();
     }
@@ -100,7 +100,7 @@ pub fn paint(style: Style, text: &str) -> String {
 /// stand-in: C0 controls by their Unicode control pictures (`␛` for escape,
 /// `␍` for a carriage return), DEL by `␡`, and C1 controls by `�`. Newlines
 /// are replaced too; callers that show several lines split on them first.
-pub fn sanitize(text: &str) -> Cow<'_, str> {
+pub(crate) fn sanitize(text: &str) -> Cow<'_, str> {
     let unsafe_char = |c: char| (c < ' ' && c != '\t') || ('\u{7f}'..='\u{9f}').contains(&c);
     if !text.chars().any(unsafe_char) {
         return Cow::Borrowed(text);
@@ -122,7 +122,7 @@ pub fn sanitize(text: &str) -> Cow<'_, str> {
 
 /// How `--show-output` reads a payload, from what the detector called it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Hint {
+pub(crate) enum Hint {
     Json,
     Log,
     Diff,
@@ -142,7 +142,11 @@ pub enum Hint {
 impl Hint {
     /// From the detection report's names: `content_type`, `language`, and the
     /// configuration flavour. A forced type arrives as its `--type` name.
-    pub fn from_names(content_type: &str, language: Option<&str>, flavor: Option<&str>) -> Hint {
+    pub(crate) fn from_names(
+        content_type: &str,
+        language: Option<&str>,
+        flavor: Option<&str>,
+    ) -> Hint {
         match content_type {
             "json_array" | "json" => Hint::Json,
             "build" | "log" => Hint::Log,
@@ -167,7 +171,7 @@ impl Hint {
         }
     }
 
-    pub fn name(self) -> &'static str {
+    pub(crate) fn name(self) -> &'static str {
         match self {
             Hint::Json => "json",
             Hint::Log => "log",
@@ -185,7 +189,7 @@ impl Hint {
 /// line, omission markers and their handles picked out, and the rest coloured
 /// as `hint` reads it. Strip the styles and drop the gutter, and each line is
 /// the payload's line with its control characters made visible.
-pub fn output_view(output: &str, hint: Hint) -> String {
+pub(crate) fn output_view(output: &str, hint: Hint) -> String {
     use std::fmt::Write as _;
     let lines: Vec<&str> = output.split('\n').collect();
     // A payload ending in a newline does not have an empty last line to show.
@@ -222,7 +226,7 @@ pub fn output_view(output: &str, hint: Hint) -> String {
 }
 
 /// One output line, markers first, then `hint` over the text between them.
-pub fn highlight_line(line: &str, hint: Hint) -> String {
+pub(crate) fn highlight_line(line: &str, hint: Hint) -> String {
     let mut out = String::with_capacity(line.len() + 32);
     let segments = marker_segments(line);
     // A log marker summarises what it elided (`…; 0 ERROR, 1 WARN]`), so the
@@ -461,10 +465,12 @@ fn log_timestamp(text: &str) -> String {
     }
     let end = text.find([' ', '\t']).unwrap_or(text.len());
     // `2026-01-01 00:00:00`: the time is part of the stamp.
+    // `get`, not an index: a line that is the date and nothing else is ten
+    // bytes long, and `text[11..]` on it was a panic before a byte was printed.
     let end = if end == 10
-        && text[11..]
-            .bytes()
-            .next()
+        && text
+            .get(11..)
+            .and_then(|rest| rest.bytes().next())
             .is_some_and(|b| b.is_ascii_digit())
     {
         11 + text[11..].find([' ', '\t']).unwrap_or(text.len() - 11)
@@ -739,6 +745,25 @@ mod tests {
         let view = output_view("ok\n\u{1b}]0;title\u{7}\n", Hint::Plain);
         assert!(!strip(&view).contains('\u{1b}'));
         assert!(strip(&view).contains("␛]0;title␇"));
+    }
+
+    /// Ten bytes, and the stamp reader indexed the eleventh: `--show-output`
+    /// on a log holding such a line exited 101 with nothing printed.
+    #[test]
+    fn a_log_line_that_is_only_a_date_is_shown_not_a_panic() {
+        for line in [
+            "2026-01-01",
+            "2026-01-01 ",
+            "2026-01-01\t",
+            "2026-01-01 é",
+            "2026-01-01 00:00:00",
+            "2026-01-01 00:00:00 INFO up",
+            "2026-01-01T00:00:00Z",
+        ] {
+            assert_eq!(strip(&log_timestamp(line)), line);
+            let view = strip(&output_view(&format!("{line}\n"), Hint::Log));
+            assert!(view.contains(line.trim_end()), "{view}");
+        }
     }
 
     #[test]

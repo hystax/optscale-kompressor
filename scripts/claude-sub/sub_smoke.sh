@@ -21,6 +21,17 @@ if [ ! -x "$BIN" ]; then
   exit 2
 fi
 
+# A parked file already there is the user's real settings, left behind by a run
+# that was killed before its trap could fire (SIGKILL, power loss). Parking
+# again would rename the settings.json Claude Code has since recreated over
+# it, and the original would be gone. Checked before the trap is set, so that
+# refusing changes nothing.
+if [ -e "$PARKED" ]; then
+  echo "a previous run left settings parked at $PARKED" >&2
+  echo "restore it first:  mv '$PARKED' '$SETTINGS'" >&2
+  exit 1
+fi
+
 restore() {
   if [ -f "$PARKED" ]; then
     mv -f "$PARKED" "$SETTINGS" && echo "RESTORED settings.json"

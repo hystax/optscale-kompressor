@@ -1,0 +1,9 @@
+Serve the tools to an agent runtime that launches this process itself
+
+Usage: kompressor mcp <COMMAND>
+
+Commands:
+  serve  Speak MCP over stdin and stdout until the runtime disconnects
+
+Options:
+  -h, --help  Print help

@@ -243,7 +243,26 @@ impl ServerHandler for ProxyTools {
             ));
         };
 
-        match upstream.call(tool, request.arguments).await {
+        // Raced against the client's cancel, as `list_tools` is. rmcp does not
+        // drop a handler on `notifications/cancelled`, it only fires this
+        // token, and a call has no timeout of its own: left unwatched, a call
+        // whose answer never arrives -- a server that hangs, or a result line
+        // past the transport's limit, which is discarded in silence -- parks
+        // this task for the life of the session, and the cancel the client
+        // sent to end it does nothing. Dropping the call is also what sends
+        // the cancel on to the server behind it.
+        let cancellation = context.ct.clone();
+        let answer = tokio::select! {
+            biased;
+            _ = cancellation.cancelled() => {
+                return Err(ErrorData::internal_error(
+                    format!("call to {:?} cancelled", request.name),
+                    None,
+                ));
+            }
+            answer = upstream.call(tool, request.arguments) => answer,
+        };
+        match answer {
             Ok(result) => {
                 if upstream.compress {
                     Ok(self.compress_result(server, result, &context).await.into())

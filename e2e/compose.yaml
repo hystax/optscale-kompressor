@@ -51,7 +51,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile.harness
-    command: ["python3", "/app/runner/run_e2e.py"]
+    command: ["python3", "-m", "runner.main"]
     networks: [kompressor-e2e]
     depends_on:
       kompressor:

@@ -12,7 +12,7 @@ use crate::explain::{DetectionView, Explanation, Outcome, explain, strategy_name
 use crate::input::read_input;
 
 /// Arguments of `kompressor compress`.
-pub struct CompressArgs {
+pub(crate) struct CompressArgs {
     pub file: Option<String>,
     pub config: Option<std::path::PathBuf>,
     /// An explicit mode; `None` keeps the configured one.
@@ -55,7 +55,7 @@ struct RefJson {
 /// output, so the command composes in a pipeline; `--explain` writes its report
 /// to standard error for the same reason. With `--json` everything, explanation
 /// included, is one object on standard output.
-pub fn compress(args: CompressArgs) -> CliResult {
+pub(crate) fn compress(args: CompressArgs) -> CliResult {
     // From the configuration layer, not the compiled-in defaults: a command that
     // ignores the file and environment `check-config` prints back does not
     // compress what the server would, which makes it useless for reproducing
@@ -199,7 +199,7 @@ pub fn compress(args: CompressArgs) -> CliResult {
 }
 
 /// Arguments of `kompressor detect`.
-pub struct DetectArgs {
+pub(crate) struct DetectArgs {
     pub file: Option<String>,
     pub config: Option<std::path::PathBuf>,
     pub role: String,
@@ -207,7 +207,7 @@ pub struct DetectArgs {
 }
 
 /// Classify one payload without compressing it.
-pub fn detect(args: DetectArgs) -> CliResult {
+pub(crate) fn detect(args: DetectArgs) -> CliResult {
     let config = kompressor_core::Config::load(args.config.as_deref())
         .map_err(|e| CliError::Usage(e.to_string()))?;
     let content = read_input(args.file.as_deref(), config.server.max_body_bytes)?;
@@ -246,7 +246,7 @@ pub fn detect(args: DetectArgs) -> CliResult {
 }
 
 /// Percentage of `chars_in` removed.
-pub fn saved_pct(chars_in: usize, chars_out: usize) -> f64 {
+pub(crate) fn saved_pct(chars_in: usize, chars_out: usize) -> f64 {
     if chars_in == 0 {
         0.0
     } else {
@@ -255,7 +255,7 @@ pub fn saved_pct(chars_in: usize, chars_out: usize) -> f64 {
 }
 
 /// Print `value` as pretty JSON on standard output.
-pub fn print_json<T: Serialize>(value: &T) -> CliResult {
+pub(crate) fn print_json<T: Serialize>(value: &T) -> CliResult {
     let text = serde_json::to_string_pretty(value)
         .map_err(|e| CliError::runtime("rendering the result as JSON", e))?;
     println!("{text}");

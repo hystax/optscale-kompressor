@@ -7,7 +7,7 @@
 
 #![allow(dead_code)]
 
-pub mod cachesim;
+pub(crate) mod cachesim;
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -19,7 +19,8 @@ use http::{HeaderMap, Request, StatusCode};
 use http_body_util::BodyExt;
 use serde_json::{Value, json};
 use tower::ServiceExt;
-use wiremock::MockServer;
+use wiremock::matchers::any;
+use wiremock::{Mock, MockServer, ResponseTemplate};
 
 use kompressor_core::AppCore;
 use kompressor_core::config::{Config, Upstream};
@@ -27,7 +28,7 @@ use kompressor_proxy::{FailOpen, ProxyState, UpstreamClient};
 use kompressor_store::memory::MemoryRefStore;
 
 /// A proxy, its upstream, and the fail-open counters it keeps.
-pub struct Harness {
+pub(crate) struct Harness {
     pub server: MockServer,
     pub state: ProxyState,
     pub failopen: Arc<FailOpen>,
@@ -38,18 +39,18 @@ pub struct Harness {
 
 impl Harness {
     /// The default deployment: one upstream, everything else as shipped.
-    pub async fn new() -> Harness {
+    pub(crate) async fn new() -> Harness {
         Harness::with(|_| {}).await
     }
 
     /// The default deployment, with the config adjusted.
-    pub async fn with(configure: impl FnOnce(&mut Config)) -> Harness {
+    pub(crate) async fn with(configure: impl FnOnce(&mut Config)) -> Harness {
         Harness::with_store(configure, Arc::new(MemoryRefStore::new())).await
     }
 
     /// The default deployment over a fragment store the test supplies — one
     /// that stalls, fails or counts, to state what the proxy does then.
-    pub async fn with_store(
+    pub(crate) async fn with_store(
         configure: impl FnOnce(&mut Config),
         store: Arc<dyn kompressor_store::types::RefStore>,
     ) -> Harness {
@@ -58,7 +59,7 @@ impl Harness {
 
     /// The default deployment with the config adjusted, sending upstream
     /// through `client`.
-    pub async fn with_client(
+    pub(crate) async fn with_client(
         configure: impl FnOnce(&mut Config),
         client: UpstreamClient,
     ) -> Harness {
@@ -95,12 +96,12 @@ impl Harness {
         }
     }
 
-    pub fn router(&self) -> Router {
+    pub(crate) fn router(&self) -> Router {
         self.state.clone().into_router()
     }
 
     /// POST a JSON body through the proxy.
-    pub async fn post(&self, path: &str, body: &Value) -> Reply {
+    pub(crate) async fn post(&self, path: &str, body: &Value) -> Reply {
         self.send(
             Request::post(path)
                 .header("content-type", "application/json")
@@ -115,7 +116,7 @@ impl Harness {
     /// Note the content type: codex declares `application/json` and then zstd
     /// encodes the bytes, so a proxy that decides by content type alone reads
     /// a body that will not parse.
-    pub async fn post_zstd(&self, path: &str, body: &Value) -> Reply {
+    pub(crate) async fn post_zstd(&self, path: &str, body: &Value) -> Reply {
         let encoded = zstd::stream::encode_all(body.to_string().as_bytes(), 3).unwrap();
         self.send(
             Request::post(path)
@@ -128,7 +129,7 @@ impl Harness {
     }
 
     /// POST bytes already in `coding`, as a client that compressed them itself.
-    pub async fn post_encoded(&self, path: &str, coding: &str, encoded: Vec<u8>) -> Reply {
+    pub(crate) async fn post_encoded(&self, path: &str, coding: &str, encoded: Vec<u8>) -> Reply {
         self.send(
             Request::post(path)
                 .header("content-type", "application/json")
@@ -140,7 +141,12 @@ impl Harness {
     }
 
     /// POST with extra client headers.
-    pub async fn post_with(&self, path: &str, body: &Value, extra: &[(&str, &str)]) -> Reply {
+    pub(crate) async fn post_with(
+        &self,
+        path: &str,
+        body: &Value,
+        extra: &[(&str, &str)],
+    ) -> Reply {
         let mut request = Request::post(path).header("content-type", "application/json");
         for (name, value) in extra {
             request = request.header(*name, *value);
@@ -154,7 +160,7 @@ impl Harness {
     /// What a client does when it gives up: the connection is established, the
     /// proxy is mid-relay, and the body stream is dropped. Returns the status
     /// the client did see.
-    pub async fn post_and_abandon(&self, path: &str, body: &Value) -> StatusCode {
+    pub(crate) async fn post_and_abandon(&self, path: &str, body: &Value) -> StatusCode {
         let response = self
             .router()
             .oneshot(
@@ -171,7 +177,7 @@ impl Harness {
     }
 
     /// Send a request the test built itself.
-    pub async fn send(&self, request: Request<Body>) -> Reply {
+    pub(crate) async fn send(&self, request: Request<Body>) -> Reply {
         let response = self
             .router()
             .oneshot(request)
@@ -193,7 +199,7 @@ impl Harness {
     }
 
     /// Every request the upstream saw, as text.
-    pub async fn upstream_bodies(&self) -> Vec<String> {
+    pub(crate) async fn upstream_bodies(&self) -> Vec<String> {
         self.server
             .received_requests()
             .await
@@ -207,7 +213,7 @@ impl Harness {
     ///
     /// `upstream_bodies` lossily decodes to text, which is meaningless for a
     /// compressed body — these are the bytes themselves.
-    pub async fn upstream_raw_bodies(&self) -> Vec<Vec<u8>> {
+    pub(crate) async fn upstream_raw_bodies(&self) -> Vec<Vec<u8>> {
         self.server
             .received_requests()
             .await
@@ -218,7 +224,7 @@ impl Harness {
     }
 
     /// Every request the upstream saw, parsed.
-    pub async fn upstream_json(&self) -> Vec<Value> {
+    pub(crate) async fn upstream_json(&self) -> Vec<Value> {
         self.upstream_bodies()
             .await
             .iter()
@@ -227,7 +233,7 @@ impl Harness {
     }
 
     /// The headers of the upstream's first request.
-    pub async fn upstream_headers(&self) -> HeaderMap {
+    pub(crate) async fn upstream_headers(&self) -> HeaderMap {
         self.server
             .received_requests()
             .await
@@ -239,22 +245,22 @@ impl Harness {
 }
 
 /// What the client got.
-pub struct Reply {
+pub(crate) struct Reply {
     pub status: StatusCode,
     pub headers: HeaderMap,
     pub body: Bytes,
 }
 
 impl Reply {
-    pub fn json(&self) -> Value {
+    pub(crate) fn json(&self) -> Value {
         serde_json::from_slice(&self.body).unwrap_or(Value::Null)
     }
 
-    pub fn text(&self) -> String {
+    pub(crate) fn text(&self) -> String {
         String::from_utf8_lossy(&self.body).into_owned()
     }
 
-    pub fn header(&self, name: &str) -> String {
+    pub(crate) fn header(&self, name: &str) -> String {
         self.headers
             .get(name)
             .and_then(|value| value.to_str().ok())
@@ -265,7 +271,7 @@ impl Reply {
 
 /// A payload the engine will compress: repetitive machine output, well over the
 /// size gate.
-pub fn log_payload(lines: usize) -> String {
+pub(crate) fn log_payload(lines: usize) -> String {
     (0..lines)
         .map(|i| {
             format!(
@@ -279,7 +285,7 @@ pub fn log_payload(lines: usize) -> String {
 }
 
 /// An OpenAI Chat request whose tool result is worth compressing.
-pub fn chat_body(payload: &str) -> Value {
+pub(crate) fn chat_body(payload: &str) -> Value {
     json!({
         "model": "gpt-5",
         "messages": [
@@ -295,7 +301,7 @@ pub fn chat_body(payload: &str) -> Value {
 }
 
 /// An OpenAI Responses request with the same content.
-pub fn responses_body(payload: &str) -> Value {
+pub(crate) fn responses_body(payload: &str) -> Value {
     json!({
         "model": "gpt-5",
         "instructions": "You are a careful assistant.",
@@ -310,7 +316,7 @@ pub fn responses_body(payload: &str) -> Value {
 }
 
 /// An Anthropic Messages request with the same content.
-pub fn anthropic_body(payload: &str) -> Value {
+pub(crate) fn anthropic_body(payload: &str) -> Value {
     json!({
         "model": "claude-sonnet-4-5",
         "max_tokens": 1024,
@@ -330,22 +336,22 @@ pub fn anthropic_body(payload: &str) -> Value {
 
 /// The first fragment handle in a body, as the model would read it out of a
 /// marker.
-pub fn first_handle(body: &str) -> Option<String> {
+pub(crate) fn first_handle(body: &str) -> Option<String> {
     let start = body.find("ref:k_")? + "ref:".len();
     body.get(start..start + 14).map(str::to_string)
 }
 
 /// How many tool results this request already carries, which is the round the
 /// upstream is being asked for.
-pub fn round_of(body: &str) -> usize {
+pub(crate) fn round_of(body: &str) -> usize {
     body.matches("\\\"found\\\"").count()
 }
 
 /// A short deadline, for the timeout test.
-pub const NO_TIME_AT_ALL: Duration = Duration::from_nanos(1);
+pub(crate) const NO_TIME_AT_ALL: Duration = Duration::from_nanos(1);
 
 /// The `proxy_requests` rows the proxy recorded, newest last.
-pub fn proxy_rows(
+pub(crate) fn proxy_rows(
     events: &kompressor_stats::writer::CapturedEvents,
 ) -> Vec<kompressor_stats::events::ProxyRequestEvent> {
     events
@@ -356,4 +362,49 @@ pub fn proxy_rows(
             _ => None,
         })
         .collect()
+}
+
+/// A provider answer with no tool call in it.
+pub(crate) fn answered() -> ResponseTemplate {
+    ResponseTemplate::new(200).set_body_json(json!({
+        "id": "chatcmpl-1",
+        "choices": [{"index": 0, "message": {"role": "assistant", "content": "It ran out of disk."},
+                     "finish_reason": "stop"}],
+        "usage": {"prompt_tokens": 900, "completion_tokens": 12}
+    }))
+}
+
+/// What the upstream saw, with the retrieve tool taken back out.
+///
+/// The pipe guarantee these tests hold is "unchanged **apart from a tools block
+/// that is the same on every turn**", which is weaker than the byte-identity
+/// they used to assert and bought deliberately: a tools block that comes and
+/// goes mid-conversation is part of the prompt the provider caches, and moving
+/// it costs the cache from that point on (see
+/// `the_turn_that_mints_the_first_handle_leaves_the_tools_block_alone`).
+///
+/// Removing only our own entry, not the whole field, so a client's own tools are
+/// still compared: dropping those would let a real mangling through.
+pub(crate) fn without_our_tool(body: &str) -> String {
+    let Ok(mut value) = serde_json::from_str::<Value>(body) else {
+        return body.to_string();
+    };
+    let Some(tools) = value.get_mut("tools").and_then(Value::as_array_mut) else {
+        return body.to_string();
+    };
+    tools.retain(|tool| {
+        tool["function"]["name"] != "optscale_kompressor_retrieve"
+            && tool["name"] != "optscale_kompressor_retrieve"
+    });
+    if tools.is_empty() {
+        value.as_object_mut().map(|object| object.remove("tools"));
+    }
+    value.to_string()
+}
+
+pub(crate) async fn answering(harness: &Harness) {
+    Mock::given(any())
+        .respond_with(answered())
+        .mount(&harness.server)
+        .await;
 }

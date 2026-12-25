@@ -58,10 +58,10 @@ use crate::error::CliError;
 /// Code the tool reads
 /// `mcp__optscale_kompressor__optscale_kompressor_retrieve`. The name is the
 /// product a user sees in a tool list, so they can tell what put it there.
-pub const SERVER_NAME: &str = "optscale_kompressor";
+pub(crate) const SERVER_NAME: &str = "optscale_kompressor";
 
 /// A registration written for one session, and the file it lives in.
-pub struct Registration {
+pub(crate) struct Registration {
     /// The JSON handed to the agent.
     file: PathBuf,
     /// The configuration the tool server is started with.
@@ -72,12 +72,12 @@ pub struct Registration {
 
 impl Registration {
     /// Arguments to insert before the user's own.
-    pub fn args(&self) -> &[String] {
+    pub(crate) fn args(&self) -> &[String] {
         &self.args
     }
 
     /// The registration file, for reporting.
-    pub fn path(&self) -> &Path {
+    pub(crate) fn path(&self) -> &Path {
         &self.file
     }
 }
@@ -89,7 +89,7 @@ impl Registration {
 /// store this names, and a store that differs from the proxy's would resolve
 /// none of the handles the proxy minted. Passing the path of a file the user
 /// may edit mid-session would reintroduce exactly that risk.
-pub fn register(
+pub(crate) fn register(
     wiring: Option<McpWiring>,
     paths: &Paths,
     base: &Config,
@@ -103,15 +103,21 @@ pub fn register(
         .map_err(|e| CliError::runtime(&format!("could not create {}", dir.display()), e))?;
 
     let pid = std::process::id();
-    let config_path = paths.mcp_config(pid);
+    // KOMPRESSOR_HOME may itself be relative. The registration and its
+    // --config argument are both read from processes the agent launches.
+    let absolute = |path: PathBuf| {
+        std::path::absolute(path)
+            .map_err(|e| CliError::runtime("could not resolve the MCP session directory", e))
+    };
+    let config_path = absolute(paths.mcp_config(pid))?;
+    let file = absolute(paths.mcp_registration(pid))?;
     let text = toml::to_string_pretty(&anchored(base)?)
         .map_err(|e| CliError::runtime("could not serialise the tool-server configuration", e))?;
     // Owner-only: the anchored configuration carries the `auth` section.
     super::paths::write_private(&config_path, &text)
         .map_err(|e| CliError::runtime(&format!("could not write {}", config_path.display()), e))?;
 
-    let file = paths.mcp_registration(pid);
-    let document = document(&exe()?, &config_path);
+    let document = document(&exe()?, &config_path, base);
     let rendered = serde_json::to_string_pretty(&document)
         .map_err(|e| CliError::runtime("could not render the tool-server registration", e))?;
     std::fs::write(&file, rendered + "\n")
@@ -130,7 +136,7 @@ pub fn register(
 /// name a dead pid, so one left behind by a kill is inert clutter rather than
 /// state anything will act on — worth cleaning up, never worth failing a
 /// session's exit over.
-pub fn release(registration: &Registration) {
+pub(crate) fn release(registration: &Registration) {
     let _ = std::fs::remove_file(&registration.file);
     let _ = std::fs::remove_file(&registration.config);
 }
@@ -169,20 +175,28 @@ fn anchored(base: &Config) -> Result<Config, CliError> {
 ///
 /// Split out from [`register`] so the shape can be asserted without writing
 /// files or resolving the running executable.
-fn document(binary: &Path, config: &Path) -> Value {
+fn document(binary: &Path, config: &Path, base: &Config) -> Value {
+    // The agent passes its environment on to the stdio server. Config::load
+    // ignores empty overrides, so the paths pinned in the session file win
+    // even if the agent launches from another directory. Leave credentials
+    // inherited without copying their values into the registration.
+    let mut env = serde_json::Map::new();
+    for variable in &base.env {
+        if variable.name.eq_ignore_ascii_case("KOMPRESSOR__REFS__PATH")
+            || variable
+                .name
+                .eq_ignore_ascii_case("KOMPRESSOR__STATS__PATH")
+        {
+            env.insert(variable.name.clone(), json!(""));
+        }
+    }
     json!({
         "mcpServers": {
             SERVER_NAME: {
                 "type": "stdio",
                 "command": binary.display().to_string(),
                 "args": ["mcp", "serve", "--config", config.display().to_string()],
-                // Deliberately empty rather than absent. The tool server reads
-                // its tenant from the environment it is launched in, and it
-                // inherits the agent's — which is the same environment this
-                // wrap is running in, so a deployment that set a key already
-                // has it. Naming values here would instead copy a credential
-                // into a file on disk.
-                "env": {},
+                "env": env,
             }
         }
     })
@@ -212,6 +226,7 @@ mod tests {
         let document = document(
             Path::new("/opt/bin/kompressor"),
             Path::new("/run/mcp-7.toml"),
+            &Config::default(),
         );
         let server = &document["mcpServers"][SERVER_NAME];
 
@@ -226,12 +241,34 @@ mod tests {
     }
 
     #[test]
-    fn no_credential_is_copied_into_the_registration() {
+    fn inherited_store_overrides_cannot_redirect_the_tool_server() {
+        let mut base = Config::default();
+        let mut inherited = vec![
+            ("KOMPRESSOR__refs__path".into(), "relative/refs.db".into()),
+            ("KOMPRESSOR__STATS__PATH".into(), "relative/stats.db".into()),
+            ("KOMPRESSOR__AUTH__SECRET".into(), "private".into()),
+        ];
+        base.apply_env(&inherited);
+        super::super::proxy::anchor_stores(&mut base).unwrap();
         let document = document(
             Path::new("/opt/bin/kompressor"),
             Path::new("/run/mcp-7.toml"),
+            &base,
         );
-        assert_eq!(document["mcpServers"][SERVER_NAME]["env"], json!({}));
+        let env = &document["mcpServers"][SERVER_NAME]["env"];
+        assert_eq!(
+            env,
+            &json!({"KOMPRESSOR__refs__path":"", "KOMPRESSOR__STATS__PATH":""})
+        );
+        for (name, value) in &mut inherited {
+            if let Some(replacement) = env[name.as_str()].as_str() {
+                *value = replacement.into();
+            }
+        }
+        let mut child = base.clone();
+        child.apply_env(&inherited);
+        assert_eq!(child.refs.path, base.refs.path);
+        assert_eq!(child.stats.path, base.stats.path);
     }
 
     #[test]
@@ -267,6 +304,31 @@ mod tests {
         let absolute = std::env::temp_dir().join("kompressor").join("refs.db");
         config.refs.path = absolute.clone();
         assert_eq!(anchored(&config).unwrap().refs.path, absolute);
+    }
+
+    #[test]
+    fn a_relative_home_still_registers_absolute_paths() {
+        let root = tempfile::tempdir_in(".").unwrap();
+        let relative = Path::new(".").join(root.path().file_name().unwrap());
+        let registration = register(
+            Some(McpWiring::Flag {
+                flag: "--mcp-config",
+            }),
+            &Paths::at(relative),
+            &Config::default(),
+        )
+        .unwrap()
+        .unwrap();
+        assert!(registration.path().is_absolute());
+        let document: Value =
+            serde_json::from_str(&std::fs::read_to_string(registration.path()).unwrap()).unwrap();
+        let config = Path::new(
+            document["mcpServers"][SERVER_NAME]["args"][3]
+                .as_str()
+                .unwrap(),
+        );
+        assert!(config.is_absolute() && config.is_file());
+        release(&registration);
     }
 
     #[test]

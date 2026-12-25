@@ -7,6 +7,9 @@ license.workspace = true
 repository.workspace = true
 description = "Tenant-scoped, TTL-bounded store for OptScale Kompressor CCR fragments: in-memory, SQLite, and a write-through cache."
 
+[lints]
+workspace = true
+
 [dependencies]
 # only `refs::RefId` and `types::Kind` are used: the store holds handles the
 # engine minted and never re-derives or re-interprets them.
@@ -22,4 +25,4 @@ tracing = { workspace = true }
 tempfile = "3"
 # `hooks` gives the query benchmarks (src/query_bench.rs) a progress callback
 # to count SQLite VM steps.
-rusqlite = { workspace = true, features = ["hooks"] }
+rusqlite = { workspace = true, features = ["hooks", "trace"] }

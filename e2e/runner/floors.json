@@ -1,7 +1,7 @@
 {
   "_comment": [
     "Per-type floors, in percent of characters removed, measured through the HTTP",
-    "surface by e2e/runner/run_e2e.py. Keyed `type@mode`, plus `ALL@mode`.",
+    "surface by e2e/runner/efficiency.py. Keyed `type@mode`, plus `ALL@mode`.",
     "",
     "These are set below the observed value on purpose. `make bench` already pins",
     "the engine's ratio to four decimal places against a recorded",

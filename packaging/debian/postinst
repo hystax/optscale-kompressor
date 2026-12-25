@@ -22,14 +22,20 @@ if [ "$1" = "configure" ]; then
     # If you add a secret to this file (an `[auth]` token, or an upstream key
     # with forward_auth = false), tighten it again:
     #   chown root:kompressor /etc/kompressor/config.toml && chmod 0640 ...
-    if [ -f /etc/kompressor/config.toml ]; then
+    #
+    # On a first install only ($2 is the version configured before, if any):
+    # done on every upgrade, this published the secret of everyone who had.
+    if [ -z "$2" ] && [ -f /etc/kompressor/config.toml ]; then
         chown root:root /etc/kompressor/config.toml
         chmod 0644 /etc/kompressor/config.toml
     fi
     # The unit's UMask only governs files created from now on, so an upgrade
     # from a build that shipped 0077 would leave its existing databases
-    # unreadable and the change would look like it had not worked.
-    if [ -d /var/lib/kompressor ]; then
+    # unreadable and the change would look like it had not worked. Only from
+    # that build's 0700: any other mode is the operator's, and refs.db holds
+    # source and command output.
+    if [ -d /var/lib/kompressor ] &&
+       [ "$(stat -c %a /var/lib/kompressor)" = 700 ]; then
         chmod 0755 /var/lib/kompressor
         find /var/lib/kompressor -maxdepth 1 -type f -name '*.db*' \
              -exec chmod 0644 {} + 2>/dev/null || true

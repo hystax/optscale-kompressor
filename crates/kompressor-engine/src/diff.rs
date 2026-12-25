@@ -86,11 +86,31 @@ fn crush_body(
     // kept it and dropped the source change that caused it (Headroom drops
     // lockfile hunks outright, `diff_noise.rs`; here they are only ranked
     // last, so they still ship when there is room).
+    // What is in a chunk but is not that file's patch: the lines before the
+    // first `diff --git` (the commit, author, date and message `git show`
+    // opens with) and the lines after a file's last hunk (the next commit's
+    // header, in `git log -p`). They are neither headers nor changes, so they
+    // went the way of context -- replaced by "N diff lines omitted of context
+    // in <file>", or swallowed whole with a file that was not kept, and a log
+    // of several commits read as one patch. They are held out here and written
+    // back where they stood.
+    let parts: Vec<Parts<'_, '_>> = files
+        .iter()
+        .enumerate()
+        .map(|(index, chunk)| split_chunk(chunk, index == 0))
+        .collect();
+
+    // A preface is not a file: `git show` of one file is still a single-file
+    // patch, with nothing to choose between.
+    if parts.iter().filter(|part| !part.patch.is_empty()).count() <= 1 {
+        return None;
+    }
+
     let mut ranked: Vec<usize> = (0..files.len()).collect();
     ranked.sort_by_key(|&index| {
         (
-            is_lockfile(path_of(&files[index])),
-            std::cmp::Reverse(changes(&files[index])),
+            is_lockfile(path_of(parts[index].patch)),
+            std::cmp::Reverse(changes(parts[index].patch)),
             index,
         )
     });
@@ -98,9 +118,12 @@ fn crush_body(
 
     let mut out: Vec<String> = Vec::new();
     let mut omitted: Vec<&str> = Vec::new();
-    for (index, chunk) in files.iter().enumerate() {
+    for (index, part) in parts.iter().enumerate() {
+        out.extend(part.before.iter().map(|line| (*line).to_string()));
+        let chunk = part.patch;
         if !keep.contains(&index) {
             omitted.extend(chunk.iter().copied());
+            out.extend(part.after.iter().map(|line| (*line).to_string()));
             continue;
         }
         let (kept, trimmed) = reduce_context(chunk, CONTEXT);
@@ -121,6 +144,7 @@ fn crush_body(
                 &format!(" of context in {}", path_of(chunk)),
             ));
         }
+        out.extend(part.after.iter().map(|line| (*line).to_string()));
     }
     if !omitted.is_empty() {
         out.push(omission_marker(
@@ -137,6 +161,62 @@ fn crush_body(
     let accept =
         kept_lines < lines.len() as f64 * MAX_KEPT_RATIO && chars_len(&result) < chars_len(content);
     accept.then_some(result)
+}
+
+/// One `diff --git` chunk, split into the file's patch and what merely
+/// surrounds it.
+struct Parts<'c, 'a> {
+    /// Before the first `diff --git`; only the first chunk has any.
+    before: &'c [&'a str],
+    patch: &'c [&'a str],
+    /// After the last hunk, when the hunks could be counted out.
+    after: &'c [&'a str],
+}
+
+fn split_chunk<'c, 'a>(chunk: &'c [&'a str], first: bool) -> Parts<'c, 'a> {
+    // The first chunk is whatever precedes the second `diff --git`: a file,
+    // a preface and a file, or -- when the payload does not open with a file
+    // -- a preface alone, unless it carries a hunk of its own.
+    let start = if first {
+        chunk
+            .iter()
+            .position(|line| line.starts_with("diff --git "))
+            .unwrap_or_else(|| {
+                if chunk.iter().any(|line| line.starts_with("@@")) {
+                    0
+                } else {
+                    chunk.len()
+                }
+            })
+    } else {
+        0
+    };
+    let (before, rest) = chunk.split_at(start);
+    // Where the last hunk ends is only known when every hunk declared its
+    // lengths; one that did not may run to the end of the chunk, and then
+    // nothing after it can be told from its context.
+    let counted = rest
+        .iter()
+        .filter(|line| line.starts_with("@@"))
+        .all(|line| hunk_lengths(line).is_some());
+    let end = match hunk_mask(rest).iter().rposition(|inside| *inside) {
+        Some(last) if counted => last + 1,
+        _ => rest.len(),
+    };
+    let (patch, after) = rest.split_at(end);
+    if after.iter().all(|line| is_blank(line)) {
+        // Trailing blank lines are the patch's own, as they always were.
+        return Parts {
+            before,
+            patch: rest,
+            after: &[],
+        };
+    }
+    Parts {
+        before,
+        patch,
+        after,
+    }
 }
 
 /// Which of `lines` are inside a hunk, by the lengths each `@@ -a,b +c,d @@`
@@ -156,6 +236,12 @@ fn hunk_mask(lines: &[&str]) -> Vec<bool> {
             if let Some((old, new)) = hunk_lengths(line) {
                 old_left = old;
                 new_left = new;
+            } else if line.starts_with('\\') && index > 0 && mask[index - 1] {
+                // "\ No newline at end of file" after the hunk's last line is
+                // counted by neither length and is still the hunk's. Left out,
+                // it read as text after the patch and was emitted on its own,
+                // away from the line it is about.
+                mask[index] = true;
             }
             continue;
         }
@@ -259,14 +345,27 @@ fn path_of<'a>(chunk: &[&'a str]) -> &'a str {
 /// counting them would inflate every marker with whitespace.
 fn reduce_context<'a>(lines: &[&'a str], limit: usize) -> (Vec<&'a str>, Vec<&'a str>) {
     let changed = change_mask(lines);
+    // Everything above the first hunk is the file's header, and says things
+    // no hunk does: `rename from`, `new file mode`, `Binary files differ`. A
+    // file that was only renamed is nothing else, and was cut down to its
+    // `diff --git` line with a marker longer than what it replaced. The blob
+    // ids on the `index` line are the one part nobody reads.
+    // A binary patch's base85 body is under the header and is not part of
+    // it: the header ends where the body is announced.
+    let first_hunk = lines
+        .iter()
+        .position(|line| line.starts_with("@@") || line.starts_with("GIT binary patch"))
+        .map(|at| at + usize::from(lines[at].starts_with("GIT binary patch")))
+        .unwrap_or(lines.len());
     let mut keep: HashSet<usize> = lines
         .iter()
         .enumerate()
-        .filter(|(_, line)| {
+        .filter(|(index, line)| {
             line.starts_with("diff --git ")
                 || line.starts_with("--- ")
                 || line.starts_with("+++ ")
                 || line.starts_with("@@ ")
+                || (*index < first_hunk && !line.starts_with("index "))
         })
         .map(|(index, _)| index)
         .collect();
@@ -291,296 +390,5 @@ fn reduce_context<'a>(lines: &[&'a str], limit: usize) -> (Vec<&'a str>, Vec<&'a
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn refs() -> RefCollector {
-        RefCollector::new(1 << 20)
-    }
-
-    /// One file's worth of patch: a header, a hunk, and `context` unchanged
-    /// lines trailing the single change.
-    fn file_chunk(path: &str, changed: usize, context: usize) -> Vec<String> {
-        let mut out = vec![
-            format!("diff --git a/{path} b/{path}"),
-            "index 1111111..2222222 100644".to_string(),
-            format!("--- a/{path}"),
-            format!("+++ b/{path}"),
-            format!(
-                "@@ -1,{} +1,{} @@ fn thing()",
-                context + changed,
-                context + changed
-            ),
-        ];
-        for i in 0..changed {
-            out.push(format!("-    let removed_{i} = {i};"));
-            out.push(format!("+    let added_{i} = {i} + 1;"));
-        }
-        for i in 0..context {
-            out.push(format!("     untouched context line number {i}"));
-        }
-        out
-    }
-
-    fn patch(files: usize, changed: usize, context: usize) -> String {
-        let mut lines = Vec::new();
-        for i in 0..files {
-            lines.extend(file_chunk(&format!("src/module_{i}.rs"), changed, context));
-        }
-        lines.join("\n")
-    }
-
-    #[test]
-    fn a_short_patch_is_left_alone() {
-        let content = patch(2, 2, 2);
-        assert!(split_lines(&content).len() < MIN_LINES);
-        assert!(
-            crush_diff(
-                &content,
-                &EngineOptions::default(),
-                &Context::default(),
-                &mut refs()
-            )
-            .is_none()
-        );
-    }
-
-    #[test]
-    fn a_single_file_patch_is_left_alone() {
-        // There is no file to choose between, and narrowing the only hunk is not
-        // worth the loss on its own.
-        let content = patch(1, 20, 30);
-        assert!(split_lines(&content).len() >= MIN_LINES);
-        assert!(
-            crush_diff(
-                &content,
-                &EngineOptions::default(),
-                &Context::default(),
-                &mut refs()
-            )
-            .is_none()
-        );
-    }
-
-    #[test]
-    fn diff_context_trim_is_counted() {
-        // 20 context lines once left a payload with nothing in the output saying
-        // so; a narrowed hunk must name its own loss and its file.
-        let content = patch(2, 3, 20);
-        let out = crush_diff(
-            &content,
-            &EngineOptions::default(),
-            &Context::default(),
-            &mut refs(),
-        )
-        .unwrap();
-        assert!(out.contains("of context in src/module_0.rs"), "got {out}");
-        assert!(out.contains("diff lines omitted"), "got {out}");
-    }
-
-    #[test]
-    fn dropped_files_are_counted_in_one_marker() {
-        let options = EngineOptions {
-            diff_max_files: 2,
-            ..Default::default()
-        };
-        let content = patch(6, 3, 2);
-        let out = crush_diff(&content, &options, &Context::default(), &mut refs()).unwrap();
-        // four files leave; none of their headers may remain
-        assert!(
-            !out.contains("src/module_5.rs"),
-            "a dropped file leaked: {out}"
-        );
-        assert!(out.contains("diff lines omitted"), "got {out}");
-    }
-
-    #[test]
-    fn diff_keeps_the_harness_frame() {
-        let body = patch(4, 3, 12);
-        let content = format!(
-            "Chunk ID: abc\nWall time: 1.2 seconds\nProcess exited with code 1\nOutput:\n{body}"
-        );
-        let out = crush_diff(
-            &content,
-            &EngineOptions::default(),
-            &Context::default(),
-            &mut refs(),
-        )
-        .unwrap();
-        assert!(out.starts_with("Chunk ID: abc\n"), "got {out}");
-        assert!(
-            out.contains("Process exited with code 1"),
-            "the outcome line is the most load-bearing line in the payload: {out}"
-        );
-    }
-
-    #[test]
-    fn the_context_around_every_change_survives() {
-        let content = patch(3, 2, 25);
-        let out = crush_diff(
-            &content,
-            &EngineOptions::default(),
-            &Context::default(),
-            &mut refs(),
-        )
-        .unwrap();
-        assert!(
-            out.contains("+    let added_0 = 0 + 1;"),
-            "a change was lost: {out}"
-        );
-        assert!(
-            out.contains("     untouched context line number 0"),
-            "the line adjacent to a change is context, not filler: {out}"
-        );
-        assert!(
-            !out.contains("untouched context line number 20"),
-            "distant context should be gone: {out}"
-        );
-    }
-
-    #[test]
-    fn headers_are_kept_even_with_no_change_beside_them() {
-        let content = patch(3, 2, 25);
-        let out = crush_diff(
-            &content,
-            &EngineOptions::default(),
-            &Context::default(),
-            &mut refs(),
-        )
-        .unwrap();
-        assert!(out.contains("diff --git a/src/module_0.rs b/src/module_0.rs"));
-        assert!(out.contains("--- a/src/module_0.rs"));
-        assert!(out.contains("+++ b/src/module_0.rs"));
-        assert!(out.contains("@@ -1,27 +1,27 @@ fn thing()"));
-    }
-
-    #[test]
-    fn a_patch_that_barely_shrinks_is_refused() {
-        // All context already inside the window: there is nothing to narrow, and
-        // every file is kept, so the output would differ only in its newline.
-        let content = patch(5, 6, 1);
-        assert!(split_lines(&content).len() >= MIN_LINES);
-        assert!(
-            crush_diff(
-                &content,
-                &EngineOptions::default(),
-                &Context::default(),
-                &mut refs()
-            )
-            .is_none()
-        );
-    }
-
-    #[test]
-    fn the_marker_names_the_file_from_its_own_header() {
-        let chunk: Vec<&str> = vec![
-            "diff --git a/x/y.rs b/x/y.rs",
-            "--- a/x/y.rs",
-            "+++ b/x/y.rs",
-        ];
-        assert_eq!(path_of(&chunk), "x/y.rs");
-        assert_eq!(path_of(&["+++ b/only.rs"]), "only.rs");
-        assert_eq!(path_of(&["+++ /dev/null"]), "/dev/null");
-        assert_eq!(path_of(&["@@ -1 +1 @@"]), "the patch");
-    }
-
-    #[test]
-    fn diff_declines_as_lossless_but_compresses_as_recoverable() {
-        let content = patch(6, 3, 20);
-
-        let lossless = EngineOptions {
-            mode: crate::types::Mode::Lossless,
-            ..Default::default()
-        };
-        assert!(crush_diff(&content, &lossless, &Context::default(), &mut refs()).is_none());
-
-        let mut collector = refs();
-        let out = crush_diff(
-            &content,
-            &EngineOptions::default(),
-            &Context::default(),
-            &mut collector,
-        )
-        .unwrap();
-        assert!(chars_len(&out) < chars_len(&content));
-        assert!(
-            !collector.is_empty(),
-            "recoverable mode must retain what it drops"
-        );
-    }
-
-    #[test]
-    fn the_least_changed_files_are_the_ones_that_leave() {
-        let mut lines = file_chunk("src/busy.rs", 10, 2);
-        lines.extend(file_chunk("src/quiet.rs", 1, 12));
-        lines.extend(file_chunk("src/also_quiet.rs", 1, 12));
-        let content = lines.join("\n");
-        let options = EngineOptions {
-            diff_max_files: 1,
-            ..Default::default()
-        };
-        let out = crush_diff(&content, &options, &Context::default(), &mut refs()).unwrap();
-        assert!(out.contains("src/busy.rs"), "got {out}");
-        assert!(!out.contains("src/quiet.rs"), "got {out}");
-    }
-
-    #[test]
-    fn the_same_patch_compresses_to_the_same_bytes() {
-        let content = patch(6, 4, 15);
-        let first = crush_diff(
-            &content,
-            &EngineOptions::default(),
-            &Context::default(),
-            &mut refs(),
-        )
-        .unwrap();
-        for _ in 0..4 {
-            assert_eq!(
-                crush_diff(
-                    &content,
-                    &EngineOptions::default(),
-                    &Context::default(),
-                    &mut refs()
-                )
-                .unwrap(),
-                first
-            );
-        }
-    }
-
-    #[test]
-    fn a_lockfile_ranks_below_a_smaller_source_change() {
-        let mut patch = String::from(
-            "diff --git a/Cargo.lock b/Cargo.lock\n--- a/Cargo.lock\n+++ b/Cargo.lock\n@@ -1,60 +1,60 @@\n",
-        );
-        for i in 0..60 {
-            patch.push_str(&format!("-version = \"0.{i}.0\"\n+version = \"0.{i}.1\"\n"));
-        }
-        patch.push_str(
-            "diff --git a/src/lib.rs b/src/lib.rs\n--- a/src/lib.rs\n+++ b/src/lib.rs\n@@ -1,3 +1,3 @@\n fn a() {}\n-fn b() { old() }\n+fn b() { new() }\n",
-        );
-        let opts = EngineOptions {
-            diff_max_files: 1,
-            ..EngineOptions::default()
-        };
-        let mut refs = RefCollector::new(1 << 20);
-        let out =
-            crush_diff(&patch, &opts, &Context::for_role("tool"), &mut refs).expect("compressed");
-        assert!(
-            out.contains("+fn b() { new() }"),
-            "the source change ships:\n{out}"
-        );
-        assert!(
-            !out.contains("version = \"0.3.1\""),
-            "the lockfile is the one dropped"
-        );
-    }
-
-    #[test]
-    fn lockfiles_are_recognised_by_their_last_segment_only() {
-        assert!(is_lockfile("Cargo.lock"));
-        assert!(is_lockfile("web/package-lock.json"));
-        assert!(!is_lockfile("src/Cargo.lock.rs"));
-        assert!(!is_lockfile("docs/yarn.lock.md"));
-    }
-}
+#[path = "diff_tests.rs"]
+mod tests;

@@ -1,0 +1,10 @@
+Undo `setup`: put every agent file back, then delete the profile overlay
+
+Usage: kompressor setup remove [OPTIONS]
+
+Options:
+      --agents <AGENTS>  Only these agents (comma-separated); the profile is then kept
+      --keep-profile     Undo the agents but keep the profile overlay
+      --dry-run          Print what would be undone, with diffs, and change nothing
+  -y, --yes              Do not ask for confirmation
+  -h, --help             Print help

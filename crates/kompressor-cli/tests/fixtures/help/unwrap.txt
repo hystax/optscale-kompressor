@@ -1,0 +1,9 @@
+Undo a `wrap --attach`, restoring the agent's settings file
+
+Usage: kompressor unwrap <AGENT>
+
+Arguments:
+  <AGENT>  Agent whose settings file should be restored
+
+Options:
+  -h, --help  Print help

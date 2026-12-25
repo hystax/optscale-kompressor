@@ -414,7 +414,10 @@ secret_access_key = "…"
 
 Each scheduled archive is then uploaded, with its `.sha256`, as soon as it is
 written; one that could not be (the store was down) is retried every 15
-minutes. The Maintenance page's *Off-site copy* section tests the connection,
+minutes. Sync needs `GetObject` to check an existing archive's remote
+checksum against the local file. If the checksum is missing, sync reads the
+remote archive to verify its contents before writing the checksum. It leaves conflicting archives alone.
+The Maintenance page's *Off-site copy* section tests the connection,
 lists the bucket and uploads on demand (it needs `backup = true`, as a
 download does). The key is never shown, and `keep` (default 0, all) can prune
 the bucket — a lifecycle rule on the bucket is the safer way to expire
@@ -791,6 +794,8 @@ time; the service account is in the `kompressor` group, so this keeps working:
 sudo chown root:kompressor /etc/kompressor/config.toml
 sudo chmod 0640 /etc/kompressor/config.toml
 ```
+
+An upgrade keeps the owner and mode you set.
 
 The state directory is world-readable too (`0755`, with `UMask=0022` giving
 `0644` databases), so `kompressor stats` against the system deployment needs no

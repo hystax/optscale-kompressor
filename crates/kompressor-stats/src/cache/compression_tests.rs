@@ -93,6 +93,45 @@ fn losses_are_split_by_what_the_engine_did_and_ttl_losses_are_left_out() {
     assert!(report.removed_cost_floor > 0.0);
 }
 
+/// A discarded rewrite was never sent. Its row keeps `messages_compressed` and
+/// the token counts, because only `outcome` is flipped, and read raw it was
+/// credited as a saving and blamed for the loss on its turn.
+#[test]
+fn a_discarded_rewrite_is_a_turn_the_engine_left_unchanged() {
+    let (_dir, conn, path) = db();
+    let c = "00000000000000bb";
+    turn(&conn, 0, "t0", c, 0, 30_000); // first
+    engine(&conn, 0, "t0", 0, 2, 0);
+    turn(&conn, MIN, "t1", c, 30_000, 1_000); // hit; the rewrite was discarded
+    engine(&conn, MIN, "t1", 1, 2, 500);
+    turn(&conn, 2 * MIN, "t2", c, 0, 31_000); // miss; the rewrite was discarded
+    engine(&conn, 2 * MIN, "t2", 2, 2, 700);
+    turn(&conn, 3 * MIN, "t3", c, 31_000, 1_000); // hit, sent compressed
+    engine(&conn, 3 * MIN, "t3", 1, 2, 300);
+    conn.execute(
+        "UPDATE optimization_events SET outcome = 'discarded' WHERE request_id IN ('t1', 't2')",
+        [],
+    )
+    .unwrap();
+    drop(conn);
+
+    let report = StatsReader::open(&path)
+        .unwrap()
+        .compression_cache("", 0, 60 * MIN, 10)
+        .unwrap();
+    let [compressed, unchanged, _] = &report.groups[..] else {
+        panic!("three groups");
+    };
+    assert_eq!((compressed.turns, compressed.losses), (1, 0));
+    assert_eq!(compressed.removed_tokens, 300, "only what was sent");
+    assert_eq!((unchanged.turns, unchanged.losses), (2, 1));
+    assert_eq!(unchanged.removed_tokens, 0);
+    assert_eq!(report.removed_tokens, 300);
+    assert_eq!(report.with_compression.events, 0.0);
+    assert_eq!(report.conversations[0].compressed_turns, 1);
+    assert_eq!(report.conversations[0].removed_tokens, 300);
+}
+
 #[test]
 fn losses_above_the_baseline_are_the_excess() {
     let (_dir, conn, path) = db();

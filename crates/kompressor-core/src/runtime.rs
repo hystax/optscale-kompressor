@@ -56,6 +56,9 @@ pub struct Held {
     pub one_hour: usize,
     /// Conversations a keep-warm timer is running for.
     pub keep_warm: usize,
+    /// Keep-warm pings an upstream refused for asking zero tokens, since
+    /// start. Each went again for one.
+    pub zero_refusals: u64,
     /// Conversations holding a record of what a lapsed cache let be rewritten.
     pub recompacted: usize,
     /// Whether a lapse may still be predicted, or three wrong predictions in

@@ -1,0 +1,120 @@
+{
+  "tenant": "acme",
+  "from_ms": 1700524800000,
+  "to_ms": 1700697600000,
+  "total": 12,
+  "conversations": [
+    {
+      "conversation": "000000000000a060",
+      "first_ms": 1700524800011,
+      "last_ms": 1700533782821,
+      "models": [
+        "claude-opus-5-5"
+      ],
+      "client_turns": 16,
+      "pings": 7,
+      "errors": 1,
+      "retrieve_rounds": 11,
+      "saved_gross": 24732,
+      "retrieved_tokens": 3744,
+      "saved_net": 20988,
+      "billed": {
+        "requests": 22,
+        "uncached": 937,
+        "read": 596311,
+        "write_5m": 419733,
+        "write_1h": 0,
+        "output": 1788,
+        "input": 1016981,
+        "read_share": 0.5863541206767875,
+        "cost": 555418.8,
+        "baseline": 1016981.0,
+        "saved_share": 0.4538552834320405
+      }
+    },
+    {
+      "conversation": "000000000000a061",
+      "first_ms": 1700538000048,
+      "last_ms": 1700546979469,
+      "models": [
+        "claude-sonnet-5-5"
+      ],
+      "client_turns": 16,
+      "pings": 7,
+      "errors": 1,
+      "retrieve_rounds": 9,
+      "saved_gross": 24666,
+      "retrieved_tokens": 4138,
+      "saved_net": 20528,
+      "billed": {
+        "requests": 22,
+        "uncached": 757,
+        "read": 625723,
+        "write_5m": 0,
+        "write_1h": 445695,
+        "output": 1795,
+        "input": 1072175,
+        "read_share": 0.5836015575815515,
+        "cost": 923433.15,
+        "baseline": 1072175.0,
+        "saved_share": 0.13872907874180984
+      }
+    },
+    {
+      "conversation": "000000000000a062",
+      "first_ms": 1700551200085,
+      "last_ms": 1700560186100,
+      "models": [
+        "gpt-5.5"
+      ],
+      "client_turns": 16,
+      "pings": 7,
+      "errors": 1,
+      "retrieve_rounds": 10,
+      "saved_gross": 26787,
+      "retrieved_tokens": 4986,
+      "saved_net": 21801,
+      "billed": {
+        "requests": 22,
+        "uncached": 431471,
+        "read": 605583,
+        "write_5m": 0,
+        "write_1h": 0,
+        "output": 1788,
+        "input": 1037054,
+        "read_share": 0.5839454840345826,
+        "cost": 492029.3,
+        "baseline": 1037054.0,
+        "saved_share": 0.5255509356311243
+      }
+    },
+    {
+      "conversation": "000000000000a063",
+      "first_ms": 1700564400122,
+      "last_ms": 1700573377676,
+      "models": [
+        "gpt-5.5-codex"
+      ],
+      "client_turns": 16,
+      "pings": 7,
+      "errors": 1,
+      "retrieve_rounds": 9,
+      "saved_gross": 22211,
+      "retrieved_tokens": 2492,
+      "saved_net": 19719,
+      "billed": {
+        "requests": 22,
+        "uncached": 423806,
+        "read": 599249,
+        "write_5m": 0,
+        "write_1h": 0,
+        "output": 1795,
+        "input": 1023055,
+        "read_share": 0.5857446569343779,
+        "cost": 483730.9,
+        "baseline": 1023055.0,
+        "saved_share": 0.5271701912409401
+      }
+    }
+  ]
+}

@@ -1,0 +1,389 @@
+{
+  "tenant": "acme",
+  "from_ms": 1700006400000,
+  "to_ms": 1700697600000,
+  "bucket": "day",
+  "truncated": false,
+  "points": [
+    {
+      "from_ms": 1700006400000,
+      "to_ms": 1700092800000,
+      "label": "2023-11-15",
+      "metrics": {
+        "client_requests": 110,
+        "compressions": 86,
+        "saved_gross": 164722,
+        "retrieved_tokens": 30184,
+        "input_tokens": 6414139,
+        "output_tokens": 10749,
+        "usage_rows": 134,
+        "ping_requests": 42,
+        "input_equivalent_cost": 3759374.6499999994,
+        "ping_input_equivalent_cost": 532380.8,
+        "errors": 14,
+        "retrieval_rounds": 62,
+        "latency_samples": 110,
+        "latency_ms_total": 258152.08800000002
+      },
+      "conversations": 6,
+      "net_reduction": 134538,
+      "cache_saving": 0.4138925505044404,
+      "error_share": 0.12727272727272726,
+      "mean_latency_ms": 2346.8371636363636,
+      "builds": [
+        "2.5.0",
+        "2.5.1"
+      ],
+      "models": [
+        "claude-haiku-5-5",
+        "claude-opus-5-5",
+        "claude-sonnet-5-5",
+        "gpt-5.5",
+        "gpt-5.5-codex"
+      ],
+      "archived_partial_days_omitted": 0
+    },
+    {
+      "from_ms": 1700092800000,
+      "to_ms": 1700179200000,
+      "label": "2023-11-16",
+      "metrics": {
+        "client_requests": 111,
+        "compressions": 86,
+        "saved_gross": 169142,
+        "retrieved_tokens": 29556,
+        "input_tokens": 6296933,
+        "output_tokens": 10749,
+        "usage_rows": 134,
+        "ping_requests": 42,
+        "input_equivalent_cost": 3691722.8499999996,
+        "ping_input_equivalent_cost": 521699.00000000006,
+        "errors": 15,
+        "retrieval_rounds": 73,
+        "latency_samples": 111,
+        "latency_ms_total": 251055.64200000005
+      },
+      "conversations": 6,
+      "net_reduction": 139586,
+      "cache_saving": 0.4137268333647508,
+      "error_share": 0.13513513513513514,
+      "mean_latency_ms": 2261.762540540541,
+      "builds": [
+        "2.5.0",
+        "2.5.1"
+      ],
+      "models": [
+        "claude-haiku-5-5",
+        "claude-opus-5-5",
+        "claude-sonnet-5-5",
+        "gpt-5.5",
+        "gpt-5.5-codex"
+      ],
+      "archived_partial_days_omitted": 0
+    },
+    {
+      "from_ms": 1700179200000,
+      "to_ms": 1700265600000,
+      "label": "2023-11-17",
+      "metrics": {
+        "client_requests": 112,
+        "compressions": 86,
+        "saved_gross": 160204,
+        "retrieved_tokens": 30240,
+        "input_tokens": 6340550,
+        "output_tokens": 10749,
+        "usage_rows": 134,
+        "ping_requests": 42,
+        "input_equivalent_cost": 3686768.350000001,
+        "ping_input_equivalent_cost": 521293.1,
+        "errors": 16,
+        "retrieval_rounds": 65,
+        "latency_samples": 112,
+        "latency_ms_total": 260034.79299999998
+      },
+      "conversations": 6,
+      "net_reduction": 129964,
+      "cache_saving": 0.41854123853608893,
+      "error_share": 0.14285714285714285,
+      "mean_latency_ms": 2321.7392232142856,
+      "builds": [
+        "2.5.0",
+        "2.5.1",
+        "2.6.0"
+      ],
+      "models": [
+        "claude-haiku-5-5",
+        "claude-opus-5-5",
+        "claude-sonnet-5-5",
+        "gpt-5.5",
+        "gpt-5.5-codex"
+      ],
+      "archived_partial_days_omitted": 0
+    },
+    {
+      "from_ms": 1700265600000,
+      "to_ms": 1700352000000,
+      "label": "2023-11-18",
+      "metrics": {
+        "client_requests": 113,
+        "compressions": 86,
+        "saved_gross": 167248,
+        "retrieved_tokens": 18954,
+        "input_tokens": 6418991,
+        "output_tokens": 10749,
+        "usage_rows": 134,
+        "ping_requests": 42,
+        "input_equivalent_cost": 3761979.3000000007,
+        "ping_input_equivalent_cost": 531365.4,
+        "errors": 17,
+        "retrieval_rounds": 59,
+        "latency_samples": 113,
+        "latency_ms_total": 257560.68499999997
+      },
+      "conversations": 6,
+      "net_reduction": 148294,
+      "cache_saving": 0.41392980610192465,
+      "error_share": 0.1504424778761062,
+      "mean_latency_ms": 2279.2980973451326,
+      "builds": [
+        "2.6.0",
+        "2.6.1"
+      ],
+      "models": [
+        "claude-haiku-5-5",
+        "claude-opus-5-5",
+        "claude-sonnet-5-5",
+        "gpt-5.5",
+        "gpt-5.5-codex"
+      ],
+      "archived_partial_days_omitted": 0
+    },
+    {
+      "from_ms": 1700352000000,
+      "to_ms": 1700438400000,
+      "label": "2023-11-19",
+      "metrics": {
+        "client_requests": 114,
+        "compressions": 86,
+        "saved_gross": 165528,
+        "retrieved_tokens": 25730,
+        "input_tokens": 6369192,
+        "output_tokens": 10749,
+        "usage_rows": 134,
+        "ping_requests": 42,
+        "input_equivalent_cost": 3745066.2000000007,
+        "ping_input_equivalent_cost": 530053.2,
+        "errors": 18,
+        "retrieval_rounds": 50,
+        "latency_samples": 114,
+        "latency_ms_total": 260692.86400000003
+      },
+      "conversations": 6,
+      "net_reduction": 139798,
+      "cache_saving": 0.4120029353801863,
+      "error_share": 0.15789473684210525,
+      "mean_latency_ms": 2286.77950877193,
+      "builds": [
+        "2.6.0",
+        "2.6.1"
+      ],
+      "models": [
+        "claude-haiku-5-5",
+        "claude-opus-5-5",
+        "claude-sonnet-5-5",
+        "gpt-5.5",
+        "gpt-5.5-codex"
+      ],
+      "archived_partial_days_omitted": 0
+    },
+    {
+      "from_ms": 1700438400000,
+      "to_ms": 1700524800000,
+      "label": "2023-11-20",
+      "metrics": {
+        "client_requests": 115,
+        "compressions": 86,
+        "saved_gross": 169533,
+        "retrieved_tokens": 26092,
+        "input_tokens": 6355460,
+        "output_tokens": 10749,
+        "usage_rows": 134,
+        "ping_requests": 42,
+        "input_equivalent_cost": 3724155.9,
+        "ping_input_equivalent_cost": 524214.35,
+        "errors": 19,
+        "retrieval_rounds": 57,
+        "latency_samples": 115,
+        "latency_ms_total": 281179.883
+      },
+      "conversations": 6,
+      "net_reduction": 143441,
+      "cache_saving": 0.414022604186007,
+      "error_share": 0.16521739130434782,
+      "mean_latency_ms": 2445.042460869565,
+      "builds": [
+        "2.6.0",
+        "2.6.1",
+        "2.7.0"
+      ],
+      "models": [
+        "claude-haiku-5-5",
+        "claude-opus-5-5",
+        "claude-sonnet-5-5",
+        "gpt-5.5",
+        "gpt-5.5-codex"
+      ],
+      "archived_partial_days_omitted": 0
+    },
+    {
+      "from_ms": 1700524800000,
+      "to_ms": 1700611200000,
+      "label": "2023-11-21",
+      "metrics": {
+        "client_requests": 116,
+        "compressions": 86,
+        "saved_gross": 171666,
+        "retrieved_tokens": 23589,
+        "input_tokens": 6311401,
+        "output_tokens": 10749,
+        "usage_rows": 134,
+        "ping_requests": 42,
+        "input_equivalent_cost": 3704658.9000000004,
+        "ping_input_equivalent_cost": 522498.05,
+        "errors": 20,
+        "retrieval_rounds": 58,
+        "latency_samples": 116,
+        "latency_ms_total": 248640.29900000006
+      },
+      "conversations": 6,
+      "net_reduction": 148077,
+      "cache_saving": 0.4130211501376635,
+      "error_share": 0.1724137931034483,
+      "mean_latency_ms": 2143.4508534482766,
+      "builds": [
+        "2.7.0",
+        "2.7.1"
+      ],
+      "models": [
+        "claude-haiku-5-5",
+        "claude-opus-5-5",
+        "claude-sonnet-5-5",
+        "gpt-5.5",
+        "gpt-5.5-codex"
+      ],
+      "archived_partial_days_omitted": 0
+    },
+    {
+      "from_ms": 1700611200000,
+      "to_ms": 1700697600000,
+      "label": "2023-11-22",
+      "metrics": {
+        "client_requests": 117,
+        "compressions": 85,
+        "saved_gross": 166769,
+        "retrieved_tokens": 23139,
+        "input_tokens": 6337688,
+        "output_tokens": 10749,
+        "usage_rows": 134,
+        "ping_requests": 42,
+        "input_equivalent_cost": 3718696.15,
+        "ping_input_equivalent_cost": 526680.55,
+        "errors": 21,
+        "retrieval_rounds": 55,
+        "latency_samples": 117,
+        "latency_ms_total": 273564.914
+      },
+      "conversations": 6,
+      "net_reduction": 143630,
+      "cache_saving": 0.41324089320900625,
+      "error_share": 0.1794871794871795,
+      "mean_latency_ms": 2338.161658119658,
+      "builds": [
+        "2.7.0",
+        "2.7.1"
+      ],
+      "models": [
+        "claude-haiku-5-5",
+        "claude-opus-5-5",
+        "claude-sonnet-5-5",
+        "gpt-5.5",
+        "gpt-5.5-codex"
+      ],
+      "archived_partial_days_omitted": 0
+    }
+  ],
+  "totals": {
+    "from_ms": 1700006400000,
+    "to_ms": 1700697600000,
+    "label": "2023-11-15",
+    "metrics": {
+      "client_requests": 908,
+      "compressions": 687,
+      "saved_gross": 1334812,
+      "retrieved_tokens": 207484,
+      "input_tokens": 50844354,
+      "output_tokens": 85992,
+      "usage_rows": 1072,
+      "ping_requests": 336,
+      "input_equivalent_cost": 29792422.299999997,
+      "ping_input_equivalent_cost": 4210184.449999999,
+      "errors": 140,
+      "retrieval_rounds": 479,
+      "latency_samples": 908,
+      "latency_ms_total": 2090881.1679999998
+    },
+    "conversations": 48,
+    "net_reduction": 1127328,
+    "cache_saving": 0.4140465960094606,
+    "error_share": 0.15418502202643172,
+    "mean_latency_ms": 2302.732563876652,
+    "builds": [
+      "2.5.0",
+      "2.5.1",
+      "2.6.0",
+      "2.6.1",
+      "2.7.0",
+      "2.7.1"
+    ],
+    "models": [
+      "claude-haiku-5-5",
+      "claude-opus-5-5",
+      "claude-sonnet-5-5",
+      "gpt-5.5",
+      "gpt-5.5-codex"
+    ],
+    "archived_partial_days_omitted": 0
+  },
+  "markers": [
+    {
+      "build_version": "2.5.0",
+      "first_ms": 1700006400000,
+      "label": "2023-11-15"
+    },
+    {
+      "build_version": "2.5.1",
+      "first_ms": 1700006400000,
+      "label": "2023-11-15"
+    },
+    {
+      "build_version": "2.6.0",
+      "first_ms": 1700179200000,
+      "label": "2023-11-17"
+    },
+    {
+      "build_version": "2.6.1",
+      "first_ms": 1700265600000,
+      "label": "2023-11-18"
+    },
+    {
+      "build_version": "2.7.0",
+      "first_ms": 1700438400000,
+      "label": "2023-11-20"
+    },
+    {
+      "build_version": "2.7.1",
+      "first_ms": 1700524800000,
+      "label": "2023-11-21"
+    }
+  ]
+}

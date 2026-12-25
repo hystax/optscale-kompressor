@@ -55,10 +55,10 @@ const PROSE_SCALE: f64 = 0.775;
 
 /// Roles whose content a model or a person wrote rather than a command printed.
 fn is_authored(role: &str) -> bool {
-    matches!(
-        role.trim().to_ascii_lowercase().as_str(),
-        "assistant" | "user" | "system" | "developer"
-    )
+    let role = role.trim();
+    ["assistant", "user", "system", "developer"]
+        .iter()
+        .any(|r| role.eq_ignore_ascii_case(r))
 }
 
 /// CJK and emoji are their own regime: measured at 1.43 (Chinese), 1.45
@@ -95,29 +95,29 @@ pub fn estimate_tokens(text: &str, role: &str) -> u32 {
     // The ASCII fast path is worth keeping separate: it is the overwhelming
     // majority of agent output, and it avoids the range tests below entirely.
     let bytes = text.as_bytes();
-    let mut i = 0usize;
-    while i < bytes.len() {
-        let b = bytes[i];
-        if b < 0x80 {
-            if b.is_ascii_digit() {
-                digits += 1;
-            } else if b.is_ascii_whitespace() {
-                spaces += 1;
-            } else if b.is_ascii_alphabetic() {
-                letters += 1;
-            } else {
-                punctuation += 1;
-            }
-            i += 1;
-            continue;
+    if bytes.is_ascii() {
+        // Independent counters let the compiler vectorize mixed log and code bytes.
+        for &b in bytes {
+            digits += usize::from(b.is_ascii_digit());
+            spaces += usize::from(b.is_ascii_whitespace());
+            letters += usize::from(b.is_ascii_alphabetic());
         }
-        let c = text[i..].chars().next().unwrap();
-        i += c.len_utf8();
-        if is_dense(c) {
-            dense += 1;
-        } else {
-            // everything else non-ASCII is priced as a letter
-            letters += 1;
+        punctuation = bytes.len() - digits - spaces - letters;
+    } else {
+        for c in text.chars() {
+            if c.is_ascii_digit() {
+                digits += 1;
+            } else if c.is_ascii_whitespace() {
+                spaces += 1;
+            } else if c.is_ascii_alphabetic() {
+                letters += 1;
+            } else if c.is_ascii() {
+                punctuation += 1;
+            } else if is_dense(c) {
+                dense += 1;
+            } else {
+                letters += 1;
+            }
         }
     }
 

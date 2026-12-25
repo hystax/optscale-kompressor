@@ -263,32 +263,7 @@ impl StatsReader {
         }
         drop(rows);
         drop(stmt);
-        // Fetch only references for displayed turns, all of them in one query.
-        // Never load fragment content.
-        if !turns.is_empty() {
-            let ids: Vec<&str> = turns.iter().map(|t| t.request_id.as_str()).collect();
-            let ids = serde_json::to_string(&ids)?;
-            let mut asked: HashMap<String, Vec<String>> = HashMap::new();
-            let mut stmt = self.conn.prepare_cached(
-                "SELECT DISTINCT request_id, ref FROM retrieval_events
-                 WHERE tenant=?1 AND time_ms>=?2 AND time_ms<?3
-                   AND request_id IN (SELECT value FROM json_each(?4))
-                 ORDER BY request_id, ref",
-            )?;
-            let mut rows = stmt.query((tenant, from, to, &ids))?;
-            while let Some(row) = rows.next()? {
-                let refs = asked.entry(row.get(0)?).or_default();
-                // One past the limit says there were more.
-                if refs.len() <= MAX_TURN_REFS {
-                    refs.push(row.get(1)?);
-                }
-            }
-            for turn in &mut turns {
-                turn.references = asked.remove(&turn.request_id).unwrap_or_default();
-                turn.references_truncated = turn.references.len() > MAX_TURN_REFS;
-                turn.references.truncate(MAX_TURN_REFS);
-            }
-        }
+        self.turn_references((tenant, from, to), &mut turns)?;
         turns.reverse();
         let unattributed = groups.remove(&None).unwrap_or_default();
         for c in &cache.conversations {
@@ -323,6 +298,41 @@ impl StatsReader {
         };
         tx.commit()?;
         Ok(report)
+    }
+
+    /// Fill in the handles each displayed turn asked for.
+    fn turn_references(
+        &self,
+        (tenant, from, to): (&str, i64, i64),
+        turns: &mut [AnalysisTurn],
+    ) -> Result<(), StatsError> {
+        // Fetch only references for displayed turns, all of them in one query.
+        // Never load fragment content.
+        if !turns.is_empty() {
+            let ids: Vec<&str> = turns.iter().map(|t| t.request_id.as_str()).collect();
+            let ids = serde_json::to_string(&ids)?;
+            let mut asked: HashMap<String, Vec<String>> = HashMap::new();
+            let mut stmt = self.conn.prepare_cached(
+                "SELECT DISTINCT request_id, ref FROM retrieval_events
+                 WHERE tenant=?1 AND time_ms>=?2 AND time_ms<?3
+                   AND request_id IN (SELECT value FROM json_each(?4))
+                 ORDER BY request_id, ref",
+            )?;
+            let mut rows = stmt.query((tenant, from, to, &ids))?;
+            while let Some(row) = rows.next()? {
+                let refs = asked.entry(row.get(0)?).or_default();
+                // One past the limit says there were more.
+                if refs.len() <= MAX_TURN_REFS {
+                    refs.push(row.get(1)?);
+                }
+            }
+            for turn in turns {
+                turn.references = asked.remove(&turn.request_id).unwrap_or_default();
+                turn.references_truncated = turn.references.len() > MAX_TURN_REFS;
+                turn.references.truncate(MAX_TURN_REFS);
+            }
+        }
+        Ok(())
     }
 
     /// The outcomes, the model/mode/surface breakdowns and the skip reasons,

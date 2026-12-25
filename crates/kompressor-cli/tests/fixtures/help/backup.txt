@@ -1,0 +1,10 @@
+Write every database to one .tar.gz, without stopping the service
+
+Usage: kompressor backup [OPTIONS]
+
+Options:
+  -o, --out <PATH>     Where to write the archive: a file to create, or a directory to put a timestamped one in. Defaults to the current directory. An existing file is never replaced
+      --config <PATH>  The configuration naming the databases to back up
+      --json           Print what was written as one JSON object instead of a summary
+      --keep <N>       After writing into a directory (the current one when `--out` is not given), keep only this many archives there and remove the older ones. Only files named as this command names them are ever removed. An error with an `--out` that names a single file
+  -h, --help           Print help

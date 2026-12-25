@@ -15,7 +15,10 @@ cd "$ROOT"
 command -v docker >/dev/null || { echo "docker is not installed" >&2; exit 1; }
 
 BIN="target/$TARGET/release/kompressor"
-[[ -x "$BIN" ]] || ./scripts/build/static.sh "$TARGET"
+# Always, not only when the binary is missing: an existing one may predate the
+# sources, and the image would then carry a new tag around an old executable.
+# cargo decides freshness, so an up-to-date build costs a second.
+./scripts/build/static.sh "$TARGET"
 
 ctx="$(mktemp -d)"
 trap 'rm -rf "$ctx"' EXIT

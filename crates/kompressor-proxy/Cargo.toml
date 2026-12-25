@@ -7,6 +7,9 @@ license.workspace = true
 repository.workspace = true
 description = "OptScale Kompressor as a transparent LLM reverse proxy: compresses a completion on its way to the provider, offers the model a way back to what was elided, and executes that way back itself — on streamed responses as well as buffered ones."
 
+[lints]
+workspace = true
+
 [features]
 default = ["code-aware"]
 code-aware = ["kompressor-core/code-aware"]

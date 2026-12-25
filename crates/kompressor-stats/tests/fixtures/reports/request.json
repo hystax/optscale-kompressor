@@ -1,0 +1,33 @@
+{
+  "tenant": "acme",
+  "request_id": "d7-c0-t10",
+  "time_ms": 1700618906109,
+  "mode": "recoverable",
+  "model": "claude-opus-5-5",
+  "surface": "proxy",
+  "compressions": 1,
+  "tokens_in": 6441,
+  "tokens_out": 6441,
+  "saved_gross": 0,
+  "retrieved_tokens": 405,
+  "saved_net": -405,
+  "retrievals": 1,
+  "retrieval_hits": 1,
+  "proxy": {
+    "api_family": "anthropic_messages",
+    "model": "claude-opus-5-5",
+    "upstream": "https://api.anthropic.com",
+    "status": 200,
+    "stream": true,
+    "prompt_tokens": 46,
+    "completion_tokens": 51,
+    "cache_read_tokens": 56498,
+    "cache_write_tokens": 3321,
+    "shadow_prompt_tokens": null,
+    "retrieve_rounds": 1,
+    "retrieve_tokens_injected": 405,
+    "upstream_ms": 843.472,
+    "total_ms": 851.744,
+    "error": null
+  }
+}

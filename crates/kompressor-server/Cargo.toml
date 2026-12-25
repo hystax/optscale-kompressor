@@ -7,6 +7,9 @@ license.workspace = true
 repository.workspace = true
 description = "The OptScale Kompressor HTTP compression API: the shared axum state, router and middleware every surface is mounted on."
 
+[lints]
+workspace = true
+
 [features]
 default = ["code-aware"]
 code-aware = ["kompressor-core/code-aware"]

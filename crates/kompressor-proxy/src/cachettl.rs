@@ -57,6 +57,33 @@ pub(crate) fn extend_cache_ttl(body: &mut Value) -> usize {
 /// one writes nothing to the provider's cache, so there is nothing to read
 /// back or keep warm.
 pub(crate) fn marks_cache(body: &Value) -> bool {
+    any_marker(body, &|_| true)
+}
+
+/// Whether any marker in the body leaves its entry on the default five-minute
+/// lifetime -- the only kind a keep-warm ping does anything for.
+///
+/// False for a body whose every marker asks for an hour, whoever wrote them.
+/// Keep-warm used to skip only the requests this proxy had upgraded itself;
+/// a client that asks for `"ttl": "1h"` on its own markers was pinged every
+/// few minutes all the same, each ping a read of the whole prefix to refresh
+/// entries with most of an hour left on them. The API wants longer lifetimes
+/// before shorter ones, so a five-minute marker anywhere means the end of the
+/// prefix is on five minutes.
+pub(crate) fn marks_five_minutes(body: &Value) -> bool {
+    any_marker(body, &|marker| {
+        marker.get("ttl").and_then(Value::as_str) != Some(ONE_HOUR)
+    })
+}
+
+/// Whether a `cache_control` marker that `wanted` accepts sits anywhere the
+/// Messages API reads one.
+fn any_marker(body: &Value, wanted: &dyn Fn(&Value) -> bool) -> bool {
+    let marked = |block: &Value| -> bool {
+        block
+            .get("cache_control")
+            .is_some_and(|marker| !marker.is_null() && wanted(marker))
+    };
     let Some(object) = body.as_object() else {
         return false;
     };
@@ -86,12 +113,6 @@ pub(crate) fn marks_cache(body: &Value) -> bool {
                         })
                 })
             })
-}
-
-fn marked(block: &Value) -> bool {
-    block
-        .get("cache_control")
-        .is_some_and(|marker| !marker.is_null())
 }
 
 fn upgrade_block(block: &mut Value) -> usize {
@@ -205,5 +226,29 @@ mod tests {
         assert_eq!(extend_cache_ttl(&mut body), 0);
         let mut not_an_object = json!([1, 2]);
         assert_eq!(extend_cache_ttl(&mut not_an_object), 0);
+    }
+
+    #[test]
+    fn a_body_marked_for_an_hour_throughout_has_nothing_on_five_minutes() {
+        let hour = json!({"type": "ephemeral", "ttl": "1h"});
+        let short = json!({"type": "ephemeral"});
+        let body = |system: &Value, last: &Value| {
+            json!({
+                "system": [{"type": "text", "text": "rules", "cache_control": system}],
+                "messages": [{"role": "user", "content": [
+                    {"type": "text", "text": "hi", "cache_control": last}
+                ]}],
+            })
+        };
+        assert!(!marks_five_minutes(&body(&hour, &hour)));
+        // Mixed: the hour-long head needs nothing, the five-minute tail does.
+        assert!(marks_five_minutes(&body(&hour, &short)));
+        assert!(marks_five_minutes(&body(
+            &short,
+            &json!({"type": "ephemeral", "ttl": "5m"})
+        )));
+        // No marker at all marks nothing, on any lifetime.
+        assert!(!marks_five_minutes(&json!({"messages": []})));
+        assert!(marks_cache(&body(&hour, &hour)));
     }
 }

@@ -123,6 +123,14 @@ const SEGMENTER_KEEPS_ORDER: &str = "The segmenter sampled these as dump rows. \
      take the whole-message route: the first comes out smaller as a listing, \
      the second ships whole.";
 
+const TABULAR_MARKER_IN_PLACE: &str = "\
+     The vectors put the tabular marker after the table's last row: header, \
+     the first rows, the last row, then `[... N rows omitted]`. The omitted \
+     rows lie between the kept run and the last row, so that reads as a gap \
+     trailing the table with the last row adjacent to the kept ones. The \
+     marker now stands where the rows were. Same lines, same length, same \
+     handle; only the order of the last two differs.";
+
 /// Payloads where the engine deliberately and verifiably differs from the
 /// vectors, and why.
 ///
@@ -136,6 +144,8 @@ const SEGMENTER_KEEPS_ORDER: &str = "The segmenter sampled these as dump rows. \
 /// mode's own policy rather than a compressor's output: exempting all three
 /// would hide a real regression behind a deliberate one.
 const KNOWN_DELTAS: &[(&str, &str, &str)] = &[
+    ("tabular_csv", "*", TABULAR_MARKER_IN_PLACE),
+    ("tabular_markdown", "*", TABULAR_MARKER_IN_PLACE),
     ("08c92201eb649bc8", "*", SEGMENTER_KEEPS_ORDER),
     ("1050dae918634df1", "*", SEGMENTER_KEEPS_ORDER),
     ("f152552d55d43587", "*", SEGMENTER_KEEPS_ORDER),

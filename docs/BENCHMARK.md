@@ -66,7 +66,7 @@ mounted and the bodies parsed, so usage and cache reads are recorded exactly as
 on a compressed run and the arms differ in compression alone. The distinction
 cost a run to find: the first attempt at this control arm used `enabled` on the
 strength of a comment in `config.rs` calling it "the kill switch: off means
-forward unchanged", which describes `handler.rs` — reachable only when an
+forward unchanged", which describes `handler/` — reachable only when an
 embedder mounts the router itself, and not what `serve` does.
 
 The switch is also what the run reports. `compress = false` resolves to
@@ -814,6 +814,58 @@ sees its first byte at +0.0s. Through the proxy it sees one at +10.0s — the
 keep-alive interval — because the relay holds frames back while it decides
 whose turn the stream is. Before that keep-alive existed the client saw nothing
 for the full 25s, and a real agent gave up after five minutes of it.
+
+### Comparing local request costs
+
+Run these from the workspace root. The request benchmarks use the committed
+corpus and a temporary SQLite file. They make no provider calls.
+
+```bash
+cargo test --release --locked -p kompressor-engine --test timing -p kompressor-store --lib -p kompressor-stats bench_request -- --ignored --nocapture --test-threads=1
+KOMPRESSOR_BENCH_WINDOW=24h cargo test --release --locked -p kompressor-stats --lib bench_reports -- --ignored --nocapture --test-threads=1
+```
+
+For a baseline on an older revision, apply just the benchmark additions in
+`kompressor-engine/tests/timing.rs`, `kompressor-store/src/sqlite/query_bench.rs`
+and the store's dev-only `trace` feature there. Compare the token counts,
+fragment counts and report digests before comparing time.
+
+The following measurements compare `9a03743` with the batching changes on
+an i7-10875H using Rust 1.100 and SQLite 3.54.1. Elapsed time varies with
+machine load. Each pair gives the baseline followed by the changed build.
+
+**Compression.** The request contains the first 64 corpus payloads of 1–32 KiB,
+totalling 111,961 estimated tokens. Each timing is the median of five runs of
+31 iterations, alternating build order. The timer starts after input cloning.
+Token and fragment counts agreed in every case.
+
+| Frozen messages | Cross-turn folding | Output tokens | Fragments | p50 ms | p95 ms |
+|---:|:---|---:|---:|---:|---:|
+| 64 | on | 111,961 | 0 | 4.71 → 0.65 | 5.65 → 0.68 |
+| 60 | on | 101,112 | 28 | 19.82 → 18.05 | 22.37 → 19.05 |
+| 60 | off | 101,273 | 28 | 19.47 → 15.38 | 21.78 → 15.94 |
+| 0 | on | 46,829 | 102 | 67.04 → 63.78 | 74.89 → 70.72 |
+
+**Reference storage.** Each row measures three separate operations on
+already stored fragments. The statement count includes transaction boundaries
+for all three operations. Tracing runs separately from timing. Latencies are
+medians of 12 alternating runs of 101 iterations per operation.
+
+| Fragments × bytes | Statements | Re-store p50 µs | Verify p50 µs | Touch p50 µs |
+|---:|---:|---:|---:|---:|
+| 1 × 8192 | 10 → 10 | 17.9 → 18.6 | 3.0 → 3.1 | 12.1 → 12.6 |
+| 60 × 256 | 246 → 10 | 342.7 → 248.6 | 53.3 → 49.9 | 137.2 → 95.5 |
+| 60 × 8192 | 246 → 10 | 707.3 → 715.4 | 169.8 → 168.7 | 392.0 → 258.2 |
+| 256 × 1024 | 1030 → 22 | 2881.3 → 2881.1 | 1555.8 → 1472.5 | 1598.4 → 1006.1 |
+
+Bulk touches showed the clearest improvement. Large fragment writes were
+roughly flat and the single-fragment case was slightly slower. The timings
+exclude initial insertion, network latency and provider billing. Batches split
+at 64 rows, repeated write keys or a 512 KiB fragment budget.
+
+**Dashboard queries.** On the generated 24-hour window, the quality report
+went from 11 to 7 SQL statements and from 349,336 to 295,895 SQLite VM steps.
+All 26 report digests matched.
 
 ### Replaying a run's bodies through a binary
 

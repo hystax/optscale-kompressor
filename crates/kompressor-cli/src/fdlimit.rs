@@ -19,7 +19,7 @@ const FALLBACK: u64 = 10_240;
 /// is logged rather than fatal: the proxy works under the old limit, for fewer
 /// connections.
 #[cfg(unix)]
-pub fn raise() {
+pub(crate) fn raise() {
     use rustix::process::{Resource, Rlimit, getrlimit, setrlimit};
 
     let limit = getrlimit(Resource::Nofile);

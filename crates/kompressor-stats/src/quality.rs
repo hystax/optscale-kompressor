@@ -174,6 +174,141 @@ fn u(n: i64) -> u64 {
     n.max(0) as u64
 }
 
+/// Tenant, start and end of the window.
+type Window<'a> = (&'a str, i64, i64);
+
+/// The window's engine runs by what their request id is.
+struct RepeatedRuns {
+    /// Runs the one-run-a-request rule applies to.
+    judged: u64,
+    duplicates: i64,
+    session_runs: i64,
+    sessions: i64,
+    unfinished: i64,
+}
+
+fn check_duplicate_runs(c: &mut Checks, repeated: &RepeatedRuns) {
+    let RepeatedRuns {
+        judged,
+        duplicates,
+        session_runs,
+        sessions,
+        unfinished,
+    } = *repeated;
+    let dup_share = (judged > 0).then(|| u(duplicates) as f64 / judged as f64);
+    let mut dup_detail = format!(
+        "{} extra runs under a request id already seen, of {judged} runs; per-request joins keep one",
+        u(duplicates)
+    );
+    if session_runs > 0 {
+        dup_detail.push_str(&format!(
+            "; {} more runs are frames of {} WebSocket sessions, one id a session, and are not counted",
+            u(session_runs),
+            u(sessions)
+        ));
+    }
+    if unfinished > 0 {
+        dup_detail.push_str(&format!(
+            "; {} under ids with no request row yet are not judged",
+            u(unfinished)
+        ));
+    }
+    c.add(
+        "duplicate_runs",
+        "engine",
+        "Requests with more than one run",
+        match dup_share {
+            Some(v) if judged >= MIN_SAMPLES && v >= 0.10 => Level::Bad,
+            Some(v) if judged >= MIN_SAMPLES && v >= 0.02 => Level::Warn,
+            Some(_) if judged >= MIN_SAMPLES => Level::Ok,
+            _ => Level::Info,
+        },
+        dup_share,
+        Unit::Share,
+        dup_detail,
+        (Some(0.02), Some(0.10)),
+        false,
+        "engine",
+    );
+}
+
+/// The dropped-statistics count, warned about from the first one.
+fn check_dropped(c: &mut Checks, runtime: &QualityRuntime) {
+    c.add(
+        "stats_dropped",
+        "limits",
+        "Dropped statistics",
+        if runtime.stats_dropped > 0 {
+            Level::Warn
+        } else {
+            Level::Ok
+        },
+        Some(runtime.stats_dropped as f64),
+        Unit::Count,
+        if runtime.stats_dropped > 0 {
+            "events the queue dropped since start never reached the database".into()
+        } else {
+            "none since start".into()
+        },
+        (Some(1.0), None),
+        false,
+        "engine",
+    );
+}
+
+fn check_retention(
+    c: &mut Checks,
+    from_ms: i64,
+    raw_from_ms: Option<i64>,
+    runtime: &QualityRuntime,
+) {
+    let pruned = raw_from_ms.is_some_and(|first| first > from_ms)
+        && runtime.retention_days > 0
+        && from_ms < runtime.now_ms - i64::from(runtime.retention_days) * 86_400_000;
+    c.add(
+        "retention", "limits", "Window within retention",
+        if pruned { Level::Warn } else { Level::Ok },
+        raw_from_ms.map(|first| (runtime.now_ms - first).max(0) as f64), Unit::Ms,
+        match (pruned, runtime.retention_days) {
+            (true, days) => format!("raw rows are kept {days} days; the start of this window was pruned and only archived days remain"),
+            (false, 0) => "pruning is off; the value is the age of the oldest raw row".into(),
+            (false, days) => format!("raw rows are kept {days} days; the value is the age of the oldest"),
+        },
+        (None, None), false, "trends",
+    );
+}
+
+fn check_row_limit(c: &mut Checks, tables: &[TableRows]) {
+    let busy: Vec<&str> = tables
+        .iter()
+        .filter(|t| t.over_limit)
+        .map(|t| t.table.as_str())
+        .collect();
+    c.add(
+        "row_limit",
+        "limits",
+        "Window small enough to read whole",
+        if busy.is_empty() {
+            Level::Ok
+        } else {
+            Level::Warn
+        },
+        None,
+        Unit::Count,
+        if busy.is_empty() {
+            format!("every table under {MAX_ROWS} rows; no report is truncated")
+        } else {
+            format!(
+                "{} over {MAX_ROWS} rows: reports read only the newest; pick a shorter window",
+                busy.join(", ")
+            )
+        },
+        (None, None),
+        false,
+        "trends",
+    );
+}
+
 impl StatsReader {
     /// Column coverage and the database's limits for `tenant` over
     /// `[from_ms, to_ms)`.
@@ -187,12 +322,49 @@ impl StatsReader {
         let _snapshot = self.conn.unchecked_transaction()?;
         let window = (tenant, from_ms, to_ms);
         let mut c = Checks(Vec::new());
+        // Reuse the three coverage scans for the row limits and time ranges.
+        let mut tables = vec![
+            self.check_requests(&mut c, window)?,
+            self.check_engine_runs(&mut c, window, runtime)?,
+            self.check_retrievals(&mut c, window)?,
+        ];
 
+        // ---- what the database cannot hold
+        check_dropped(&mut c, runtime);
+        let raw_from_ms = self.first_raw_row(tenant)?;
+        check_retention(&mut c, from_ms, raw_from_ms, runtime);
+        let archived_through = self.last_archived_day(tenant)?;
+
+        // ---- the tables themselves
+        tables.extend(self.auxiliary_tables(window)?);
+        check_row_limit(&mut c, &tables);
+
+        let checks = c.0;
+        let level = checks
+            .iter()
+            .map(|c| c.level)
+            .filter(|l| *l != Level::Info)
+            .max()
+            .unwrap_or(Level::Ok);
+        Ok(QualityReport {
+            tenant: tenant.to_string(),
+            from_ms,
+            to_ms,
+            level,
+            checks,
+            tables,
+            raw_from_ms,
+            archived_through,
+            retention_days: runtime.retention_days,
+        })
+    }
+
+    fn check_requests(&self, c: &mut Checks, window: Window<'_>) -> Result<TableRows, StatsError> {
         // ---- proxied requests. "Answered model calls" are the rows that
         // should carry usage: a model call (not a pass-through, upgrade or
         // ping) the upstream answered 2xx without an error.
-        let (rows, answered, usage, conversation, engine, timing, context, stripped, shadow): (
-            i64,
+        let (table, answered, usage, conversation, engine, timing, context, stripped, shadow): (
+            TableRows,
             i64,
             i64,
             i64,
@@ -202,7 +374,7 @@ impl StatsReader {
             i64,
             i64,
         ) = self.conn.query_row(
-            "SELECT COUNT(*),
+            "SELECT COUNT(*), MIN(time_ms), MAX(time_ms),
                     COALESCE(SUM(a), 0),
                     COALESCE(SUM(a AND prompt_tokens IS NOT NULL), 0),
                     COALESCE(SUM(a AND conversation IS NOT NULL), 0),
@@ -220,19 +392,19 @@ impl StatsReader {
             window,
             |r| {
                 Ok((
-                    r.get(0)?,
-                    r.get(1)?,
-                    r.get(2)?,
+                    window_rows(r, "proxy_requests", true)?,
                     r.get(3)?,
                     r.get(4)?,
                     r.get(5)?,
                     r.get(6)?,
                     r.get(7)?,
                     r.get(8)?,
+                    r.get(9)?,
+                    r.get(10)?,
                 ))
             },
         )?;
-        let (rows, answered) = (u(rows), u(answered));
+        let (rows, answered) = (table.rows, u(answered));
         c.coverage(
             "usage",
             "requests",
@@ -286,59 +458,31 @@ impl StatsReader {
             (None, None), false, "cache",
         );
         c.optional("shadow", "requests", "Uncompressed prompt measured", (u(shadow), answered), "answered model calls", "this build does not measure the uncompressed prompt, so savings are the engine's estimate", "trends");
+        Ok(table)
+    }
 
+    fn check_engine_runs(
+        &self,
+        c: &mut Checks,
+        window: Window<'_>,
+        runtime: &QualityRuntime,
+    ) -> Result<TableRows, StatsError> {
         // ---- engine runs
-        let (runs, outcome, skips): (i64, i64, i64) = self.conn.query_row(
-            "SELECT COUNT(*), COALESCE(SUM(outcome IS NOT NULL), 0),
+        let (table, outcome, skips): (TableRows, i64, i64) = self.conn.query_row(
+            "SELECT COUNT(*), MIN(time_ms), MAX(time_ms), COALESCE(SUM(outcome IS NOT NULL), 0),
                     COALESCE(SUM(skipped_tokens_by_reason IS NOT NULL), 0)
                FROM optimization_events WHERE tenant = ?1 AND time_ms >= ?2 AND time_ms < ?3",
             window,
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            |r| {
+                Ok((
+                    window_rows(r, "optimization_events", true)?,
+                    r.get(3)?,
+                    r.get(4)?,
+                ))
+            },
         )?;
-        let runs = u(runs);
-        // Runs per request id, sorted by what the id is. One run a request is
-        // the rule on HTTP, and more than one there means a per-request join
-        // silently keeps one of them. A relayed WebSocket session is the
-        // exception by design: the connection is the unit, every frame on it
-        // is compressed under the connection's id, and its one
-        // `proxy_requests` row carries status 101. Counted as duplicates,
-        // those frames turned this check red on any deployment a Codex
-        // session went through — 38 of 211 runs in a day, every one a frame.
-        //
-        // A proxied id with no row at all, still running within the last
-        // hour, is unfinished: the row is written when the request or the
-        // session ends, so until then it cannot be told which of the two it
-        // is, and it is not judged. One that has been quiet for longer has
-        // lost its row and is judged like any other.
-        let (judged, duplicates, session_runs, sessions, unfinished): (i64, i64, i64, i64, i64) =
-            self.conn.query_row(
-                "WITH g AS (
-                     SELECT request_id, COUNT(*) n, MAX(surface = 'proxy') proxied,
-                            MAX(time_ms) last_ms
-                       FROM optimization_events
-                      WHERE tenant = ?1 AND time_ms >= ?2 AND time_ms < ?3
-                      GROUP BY request_id),
-                 k AS (
-                     SELECT n,
-                            CASE WHEN EXISTS (SELECT 1 FROM proxy_requests p
-                                               WHERE p.request_id = g.request_id
-                                                 AND p.tenant = ?1 AND p.status = 101) THEN 1
-                                 WHEN proxied AND n > 1 AND last_ms >= ?4
-                                      AND NOT EXISTS (SELECT 1 FROM proxy_requests p
-                                                       WHERE p.request_id = g.request_id
-                                                         AND p.tenant = ?1) THEN 2
-                                 ELSE 0 END kind
-                       FROM g)
-                 SELECT COALESCE(SUM(CASE WHEN kind = 0 THEN n END), 0),
-                        COALESCE(SUM(CASE WHEN kind = 0 THEN n - 1 END), 0),
-                        COALESCE(SUM(CASE WHEN kind = 1 THEN n END), 0),
-                        COALESCE(SUM(kind = 1), 0),
-                        COALESCE(SUM(CASE WHEN kind = 2 THEN n END), 0)
-                   FROM k",
-                (tenant, from_ms, to_ms, runtime.now_ms - UNFINISHED_MS),
-                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
-            )?;
-        let judged = u(judged);
+        let runs = table.rows;
+        let repeated = self.repeated_runs(window, runtime)?;
         c.coverage(
             "outcome",
             "engine",
@@ -359,53 +503,99 @@ impl StatsReader {
             Some(0.90),
             "yield",
         );
-        let dup_share = (judged > 0).then(|| u(duplicates) as f64 / judged as f64);
-        let mut dup_detail = format!(
-            "{} extra runs under a request id already seen, of {judged} runs; per-request joins keep one",
-            u(duplicates)
-        );
-        if session_runs > 0 {
-            dup_detail.push_str(&format!(
-                "; {} more runs are frames of {} WebSocket sessions, one id a session, and are not counted",
-                u(session_runs),
-                u(sessions)
-            ));
-        }
-        if unfinished > 0 {
-            dup_detail.push_str(&format!(
-                "; {} under ids with no request row yet are not judged",
-                u(unfinished)
-            ));
-        }
-        c.add(
-            "duplicate_runs",
-            "engine",
-            "Requests with more than one run",
-            match dup_share {
-                Some(v) if judged >= MIN_SAMPLES && v >= 0.10 => Level::Bad,
-                Some(v) if judged >= MIN_SAMPLES && v >= 0.02 => Level::Warn,
-                Some(_) if judged >= MIN_SAMPLES => Level::Ok,
-                _ => Level::Info,
-            },
-            dup_share,
-            Unit::Share,
-            dup_detail,
-            (Some(0.02), Some(0.10)),
-            false,
-            "engine",
-        );
+        check_duplicate_runs(c, &repeated);
+        Ok(table)
+    }
 
-        // ---- retrievals
-        let (asks, with_request, with_context, ranged, ranged_status): (i64, i64, i64, i64, i64) =
+    /// How the window's runs fall on request ids.
+    fn repeated_runs(
+        &self,
+        window: Window<'_>,
+        runtime: &QualityRuntime,
+    ) -> Result<RepeatedRuns, StatsError> {
+        let (tenant, from_ms, to_ms) = window;
+        // Runs per request id, sorted by what the id is. One run a request is
+        // the rule on HTTP, and more than one there means a per-request join
+        // silently keeps one of them. A relayed WebSocket session is the
+        // exception by design: the connection is the unit, every frame on it
+        // is compressed under the connection's id, and its one
+        // `proxy_requests` row carries status 101. Counted as duplicates,
+        // those frames turned this check red on any deployment a Codex
+        // session went through — 38 of 211 runs in a day, every one a frame.
+        //
+        // A proxied id with no row at all, still running within the last
+        // hour, is unfinished: the row is written when the request or the
+        // session ends, so until then it cannot be told which of the two it
+        // is, and it is not judged. One that has been quiet for longer has
+        // lost its row and is judged like any other.
+        // Five aggregates consume kind. Materialize it once so SQLite does
+        // not repeat the correlated request lookups for each aggregate.
+        let (judged, duplicates, session_runs, sessions, unfinished): (i64, i64, i64, i64, i64) =
             self.conn.query_row(
-                "SELECT COUNT(*), COALESCE(SUM(request_id IS NOT NULL), 0),
+                "WITH g AS (
+                     SELECT request_id, COUNT(*) n, MAX(surface = 'proxy') proxied,
+                            MAX(time_ms) last_ms
+                       FROM optimization_events
+                      WHERE tenant = ?1 AND time_ms >= ?2 AND time_ms < ?3
+                      GROUP BY request_id),
+                 k AS MATERIALIZED (
+                     SELECT n,
+                            CASE WHEN EXISTS (SELECT 1 FROM proxy_requests p
+                                               WHERE p.request_id = g.request_id
+                                                 AND p.tenant = ?1 AND p.status = 101) THEN 1
+                                 WHEN proxied AND n > 1 AND last_ms >= ?4
+                                      AND NOT EXISTS (SELECT 1 FROM proxy_requests p
+                                                       WHERE p.request_id = g.request_id
+                                                         AND p.tenant = ?1) THEN 2
+                                 ELSE 0 END kind
+                       FROM g)
+                 SELECT COALESCE(SUM(CASE WHEN kind = 0 THEN n END), 0),
+                        COALESCE(SUM(CASE WHEN kind = 0 THEN n - 1 END), 0),
+                        COALESCE(SUM(CASE WHEN kind = 1 THEN n END), 0),
+                        COALESCE(SUM(kind = 1), 0),
+                        COALESCE(SUM(CASE WHEN kind = 2 THEN n END), 0)
+                   FROM k",
+                (tenant, from_ms, to_ms, runtime.now_ms - UNFINISHED_MS),
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+            )?;
+        Ok(RepeatedRuns {
+            judged: u(judged),
+            duplicates,
+            session_runs,
+            sessions,
+            unfinished,
+        })
+    }
+
+    fn check_retrievals(
+        &self,
+        c: &mut Checks,
+        window: Window<'_>,
+    ) -> Result<TableRows, StatsError> {
+        // ---- retrievals
+        let (table, with_request, with_context, ranged, ranged_status): (
+            TableRows,
+            i64,
+            i64,
+            i64,
+            i64,
+        ) = self.conn.query_row(
+            "SELECT COUNT(*), MIN(time_ms), MAX(time_ms), COALESCE(SUM(request_id IS NOT NULL), 0),
                     COALESCE(SUM(context_json IS NOT NULL), 0), COALESCE(SUM(ranged), 0),
                     COALESCE(SUM(ranged AND range_status IS NOT NULL), 0)
                FROM retrieval_events WHERE tenant = ?1 AND time_ms >= ?2 AND time_ms < ?3",
-                window,
-                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
-            )?;
-        let asks = u(asks);
+            window,
+            |r| {
+                Ok((
+                    window_rows(r, "retrieval_events", true)?,
+                    r.get(3)?,
+                    r.get(4)?,
+                    r.get(5)?,
+                    r.get(6)?,
+                ))
+            },
+        )?;
+        let asks = table.rows;
         c.coverage(
             "retrieval_request",
             "retrieval",
@@ -435,28 +625,11 @@ impl StatsReader {
             "recorded only by builds that know the range outcome",
             "store",
         );
+        Ok(table)
+    }
 
-        // ---- what the database cannot hold
-        c.add(
-            "stats_dropped",
-            "limits",
-            "Dropped statistics",
-            if runtime.stats_dropped > 0 {
-                Level::Warn
-            } else {
-                Level::Ok
-            },
-            Some(runtime.stats_dropped as f64),
-            Unit::Count,
-            if runtime.stats_dropped > 0 {
-                "events the queue dropped since start never reached the database".into()
-            } else {
-                "none since start".into()
-            },
-            (Some(1.0), None),
-            false,
-            "engine",
-        );
+    /// The tenant's earliest raw row in any table.
+    fn first_raw_row(&self, tenant: &str) -> Result<Option<i64>, StatsError> {
         let raw_from_ms: Option<i64> = self.conn.query_row(
             "SELECT MIN(t) FROM (SELECT MIN(time_ms) t FROM optimization_events WHERE tenant = ?1
                UNION ALL SELECT MIN(time_ms) FROM retrieval_events WHERE tenant = ?1
@@ -464,20 +637,11 @@ impl StatsReader {
             [tenant],
             |r| r.get(0),
         )?;
-        let pruned = raw_from_ms.is_some_and(|first| first > from_ms)
-            && runtime.retention_days > 0
-            && from_ms < runtime.now_ms - i64::from(runtime.retention_days) * 86_400_000;
-        c.add(
-            "retention", "limits", "Window within retention",
-            if pruned { Level::Warn } else { Level::Ok },
-            raw_from_ms.map(|first| (runtime.now_ms - first).max(0) as f64), Unit::Ms,
-            match (pruned, runtime.retention_days) {
-                (true, days) => format!("raw rows are kept {days} days; the start of this window was pruned and only archived days remain"),
-                (false, 0) => "pruning is off; the value is the age of the oldest raw row".into(),
-                (false, days) => format!("raw rows are kept {days} days; the value is the age of the oldest"),
-            },
-            (None, None), false, "trends",
-        );
+        Ok(raw_from_ms)
+    }
+
+    /// The last day either daily archive holds.
+    fn last_archived_day(&self, tenant: &str) -> Result<Option<String>, StatsError> {
         let archived_through: Option<String> = self
             .conn
             .query_row(
@@ -488,80 +652,39 @@ impl StatsReader {
             )
             .optional()?
             .flatten();
-
-        // ---- the tables themselves
-        let mut tables = Vec::new();
-        for (table, limited) in [
-            ("proxy_requests", true),
-            ("optimization_events", true),
-            ("retrieval_events", true),
-            ("protected_ref_events", false),
-            ("request_context", false),
-        ] {
-            let (n, first, last): (i64, Option<i64>, Option<i64>) = self.conn.query_row(
-                &format!(
-                    "SELECT COUNT(*), MIN(time_ms), MAX(time_ms) FROM {table}
-                      WHERE tenant = ?1 AND time_ms >= ?2 AND time_ms < ?3"
-                ),
-                window,
-                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
-            )?;
-            tables.push(TableRows {
-                table: table.into(),
-                rows: u(n),
-                first_ms: first,
-                last_ms: last,
-                over_limit: limited && u(n) > MAX_ROWS as u64,
-            });
-        }
-        let busy: Vec<&str> = tables
-            .iter()
-            .filter(|t| t.over_limit)
-            .map(|t| t.table.as_str())
-            .collect();
-        c.add(
-            "row_limit",
-            "limits",
-            "Window small enough to read whole",
-            if busy.is_empty() {
-                Level::Ok
-            } else {
-                Level::Warn
-            },
-            None,
-            Unit::Count,
-            if busy.is_empty() {
-                format!("every table under {MAX_ROWS} rows; no report is truncated")
-            } else {
-                format!(
-                    "{} over {MAX_ROWS} rows: reports read only the newest; pick a shorter window",
-                    busy.join(", ")
-                )
-            },
-            (None, None),
-            false,
-            "trends",
-        );
-
-        let checks = c.0;
-        let level = checks
-            .iter()
-            .map(|c| c.level)
-            .filter(|l| *l != Level::Info)
-            .max()
-            .unwrap_or(Level::Ok);
-        Ok(QualityReport {
-            tenant: tenant.to_string(),
-            from_ms,
-            to_ms,
-            level,
-            checks,
-            tables,
-            raw_from_ms,
-            archived_through,
-            retention_days: runtime.retention_days,
-        })
+        Ok(archived_through)
     }
+
+    fn auxiliary_tables(&self, window: Window<'_>) -> Result<[TableRows; 2], StatsError> {
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT COUNT(*), MIN(time_ms), MAX(time_ms) FROM protected_ref_events
+               WHERE tenant = ?1 AND time_ms >= ?2 AND time_ms < ?3
+             UNION ALL
+             SELECT COUNT(*), MIN(time_ms), MAX(time_ms) FROM request_context
+               WHERE tenant = ?1 AND time_ms >= ?2 AND time_ms < ?3",
+        )?;
+        let mut rows = stmt.query(window)?;
+        let mut next = |name| {
+            window_rows(
+                rows.next()?.ok_or(rusqlite::Error::QueryReturnedNoRows)?,
+                name,
+                false,
+            )
+        };
+        Ok([next("protected_ref_events")?, next("request_context")?])
+    }
+}
+
+/// Each coverage query starts with count, first and last timestamp.
+fn window_rows(row: &rusqlite::Row<'_>, name: &str, limited: bool) -> rusqlite::Result<TableRows> {
+    let rows = u(row.get(0)?);
+    Ok(TableRows {
+        table: name.into(),
+        rows,
+        first_ms: row.get(1)?,
+        last_ms: row.get(2)?,
+        over_limit: limited && rows > MAX_ROWS as u64,
+    })
 }
 
 #[cfg(test)]

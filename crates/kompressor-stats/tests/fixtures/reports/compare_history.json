@@ -1,0 +1,2543 @@
+{
+  "current": {
+    "from_ms": 1700524800000,
+    "to_ms": 1700697600000,
+    "metrics": {
+      "client_requests": 233,
+      "compressions": 171,
+      "saved_gross": 338435,
+      "retrieved_tokens": 46728,
+      "input_tokens": 12649089,
+      "output_tokens": 21498,
+      "usage_rows": 268,
+      "ping_requests": 84,
+      "input_equivalent_cost": 7423355.049999999,
+      "ping_input_equivalent_cost": 1049178.6,
+      "errors": 41,
+      "retrieval_rounds": 113,
+      "latency_samples": 233,
+      "latency_ms_total": 522205.2130000001
+    },
+    "conversations": 12,
+    "net_reduction": 291707,
+    "net_per_client": 1251.961373390558,
+    "input_per_client": 54287.9356223176,
+    "input_per_conversation": 1054090.75,
+    "error_share": 0.1759656652360515,
+    "mean_latency_ms": 2241.224090128756,
+    "rows": [
+      {
+        "dimension": {
+          "model": "claude-haiku-5-5",
+          "mode": "lossless",
+          "surface": "api",
+          "build_version": "",
+          "config_fingerprint": "",
+          "experiment_id": "",
+          "run_id": "",
+          "settings_json": ""
+        },
+        "metrics": {
+          "client_requests": 0,
+          "compressions": 2,
+          "saved_gross": 6540,
+          "retrieved_tokens": 1000,
+          "input_tokens": 0,
+          "output_tokens": 0,
+          "usage_rows": 0,
+          "ping_requests": 0,
+          "input_equivalent_cost": 0.0,
+          "ping_input_equivalent_cost": 0.0,
+          "errors": 0,
+          "retrieval_rounds": 0,
+          "latency_samples": 0,
+          "latency_ms_total": 0.0
+        },
+        "conversations": 0
+      },
+      {
+        "dimension": {
+          "model": "claude-haiku-5-5",
+          "mode": "lossless",
+          "surface": "cli",
+          "build_version": "",
+          "config_fingerprint": "",
+          "experiment_id": "",
+          "run_id": "",
+          "settings_json": ""
+        },
+        "metrics": {
+          "client_requests": 0,
+          "compressions": 2,
+          "saved_gross": 0,
+          "retrieved_tokens": 1000,
+          "input_tokens": 0,
+          "output_tokens": 0,
+          "usage_rows": 0,
+          "ping_requests": 0,
+          "input_equivalent_cost": 0.0,
+          "ping_input_equivalent_cost": 0.0,
+          "errors": 0,
+          "retrieval_rounds": 0,
+          "latency_samples": 0,
+          "latency_ms_total": 0.0
+        },
+        "conversations": 0
+      },
+      {
+        "dimension": {
+          "model": "claude-haiku-5-5",
+          "mode": "lossless",
+          "surface": "mcp",
+          "build_version": "",
+          "config_fingerprint": "",
+          "experiment_id": "",
+          "run_id": "",
+          "settings_json": ""
+        },
+        "metrics": {
+          "client_requests": 0,
+          "compressions": 2,
+          "saved_gross": 5235,
+          "retrieved_tokens": 0,
+          "input_tokens": 0,
+          "output_tokens": 0,
+          "usage_rows": 0,
+          "ping_requests": 0,
+          "input_equivalent_cost": 0.0,
+          "ping_input_equivalent_cost": 0.0,
+          "errors": 0,
+          "retrieval_rounds": 0,
+          "latency_samples": 0,
+          "latency_ms_total": 0.0
+        },
+        "conversations": 0
+      },
+      {
+        "dimension": {
+          "model": "claude-haiku-5-5",
+          "mode": "lossless",
+          "surface": "proxy",
+          "build_version": "2.7.0",
+          "config_fingerprint": "fp-1",
+          "experiment_id": "",
+          "run_id": "run-6",
+          "settings_json": "{\"engine\":{\"mode\":\"recoverable\"},\"proxy\":{\"compress\":true}}"
+        },
+        "metrics": {
+          "client_requests": 13,
+          "compressions": 13,
+          "saved_gross": 25623,
+          "retrieved_tokens": 4199,
+          "input_tokens": 550647,
+          "output_tokens": 1048,
+          "usage_rows": 12,
+          "ping_requests": 0,
+          "input_equivalent_cost": 412217.19999999995,
+          "ping_input_equivalent_cost": 0.0,
+          "errors": 1,
+          "retrieval_rounds": 11,
+          "latency_samples": 13,
+          "latency_ms_total": 33062.363
+        },
+        "conversations": 1
+      },
+      {
+        "dimension": {
+          "model": "claude-haiku-5-5",
+          "mode": "lossless",
+          "surface": "proxy",
+          "build_version": "2.7.0",
+          "config_fingerprint": "fp-1",
+          "experiment_id": "",
+          "run_id": "run-7",
+          "settings_json": "{\"engine\":{\"mode\":\"recoverable\"},\"proxy\":{\"compress\":true}}"
+        },
+        "metrics": {
+          "client_requests": 13,
+          "compressions": 13,
+          "saved_gross": 25841,
+          "retrieved_tokens": 5871,
+          "input_tokens": 546361,
+          "output_tokens": 1048,
+          "usage_rows": 12,
+          "ping_requests": 0,
+          "input_equivalent_cost": 408277.55000000005,
+          "ping_input_equivalent_cost": 0.0,
+          "errors": 1,
+          "retrieval_rounds": 12,
+          "latency_samples": 13,
+          "latency_ms_total": 41587.742
+        },
+        "conversations": 1
+      },
+      {
+        "dimension": {
+          "model": "claude-haiku-5-5",
+          "mode": "recoverable",
+          "surface": "proxy",
+          "build_version": "2.7.0",
+          "config_fingerprint": "fp-1",
+          "experiment_id": "",
+          "run_id": "run-6",
+          "settings_json": "{\"engine\":{\"mode\":\"recoverable\"},\"proxy\":{\"compress\":true}}"
+        },
+        "metrics": {
+          "client_requests": 3,
+          "compressions": 0,
+          "saved_gross": 0,
+          "retrieved_tokens": 0,
+          "input_tokens": 518332,
+          "output_tokens": 740,
+          "usage_rows": 10,
+          "ping_requests": 7,
+          "input_equivalent_cost": 205447.79999999996,
+          "ping_input_equivalent_cost": 91062.3,
+          "errors": 0,
+          "retrieval_rounds": 0,
+          "latency_samples": 3,
+          "latency_ms_total": 7460.157999999999
+        },
+        "conversations": 1
+      },
+      {
+        "dimension": {
+          "model": "claude-haiku-5-5",
+          "mode": "recoverable",
+          "surface": "proxy",
+          "build_version": "2.7.0",
+          "config_fingerprint": "fp-1",
+          "experiment_id": "",
+          "run_id": "run-7",
+          "settings_json": "{\"engine\":{\"mode\":\"recoverable\"},\"proxy\":{\"compress\":true}}"
+        },
+        "metrics": {
+          "client_requests": 3,
+          "compressions": 0,
+          "saved_gross": 0,
+          "retrieved_tokens": 0,
+          "input_tokens": 514256,
+          "output_tokens": 740,
+          "usage_rows": 10,
+          "ping_requests": 7,
+          "input_equivalent_cost": 205940.19999999998,
+          "ping_input_equivalent_cost": 92292.95000000001,
+          "errors": 0,
+          "retrieval_rounds": 0,
+          "latency_samples": 3,
+          "latency_ms_total": 6518.991
+        },
+        "conversations": 1
+      },
+      {
+        "dimension": {
+          "model": "claude-opus-5-5",
+          "mode": "recoverable",
+          "surface": "proxy",
+          "build_version": "2.7.0",
+          "config_fingerprint": "fp-1",
+          "experiment_id": "",
+          "run_id": "run-6",
+          "settings_json": "{\"engine\":{\"mode\":\"recoverable\"},\"proxy\":{\"compress\":true}}"
+        },
+        "metrics": {
+          "client_requests": 16,
+          "compressions": 12,
+          "saved_gross": 22638,
+          "retrieved_tokens": 3744,
+          "input_tokens": 1016981,
+          "output_tokens": 1788,
+          "usage_rows": 22,
+          "ping_requests": 7,
+          "input_equivalent_cost": 555418.8,
+          "ping_input_equivalent_cost": 71582.25,
+          "errors": 1,
+          "retrieval_rounds": 11,
+          "latency_samples": 16,
+          "latency_ms_total": 42818.185
+        },
+        "conversations": 1
+      },
+      {
+        "dimension": {
+          "model": "claude-opus-5-5",
+          "mode": "recoverable",
+          "surface": "proxy",
+          "build_version": "2.7.0",
+          "config_fingerprint": "fp-1",
+          "experiment_id": "",
+          "run_id": "run-7",
+          "settings_json": "{\"engine\":{\"mode\":\"recoverable\"},\"proxy\":{\"compress\":true}}"
+        },
+        "metrics": {
+          "client_requests": 16,
+          "compressions": 13,
+          "saved_gross": 22824,
+          "retrieved_tokens": 2012,
+          "input_tokens": 1044599,
+          "output_tokens": 1788,
+          "usage_rows": 22,
+          "ping_requests": 7,
+          "input_equivalent_cost": 574310.7,
+          "ping_input_equivalent_cost": 75103.85,
+          "errors": 1,
+          "retrieval_rounds": 5,
+          "latency_samples": 16,
+          "latency_ms_total": 38721.62600000001
+        },
+        "conversations": 1
+      },
+      {
+        "dimension": {
+          "model": "claude-opus-5-5",
+          "mode": "unrecorded",
+          "surface": "proxy",
+          "build_version": "",
+          "config_fingerprint": "",
+          "experiment_id": "",
+          "run_id": "",
+          "settings_json": ""
+        },
+        "metrics": {
+          "client_requests": 4,
+          "compressions": 0,
+          "saved_gross": 0,
+          "retrieved_tokens": 0,
+          "input_tokens": 3600,
+          "output_tokens": 0,
+          "usage_rows": 4,
+          "ping_requests": 0,
+          "input_equivalent_cost": 3600.0,
+          "ping_input_equivalent_cost": 0.0,
+          "errors": 4,
+          "retrieval_rounds": 0,
+          "latency_samples": 4,
+          "latency_ms_total": 610.71
+        },
+        "conversations": 0
+      },
+      {
+        "dimension": {
+          "model": "claude-sonnet-5-5",
+          "mode": "recoverable",
+          "surface": "proxy",
+          "build_version": "2.7.1",
+          "config_fingerprint": "fp-1",
+          "experiment_id": "adaptive-ttl",
+          "run_id": "run-6",
+          "settings_json": "{\"engine\":{\"mode\":\"recoverable\"},\"proxy\":{\"compress\":true}}"
+        },
+        "metrics": {
+          "client_requests": 16,
+          "compressions": 13,
+          "saved_gross": 24666,
+          "retrieved_tokens": 4138,
+          "input_tokens": 1072175,
+          "output_tokens": 1795,
+          "usage_rows": 22,
+          "ping_requests": 7,
+          "input_equivalent_cost": 923433.1500000001,
+          "ping_input_equivalent_cost": 113943.55,
+          "errors": 1,
+          "retrieval_rounds": 9,
+          "latency_samples": 16,
+          "latency_ms_total": 39430.839
+        },
+        "conversations": 1
+      },
+      {
+        "dimension": {
+          "model": "claude-sonnet-5-5",
+          "mode": "recoverable",
+          "surface": "proxy",
+          "build_version": "2.7.1",
+          "config_fingerprint": "fp-1",
+          "experiment_id": "adaptive-ttl",
+          "run_id": "run-7",
+          "settings_json": "{\"engine\":{\"mode\":\"recoverable\"},\"proxy\":{\"compress\":true}}"
+        },
+        "metrics": {
+          "client_requests": 16,
+          "compressions": 13,
+          "saved_gross": 22342,
+          "retrieved_tokens": 1878,
+          "input_tokens": 1058800,
+          "output_tokens": 1795,
+          "usage_rows": 22,
+          "ping_requests": 7,
+          "input_equivalent_cost": 911751.6,
+          "ping_input_equivalent_cost": 110712.34999999999,
+          "errors": 1,
+          "retrieval_rounds": 6,
+          "latency_samples": 16,
+          "latency_ms_total": 44681.696
+        },
+        "conversations": 1
+      },
+      {
+        "dimension": {
+          "model": "gpt-5.5",
+          "mode": "aggressive",
+          "surface": "proxy",
+          "build_version": "2.7.0",
+          "config_fingerprint": "fp-1",
+          "experiment_id": "",
+          "run_id": "run-6",
+          "settings_json": "{\"engine\":{\"mode\":\"recoverable\"},\"proxy\":{\"compress\":true}}"
+        },
+        "metrics": {
+          "client_requests": 13,
+          "compressions": 14,
+          "saved_gross": 26787,
+          "retrieved_tokens": 4986,
+          "input_tokens": 536453,
+          "output_tokens": 1048,
+          "usage_rows": 12,
+          "ping_requests": 0,
+          "input_equivalent_cost": 325891.7,
+          "ping_input_equivalent_cost": 0.0,
+          "errors": 1,
+          "retrieval_rounds": 10,
+          "latency_samples": 13,
+          "latency_ms_total": 35075.08700000001
+        },
+        "conversations": 1
+      },
+      {
+        "dimension": {
+          "model": "gpt-5.5",
+          "mode": "aggressive",
+          "surface": "proxy",
+          "build_version": "2.7.0",
+          "config_fingerprint": "fp-1",
+          "experiment_id": "",
+          "run_id": "run-7",
+          "settings_json": "{\"engine\":{\"mode\":\"recoverable\"},\"proxy\":{\"compress\":true}}"
+        },
+        "metrics": {
+          "client_requests": 13,
+          "compressions": 14,
+          "saved_gross": 28096,
+          "retrieved_tokens": 3818,
+          "input_tokens": 551557,
+          "output_tokens": 1048,
+          "usage_rows": 12,
+          "ping_requests": 0,
+          "input_equivalent_cost": 335493.10000000003,
+          "ping_input_equivalent_cost": 0.0,
+          "errors": 1,
+          "retrieval_rounds": 8,
+          "latency_samples": 13,
+          "latency_ms_total": 38223.419
+        },
+        "conversations": 1
+      },
+      {
+        "dimension": {
+          "model": "gpt-5.5",
+          "mode": "recoverable",
+          "surface": "proxy",
+          "build_version": "2.7.0",
+          "config_fingerprint": "fp-1",
+          "experiment_id": "",
+          "run_id": "run-6",
+          "settings_json": "{\"engine\":{\"mode\":\"recoverable\"},\"proxy\":{\"compress\":true}}"
+        },
+        "metrics": {
+          "client_requests": 3,
+          "compressions": 0,
+          "saved_gross": 0,
+          "retrieved_tokens": 0,
+          "input_tokens": 500601,
+          "output_tokens": 740,
+          "usage_rows": 10,
+          "ping_requests": 7,
+          "input_equivalent_cost": 166137.6,
+          "ping_input_equivalent_cost": 76895.4,
+          "errors": 0,
+          "retrieval_rounds": 0,
+          "latency_samples": 3,
+          "latency_ms_total": 10947.483
+        },
+        "conversations": 1
+      },
+      {
+        "dimension": {
+          "model": "gpt-5.5",
+          "mode": "recoverable",
+          "surface": "proxy",
+          "build_version": "2.7.0",
+          "config_fingerprint": "fp-1",
+          "experiment_id": "",
+          "run_id": "run-7",
+          "settings_json": "{\"engine\":{\"mode\":\"recoverable\"},\"proxy\":{\"compress\":true}}"
+        },
+        "metrics": {
+          "client_requests": 3,
+          "compressions": 0,
+          "saved_gross": 0,
+          "retrieved_tokens": 0,
+          "input_tokens": 518068,
+          "output_tokens": 740,
+          "usage_rows": 10,
+          "ping_requests": 7,
+          "input_equivalent_cost": 173817.10000000003,
+          "ping_input_equivalent_cost": 80370.1,
+          "errors": 0,
+          "retrieval_rounds": 0,
+          "latency_samples": 3,
+          "latency_ms_total": 6892.677
+        },
+        "conversations": 1
+      },
+      {
+        "dimension": {
+          "model": "gpt-5.5",
+          "mode": "unrecorded",
+          "surface": "proxy",
+          "build_version": "",
+          "config_fingerprint": "",
+          "experiment_id": "",
+          "run_id": "",
+          "settings_json": ""
+        },
+        "metrics": {
+          "client_requests": 21,
+          "compressions": 0,
+          "saved_gross": 0,
+          "retrieved_tokens": 0,
+          "input_tokens": 0,
+          "output_tokens": 0,
+          "usage_rows": 0,
+          "ping_requests": 0,
+          "input_equivalent_cost": 0.0,
+          "ping_input_equivalent_cost": 0.0,
+          "errors": 21,
+          "retrieval_rounds": 0,
+          "latency_samples": 21,
+          "latency_ms_total": 12694.693000000001
+        },
+        "conversations": 0
+      },
+      {
+        "dimension": {
+          "model": "gpt-5.5-codex",
+          "mode": "recoverable",
+          "surface": "proxy",
+          "build_version": "2.7.1",
+          "config_fingerprint": "fp-1",
+          "experiment_id": "",
+          "run_id": "run-6",
+          "settings_json": "{\"engine\":{\"mode\":\"recoverable\"},\"proxy\":{\"compress\":true}}"
+        },
+        "metrics": {
+          "client_requests": 17,
+          "compressions": 17,
+          "saved_gross": 36529,
+          "retrieved_tokens": 2492,
+          "input_tokens": 1023055,
+          "output_tokens": 1795,
+          "usage_rows": 22,
+          "ping_requests": 7,
+          "input_equivalent_cost": 483730.90000000014,
+          "ping_input_equivalent_cost": 76118.49999999999,
+          "errors": 1,
+          "retrieval_rounds": 9,
+          "latency_samples": 17,
+          "latency_ms_total": 37590.79200000001
+        },
+        "conversations": 1
+      },
+      {
+        "dimension": {
+          "model": "gpt-5.5-codex",
+          "mode": "recoverable",
+          "surface": "proxy",
+          "build_version": "2.7.1",
+          "config_fingerprint": "fp-1",
+          "experiment_id": "",
+          "run_id": "run-7",
+          "settings_json": "{\"engine\":{\"mode\":\"recoverable\"},\"proxy\":{\"compress\":true}}"
+        },
+        "metrics": {
+          "client_requests": 17,
+          "compressions": 17,
+          "saved_gross": 41350,
+          "retrieved_tokens": 3867,
+          "input_tokens": 1064559,
+          "output_tokens": 1795,
+          "usage_rows": 22,
+          "ping_requests": 7,
+          "input_equivalent_cost": 506101.8,
+          "ping_input_equivalent_cost": 78560.8,
+          "errors": 1,
+          "retrieval_rounds": 11,
+          "latency_samples": 17,
+          "latency_ms_total": 39289.654
+        },
+        "conversations": 1
+      },
+      {
+        "dimension": {
+          "model": "unrecorded",
+          "mode": "recoverable",
+          "surface": "proxy",
+          "build_version": "2.7.1",
+          "config_fingerprint": "fp-1",
+          "experiment_id": "",
+          "run_id": "run-6",
+          "settings_json": "{\"engine\":{\"mode\":\"recoverable\"},\"proxy\":{\"compress\":true}}"
+        },
+        "metrics": {
+          "client_requests": 14,
+          "compressions": 13,
+          "saved_gross": 27281,
+          "retrieved_tokens": 2530,
+          "input_tokens": 984878,
+          "output_tokens": 1535,
+          "usage_rows": 20,
+          "ping_requests": 7,
+          "input_equivalent_cost": 584285.4500000001,
+          "ping_input_equivalent_cost": 92896.04999999999,
+          "errors": 1,
+          "retrieval_rounds": 8,
+          "latency_samples": 14,
+          "latency_ms_total": 32668.254000000004
+        },
+        "conversations": 1
+      },
+      {
+        "dimension": {
+          "model": "unrecorded",
+          "mode": "recoverable",
+          "surface": "proxy",
+          "build_version": "2.7.1",
+          "config_fingerprint": "fp-1",
+          "experiment_id": "",
+          "run_id": "run-7",
+          "settings_json": "{\"engine\":{\"mode\":\"recoverable\"},\"proxy\":{\"compress\":true}}"
+        },
+        "metrics": {
+          "client_requests": 14,
+          "compressions": 13,
+          "saved_gross": 22683,
+          "retrieved_tokens": 4193,
+          "input_tokens": 937837,
+          "output_tokens": 1535,
+          "usage_rows": 20,
+          "ping_requests": 7,
+          "input_equivalent_cost": 556488.3999999999,
+          "ping_input_equivalent_cost": 89640.5,
+          "errors": 1,
+          "retrieval_rounds": 13,
+          "latency_samples": 14,
+          "latency_ms_total": 48075.937000000005
+        },
+        "conversations": 1
+      },
+      {
+        "dimension": {
+          "model": "unrecorded",
+          "mode": "unrecorded",
+          "surface": "mcp",
+          "build_version": "",
+          "config_fingerprint": "",
+          "experiment_id": "",
+          "run_id": "",
+          "settings_json": ""
+        },
+        "metrics": {
+          "client_requests": 0,
+          "compressions": 0,
+          "saved_gross": 0,
+          "retrieved_tokens": 1000,
+          "input_tokens": 0,
+          "output_tokens": 0,
+          "usage_rows": 0,
+          "ping_requests": 0,
+          "input_equivalent_cost": 0.0,
+          "ping_input_equivalent_cost": 0.0,
+          "errors": 0,
+          "retrieval_rounds": 0,
+          "latency_samples": 0,
+          "latency_ms_total": 0.0
+        },
+        "conversations": 0
+      },
+      {
+        "dimension": {
+          "model": "unrecorded",
+          "mode": "unrecorded",
+          "surface": "proxy",
+          "build_version": "",
+          "config_fingerprint": "",
+          "experiment_id": "",
+          "run_id": "",
+          "settings_json": ""
+        },
+        "metrics": {
+          "client_requests": 18,
+          "compressions": 0,
+          "saved_gross": 0,
+          "retrieved_tokens": 0,
+          "input_tokens": 206330,
+          "output_tokens": 520,
+          "usage_rows": 4,
+          "ping_requests": 0,
+          "input_equivalent_cost": 91012.00000000001,
+          "ping_input_equivalent_cost": 0.0,
+          "errors": 4,
+          "retrieval_rounds": 0,
+          "latency_samples": 18,
+          "latency_ms_total": 5854.907
+        },
+        "conversations": 2
+      }
+    ],
+    "archived_partial_days_omitted": 0
+  },
+  "baseline": {
+    "from_ms": 1700006400000,
+    "to_ms": 1700524800000,
+    "metrics": {
+      "client_requests": 675,
+      "compressions": 516,
+      "saved_gross": 996377,
+      "retrieved_tokens": 160756,
+      "input_tokens": 38195265,
+      "output_tokens": 64494,
+      "usage_rows": 804,
+      "ping_requests": 252,
+      "input_equivalent_cost": 22369067.249999993,
+      "ping_input_equivalent_cost": 3161005.8499999996,
+      "errors": 99,
+      "retrieval_rounds": 366,
+      "latency_samples": 675,
+      "latency_ms_total": 1568675.955
+    },
+    "conversations": 36,
+    "net_reduction": 835621,
+    "net_per_client": 1237.957037037037,
+    "input_per_client": 56585.57777777778,
+    "input_per_conversation": 1060979.5833333333,
+    "error_share": 0.14666666666666667,
+    "mean_latency_ms": 2323.964377777778,
+    "rows": [
+      {
+        "dimension": {
+          "model": "claude-haiku-5-5",
+          "mode": "lossless",
+          "surface": "api",
+          "build_version": "",
+          "config_fingerprint": "",
+          "experiment_id": "",
+          "run_id": "",
+          "settings_json": ""
+        },
+        "metrics": {
+          "client_requests": 0,
+          "compressions": 6,
+          "saved_gross": 18449,
+          "retrieved_tokens": 3000,
+          "input_tokens": 0,
+          "output_tokens": 0,
+          "usage_rows": 0,
+          "ping_requests": 0,
+          "input_equivalent_cost": 0.0,
+          "ping_input_equivalent_cost": 0.0,
+          "errors": 0,
+          "retrieval_rounds": 0,
+          "latency_samples": 0,
+          "latency_ms_total": 0.0
+        },
+        "conversations": 0
+      },
+      {
+        "dimension": {
+          "model": "claude-haiku-5-5",
+          "mode": "lossless",
+          "surface": "cli",
+          "build_version": "",
+          "config_fingerprint": "",
+          "experiment_id": "",
+          "run_id": "",
+          "settings_json": ""
+        },
+        "metrics": {
+          "client_requests": 0,
+          "compressions": 6,
+          "saved_gross": 0,
+          "retrieved_tokens": 3000,
+          "input_tokens": 0,
+          "output_tokens": 0,
+          "usage_rows": 0,
+          "ping_requests": 0,
+          "input_equivalent_cost": 0.0,
+          "ping_input_equivalent_cost": 0.0,
+          "errors": 0,
+          "retrieval_rounds": 0,
+          "latency_samples": 0,
+          "latency_ms_total": 0.0
+        },
+        "conversations": 0
+      },
+      {
+        "dimension": {
+          "model": "claude-haiku-5-5",
+          "mode": "lossless",
+          "surface": "mcp",
+          "build_version": "",
+          "config_fingerprint": "",
+          "experiment_id": "",
+          "run_id": "",
+          "settings_json": ""
+        },
+        "metrics": {
+          "client_requests": 0,
+          "compressions": 6,
+          "saved_gross": 19592,
+          "retrieved_tokens": 0,
+          "input_tokens": 0,
+          "output_tokens": 0,
+          "usage_rows": 0,
+          "ping_requests": 0,
+          "input_equivalent_cost": 0.0,
+          "ping_input_equivalent_cost": 0.0,
+          "errors": 0,
+          "retrieval_rounds": 0,
+          "latency_samples": 0,
+          "latency_ms_total": 0.0
+        },
+        "conversations": 0
+      },
+      {
+        "dimension": {
+          "model": "claude-haiku-5-5",
+          "mode": "lossless",
+          "surface": "proxy",
+          "build_version": "2.5.0",
+          "config_fingerprint": "fp-0",
+          "experiment_id": "",
+          "run_id": "run-0",
+          "settings_json": "{\"engine\":{\"mode\":\"recoverable\"},\"proxy\":{\"compress\":true}}"
+        },
+        "metrics": {
+          "client_requests": 13,
+          "compressions": 13,
+          "saved_gross": 29172,
+          "retrieved_tokens": 3856,
+          "input_tokens": 535541,
+          "output_tokens": 1048,
+          "usage_rows": 12,
+          "ping_requests": 0,
+          "input_equivalent_cost": 400579.9499999999,
+          "ping_input_equivalent_cost": 0.0,
+          "errors": 1,
+          "retrieval_rounds": 10,
+          "latency_samples": 13,
+          "latency_ms_total": 32028.733999999997
+        },
+        "conversations": 1
+      },
+      {
+        "dimension": {
+          "model": "claude-haiku-5-5",
+          "mode": "lossless",
+          "surface": "proxy",
+          "build_version": "2.5.0",
+          "config_fingerprint": "fp-0",
+          "experiment_id": "",
+          "run_id": "run-1",
+          "settings_json": "{\"engine\":{\"mode\":\"recoverable\"},\"proxy\":{\"compress\":true}}"
+        },
+        "metrics": {
+          "client_requests": 13,
+          "compressions": 13,
+          "saved_gross": 23199,
+          "retrieved_tokens": 5688,
+          "input_tokens": 535989,
+          "output_tokens": 1048,
+          "usage_rows": 12,
+          "ping_requests": 0,
+          "input_equivalent_cost": 402316.15,
+          "ping_input_equivalent_cost": 0.0,
+          "errors": 1,
+          "retrieval_rounds": 12,
+          "latency_samples": 13,
+          "latency_ms_total": 38282.123
+        },
+        "conversations": 1
+      },
+      {
+        "dimension": {
+          "model": "claude-haiku-5-5",
+          "mode": "lossless",
+          "surface": "proxy",
+          "build_version": "2.5.0",
+          "config_fingerprint": "fp-0",
+          "experiment_id": "",
+          "run_id": "run-2",
+          "settings_json": "{\"engine\":{\"mode\":\"recoverable\"},\"proxy\":{\"compress\":true}}"
+        },
+        "metrics": {
+          "client_requests": 13,
+          "compressions": 13,
+          "saved_gross": 24692,
+          "retrieved_tokens": 4250,
+          "input_tokens": 567801,
+          "output_tokens": 1048,
+          "usage_rows": 12,
+          "ping_requests": 0,
+          "input_equivalent_cost": 424462.2,
+          "ping_input_equivalent_cost": 0.0,
+          "errors": 1,
+          "retrieval_rounds": 8,
+          "latency_samples": 13,
+          "latency_ms_total": 30198.240999999995
+        },
+        "conversations": 1
+      },
+      {
+        "dimension": {
+          "model": "claude-haiku-5-5",
+          "mode": "lossless",
+          "surface": "proxy",
+          "build_version": "2.6.0",
+          "config_fingerprint": "fp-0",
+          "experiment_id": "",
+          "run_id": "run-3",
+          "settings_json": "{\"engine\":{\"mode\":\"recoverable\"},\"proxy\":{\"compress\":true}}"
+        },
+        "metrics": {
+          "client_requests": 13,
+          "compressions": 13,
+          "saved_gross": 23666,
+          "retrieved_tokens": 1715,
+          "input_tokens": 557040,
+          "output_tokens": 1048,
+          "usage_rows": 12,
+          "ping_requests": 0,
+          "input_equivalent_cost": 417452.35000000003,
+          "ping_input_equivalent_cost": 0.0,
+          "errors": 1,
+          "retrieval_rounds": 8,
+          "latency_samples": 13,
+          "latency_ms_total": 32510.632000000005
+        },
+        "conversations": 1
+      },
+      {
+        "dimension": {
+          "model": "claude-haiku-5-5",
+          "mode": "lossless",
+          "surface": "proxy",
+          "build_version": "2.6.0",
+          "config_fingerprint": "fp-1",
+          "experiment_id": "",
+          "run_id": "run-4",
+          "settings_json": "{\"engine\":{\"mode\":\"recoverable\"},\"proxy\":{\"compress\":true}}"
+        },
+        "metrics": {
+          "client_requests": 13,
+          "compressions": 13,
+          "saved_gross": 22244,
+          "retrieved_tokens": 4630,
+          "input_tokens": 572715,
+          "output_tokens": 1048,
+          "usage_rows": 12,
+          "ping_requests": 0,
+          "input_equivalent_cost": 428664.69999999995,
+          "ping_input_equivalent_cost": 0.0,
+          "errors": 1,
+          "retrieval_rounds": 9,
+          "latency_samples": 13,
+          "latency_ms_total": 27405.008
+        },
+        "conversations": 1
+      },
+      {
+        "dimension": {
+          "model": "claude-haiku-5-5",
+          "mode": "lossless",
+          "surface": "proxy",
+          "build_version": "2.6.0",
+          "config_fingerprint": "fp-1",
+          "experiment_id": "",
+          "run_id": "run-5",
+          "settings_json": "{\"engine\":{\"mode\":\"recoverable\"},\"proxy\":{\"compress\":false}}"
+        },
+        "metrics": {
+          "client_requests": 13,
+          "compressions": 13,
+          "saved_gross": 23868,
+          "retrieved_tokens": 6220,
+          "input_tokens": 550308,
+          "output_tokens": 1048,
+          "usage_rows": 12,
+          "ping_requests": 0,
+          "input_equivalent_cost": 413924.85,
+          "ping_input_equivalent_cost": 0.0,
+          "errors": 1,
+          "retrieval_rounds": 11,
+          "latency_samples": 13,
+          "latency_ms_total": 37720.14
+        },
+        "conversations": 1
+      },
+      {
+        "dimension": {
+          "model": "claude-haiku-5-5",
+          "mode": "off",
+          "surface": "proxy",
+          "build_version": "2.6.0",
+          "config_fingerprint": "fp-1",
+          "experiment_id": "",
+          "run_id": "run-5",
+          "settings_json": "{\"engine\":{\"mode\":\"recoverable\"},\"proxy\":{\"compress\":false}}"
+        },
+        "metrics": {
+          "client_requests": 3,
+          "compressions": 0,
+          "saved_gross": 0,
+          "retrieved_tokens": 0,
+          "input_tokens": 514062,
+          "output_tokens": 740,
+          "usage_rows": 10,
+          "ping_requests": 7,
+          "input_equivalent_cost": 202707.45,
+          "ping_input_equivalent_cost": 90837.65000000001,
+          "errors": 0,
+          "retrieval_rounds": 0,
+          "latency_samples": 3,
+          "latency_ms_total": 9199.156
+        },
+        "conversations": 1
+      },
+      {
+        "dimension": {
+          "model": "claude-haiku-5-5",
+          "mode": "recoverable",
+          "surface": "proxy",
+          "build_version": "2.5.0",
+          "config_fingerprint": "fp-0",
+          "experiment_id": "",
+          "run_id": "run-0",
+          "settings_json": "{\"engine\":{\"mode\":\"recoverable\"},\"proxy\":{\"compress\":true}}"
+        },
+        "metrics": {
+          "client_requests": 3,
+          "compressions": 0,
+          "saved_gross": 0,
+          "retrieved_tokens": 0,
+          "input_tokens": 501785,
+          "output_tokens": 740,
+          "usage_rows": 10,
+          "ping_requests": 7,
+          "input_equivalent_cost": 198851.95,
+          "ping_input_equivalent_cost": 88630.20000000001,
+          "errors": 0,
+          "retrieval_rounds": 0,
+          "latency_samples": 3,
+          "latency_ms_total": 6649.614
+        },
+        "conversations": 1
+      },
+      {
+        "dimension": {
+          "model": "claude-haiku-5-5",
+          "mode": "recoverable",
+          "surface": "proxy",
+          "build_version": "2.5.0",
+          "config_fingerprint": "fp-0",
+          "experiment_id": "",
+          "run_id": "run-1",
+          "settings_json": "{\"engine\":{\"mode\":\"recoverable\"},\"proxy\":{\"compress\":true}}"
+        },
+        "metrics": {
+          "client_requests": 3,
+          "compressions": 0,
+          "saved_gross": 0,
+          "retrieved_tokens": 0,
+          "input_tokens": 501140,
+          "output_tokens": 740,
+          "usage_rows": 10,
+          "ping_requests": 7,
+          "input_equivalent_cost": 197491.25000000003,
+          "ping_input_equivalent_cost": 87981.55000000002,
+          "errors": 0,
+          "retrieval_rounds": 0,
+          "latency_samples": 3,
+          "latency_ms_total": 7010.964
+        },
+        "conversations": 1
+      },
+      {
+        "dimension": {
+          "model": "claude-haiku-5-5",
+          "mode": "recoverable",
+          "surface": "proxy",
+          "build_version": "2.5.0",
+          "config_fingerprint": "fp-0",
+          "experiment_id": "",
+          "run_id": "run-2",
+          "settings_json": "{\"engine\":{\"mode\":\"recoverable\"},\"proxy\":{\"compress\":true}}"
+        },
+        "metrics": {
+          "client_requests": 3,
+          "compressions": 0,
+          "saved_gross": 0,
+          "retrieved_tokens": 0,
+          "input_tokens": 536927,
+          "output_tokens": 740,
+          "usage_rows": 10,
+          "ping_requests": 7,
+          "input_equivalent_cost": 214962.75,
+          "ping_input_equivalent_cost": 95492.25,
+          "errors": 0,
+          "retrieval_rounds": 0,
+          "latency_samples": 3,
+          "latency_ms_total": 6022.120999999999
+        },
+        "conversations": 1
+      },
+      {
+        "dimension": {
+          "model": "claude-haiku-5-5",
+          "mode": "recoverable",
+          "surface": "proxy",
+          "build_version": "2.6.0",
+          "config_fingerprint": "fp-0",
+          "experiment_id": "",
+          "run_id": "run-3",
+          "settings_json": "{\"engine\":{\"mode\":\"recoverable\"},\"proxy\":{\"compress\":true}}"
+        },
+        "metrics": {
+          "client_requests": 3,
+          "compressions": 0,
+          "saved_gross": 0,
+          "retrieved_tokens": 0,
+          "input_tokens": 521510,
+          "output_tokens": 740,
+          "usage_rows": 10,
+          "ping_requests": 7,
+          "input_equivalent_cost": 208036.85,
+          "ping_input_equivalent_cost": 92347.09999999999,
+          "errors": 0,
+          "retrieval_rounds": 0,
+          "latency_samples": 3,
+          "latency_ms_total": 11680.041000000001
+        },
+        "conversations": 1
+      },
+      {
+        "dimension": {
+          "model": "claude-haiku-5-5",
+          "mode": "recoverable",
+          "surface": "proxy",
+          "build_version": "2.6.0",
+          "config_fingerprint": "fp-1",
+          "experiment_id": "",
+          "run_id": "run-4",
+          "settings_json": "{\"engine\":{\"mode\":\"recoverable\"},\"proxy\":{\"compress\":true}}"
+        },
+        "metrics": {
+          "client_requests": 3,
+          "compressions": 0,
+          "saved_gross": 0,
+          "retrieved_tokens": 0,
+          "input_tokens": 537780,
+          "output_tokens": 740,
+          "usage_rows": 10,
+          "ping_requests": 7,
+          "input_equivalent_cost": 214004.15000000002,
+          "ping_input_equivalent_cost": 94601.95000000001,
+          "errors": 0,
+          "retrieval_rounds": 0,
+          "latency_samples": 3,
+          "latency_ms_total": 5780.475
+        },
+        "conversations": 1
+      },
+      {
+        "dimension": {
+          "model": "claude-opus-5-5",
+          "mode": "off",
+          "surface": "proxy",
+          "build_version": "2.6.0",
+          "config_fingerprint": "fp-1",
+          "experiment_id": "",
+          "run_id": "run-5",
+          "settings_json": "{\"engine\":{\"mode\":\"recoverable\"},\"proxy\":{\"compress\":false}}"
+        },
+        "metrics": {
+          "client_requests": 3,
+          "compressions": 0,
+          "saved_gross": 0,
+          "retrieved_tokens": 0,
+          "input_tokens": 528278,
+          "output_tokens": 740,
+          "usage_rows": 10,
+          "ping_requests": 7,
+          "input_equivalent_cost": 190763.44999999998,
+          "ping_input_equivalent_cost": 77656.8,
+          "errors": 0,
+          "retrieval_rounds": 0,
+          "latency_samples": 3,
+          "latency_ms_total": 9722.153
+        },
+        "conversations": 1
+      },
+      {
+        "dimension": {
+          "model": "claude-opus-5-5",
+          "mode": "recoverable",
+          "surface": "proxy",
+          "build_version": "2.5.0",
+          "config_fingerprint": "fp-0",
+          "experiment_id": "",
+          "run_id": "run-0",
+          "settings_json": "{\"engine\":{\"mode\":\"recoverable\"},\"proxy\":{\"compress\":true}}"
+        },
+        "metrics": {
+          "client_requests": 16,
+          "compressions": 12,
+          "saved_gross": 17897,
+          "retrieved_tokens": 6555,
+          "input_tokens": 1091302,
+          "output_tokens": 1788,
+          "usage_rows": 22,
+          "ping_requests": 7,
+          "input_equivalent_cost": 597663.85,
+          "ping_input_equivalent_cost": 78116.4,
+          "errors": 1,
+          "retrieval_rounds": 14,
+          "latency_samples": 16,
+          "latency_ms_total": 37592.30900000001
+        },
+        "conversations": 1
+      },
+      {
+        "dimension": {
+          "model": "claude-opus-5-5",
+          "mode": "recoverable",
+          "surface": "proxy",
+          "build_version": "2.5.0",
+          "config_fingerprint": "fp-0",
+          "experiment_id": "",
+          "run_id": "run-1",
+          "settings_json": "{\"engine\":{\"mode\":\"recoverable\"},\"proxy\":{\"compress\":true}}"
+        },
+        "metrics": {
+          "client_requests": 16,
+          "compressions": 13,
+          "saved_gross": 24356,
+          "retrieved_tokens": 4087,
+          "input_tokens": 1048343,
+          "output_tokens": 1788,
+          "usage_rows": 22,
+          "ping_requests": 7,
+          "input_equivalent_cost": 576074.7,
+          "ping_input_equivalent_cost": 74250.70000000001,
+          "errors": 1,
+          "retrieval_rounds": 15,
+          "latency_samples": 16,
+          "latency_ms_total": 44710.285
+        },
+        "conversations": 1
+      },
+      {
+        "dimension": {
+          "model": "claude-opus-5-5",
+          "mode": "recoverable",
+          "surface": "proxy",
+          "build_version": "2.5.0",
+          "config_fingerprint": "fp-0",
+          "experiment_id": "",
+          "run_id": "run-2",
+          "settings_json": "{\"engine\":{\"mode\":\"recoverable\"},\"proxy\":{\"compress\":true}}"
+        },
+        "metrics": {
+          "client_requests": 16,
+          "compressions": 13,
+          "saved_gross": 27974,
+          "retrieved_tokens": 4063,
+          "input_tokens": 1071371,
+          "output_tokens": 1788,
+          "usage_rows": 22,
+          "ping_requests": 7,
+          "input_equivalent_cost": 587546.1000000001,
+          "ping_input_equivalent_cost": 76297.19999999998,
+          "errors": 1,
+          "retrieval_rounds": 9,
+          "latency_samples": 16,
+          "latency_ms_total": 50712.31199999999
+        },
+        "conversations": 1
+      },
+      {
+        "dimension": {
+          "model": "claude-opus-5-5",
+          "mode": "recoverable",
+          "surface": "proxy",
+          "build_version": "2.6.0",
+          "config_fingerprint": "fp-0",
+          "experiment_id": "",
+          "run_id": "run-3",
+          "settings_json": "{\"engine\":{\"mode\":\"recoverable\"},\"proxy\":{\"compress\":true}}"
+        },
+        "metrics": {
+          "client_requests": 16,
+          "compressions": 13,
+          "saved_gross": 23218,
+          "retrieved_tokens": 3016,
+          "input_tokens": 1058372,
+          "output_tokens": 1788,
+          "usage_rows": 22,
+          "ping_requests": 7,
+          "input_equivalent_cost": 580140.85,
+          "ping_input_equivalent_cost": 75493.94999999998,
+          "errors": 1,
+          "retrieval_rounds": 10,
+          "latency_samples": 16,
+          "latency_ms_total": 41539.474
+        },
+        "conversations": 1
+      },
+      {
+        "dimension": {
+          "model": "claude-opus-5-5",
+          "mode": "recoverable",
+          "surface": "proxy",
+          "build_version": "2.6.0",
+          "config_fingerprint": "fp-1",
+          "experiment_id": "",
+          "run_id": "run-4",
+          "settings_json": "{\"engine\":{\"mode\":\"recoverable\"},\"proxy\":{\"compress\":true}}"
+        },
+        "metrics": {
+          "client_requests": 16,
+          "compressions": 13,
+          "saved_gross": 23803,
+          "retrieved_tokens": 4045,
+          "input_tokens": 1053615,
+          "output_tokens": 1788,
+          "usage_rows": 22,
+          "ping_requests": 7,
+          "input_equivalent_cost": 580580.8500000001,
+          "ping_input_equivalent_cost": 75265.3,
+          "errors": 1,
+          "retrieval_rounds": 8,
+          "latency_samples": 16,
+          "latency_ms_total": 43713.78499999999
+        },
+        "conversations": 1
+      },
+      {
+        "dimension": {
+          "model": "claude-opus-5-5",
+          "mode": "recoverable",
+          "surface": "proxy",
+          "build_version": "2.6.0",
+          "config_fingerprint": "fp-1",
+          "experiment_id": "",
+          "run_id": "run-5",
+          "settings_json": "{\"engine\":{\"mode\":\"recoverable\"},\"proxy\":{\"compress\":false}}"
+        },
+        "metrics": {
+          "client_requests": 13,
+          "compressions": 13,
+          "saved_gross": 23884,
+          "retrieved_tokens": 4002,
+          "input_tokens": 562326,
+          "output_tokens": 1048,
+          "usage_rows": 12,
+          "ping_requests": 0,
+          "input_equivalent_cost": 409586.69999999995,
+          "ping_input_equivalent_cost": 0.0,
+          "errors": 1,
+          "retrieval_rounds": 9,
+          "latency_samples": 13,
+          "latency_ms_total": 39073.445
+        },
+        "conversations": 1
+      },
+      {
+        "dimension": {
+          "model": "claude-opus-5-5",
+          "mode": "recoverable",
+          "surface": "proxy",
+          "build_version": "2.7.0",
+          "config_fingerprint": "fp-1",
+          "experiment_id": "",
+          "run_id": "run-6",
+          "settings_json": "{\"engine\":{\"mode\":\"recoverable\"},\"proxy\":{\"compress\":true}}"
+        },
+        "metrics": {
+          "client_requests": 0,
+          "compressions": 1,
+          "saved_gross": 2094,
+          "retrieved_tokens": 0,
+          "input_tokens": 0,
+          "output_tokens": 0,
+          "usage_rows": 0,
+          "ping_requests": 0,
+          "input_equivalent_cost": 0.0,
+          "ping_input_equivalent_cost": 0.0,
+          "errors": 0,
+          "retrieval_rounds": 0,
+          "latency_samples": 0,
+          "latency_ms_total": 0.0
+        },
+        "conversations": 0
+      },
+      {
+        "dimension": {
+          "model": "claude-opus-5-5",
+          "mode": "unrecorded",
+          "surface": "proxy",
+          "build_version": "",
+          "config_fingerprint": "",
+          "experiment_id": "",
+          "run_id": "",
+          "settings_json": ""
+        },
+        "metrics": {
+          "client_requests": 12,
+          "compressions": 0,
+          "saved_gross": 0,
+          "retrieved_tokens": 0,
+          "input_tokens": 10800,
+          "output_tokens": 0,
+          "usage_rows": 12,
+          "ping_requests": 0,
+          "input_equivalent_cost": 10800.0,
+          "ping_input_equivalent_cost": 0.0,
+          "errors": 12,
+          "retrieval_rounds": 0,
+          "latency_samples": 12,
+          "latency_ms_total": 1656.8349999999998
+        },
+        "conversations": 0
+      },
+      {
+        "dimension": {
+          "model": "claude-sonnet-5-5",
+          "mode": "off",
+          "surface": "proxy",
+          "build_version": "2.6.1",
+          "config_fingerprint": "fp-1",
+          "experiment_id": "adaptive-ttl",
+          "run_id": "run-5",
+          "settings_json": "{\"engine\":{\"mode\":\"recoverable\"},\"proxy\":{\"compress\":false}}"
+        },
+        "metrics": {
+          "client_requests": 3,
+          "compressions": 0,
+          "saved_gross": 0,
+          "retrieved_tokens": 0,
+          "input_tokens": 505334,
+          "output_tokens": 747,
+          "usage_rows": 10,
+          "ping_requests": 7,
+          "input_equivalent_cost": 278999.75000000006,
+          "ping_input_equivalent_cost": 109390.94999999998,
+          "errors": 0,
+          "retrieval_rounds": 0,
+          "latency_samples": 3,
+          "latency_ms_total": 6149.5960000000005
+        },
+        "conversations": 1
+      },
+      {
+        "dimension": {
+          "model": "claude-sonnet-5-5",
+          "mode": "recoverable",
+          "surface": "proxy",
+          "build_version": "2.5.1",
+          "config_fingerprint": "fp-0",
+          "experiment_id": "adaptive-ttl",
+          "run_id": "run-0",
+          "settings_json": "{\"engine\":{\"mode\":\"recoverable\"},\"proxy\":{\"compress\":true}}"
+        },
+        "metrics": {
+          "client_requests": 16,
+          "compressions": 13,
+          "saved_gross": 24115,
+          "retrieved_tokens": 4924,
+          "input_tokens": 1068042,
+          "output_tokens": 1795,
+          "usage_rows": 22,
+          "ping_requests": 7,
+          "input_equivalent_cost": 919832.4,
+          "ping_input_equivalent_cost": 112822.65,
+          "errors": 1,
+          "retrieval_rounds": 10,
+          "latency_samples": 16,
+          "latency_ms_total": 48531.32599999999
+        },
+        "conversations": 1
+      },
+      {
+        "dimension": {
+          "model": "claude-sonnet-5-5",
+          "mode": "recoverable",
+          "surface": "proxy",
+          "build_version": "2.5.1",
+          "config_fingerprint": "fp-0",
+          "experiment_id": "adaptive-ttl",
+          "run_id": "run-1",
+          "settings_json": "{\"engine\":{\"mode\":\"recoverable\"},\"proxy\":{\"compress\":true}}"
+        },
+        "metrics": {
+          "client_requests": 16,
+          "compressions": 13,
+          "saved_gross": 22868,
+          "retrieved_tokens": 6435,
+          "input_tokens": 1045959,
+          "output_tokens": 1795,
+          "usage_rows": 22,
+          "ping_requests": 7,
+          "input_equivalent_cost": 901466.65,
+          "ping_input_equivalent_cost": 111306.85,
+          "errors": 1,
+          "retrieval_rounds": 13,
+          "latency_samples": 16,
+          "latency_ms_total": 35687.511000000006
+        },
+        "conversations": 1
+      },
+      {
+        "dimension": {
+          "model": "claude-sonnet-5-5",
+          "mode": "recoverable",
+          "surface": "proxy",
+          "build_version": "2.5.1",
+          "config_fingerprint": "fp-0",
+          "experiment_id": "adaptive-ttl",
+          "run_id": "run-2",
+          "settings_json": "{\"engine\":{\"mode\":\"recoverable\"},\"proxy\":{\"compress\":true}}"
+        },
+        "metrics": {
+          "client_requests": 16,
+          "compressions": 13,
+          "saved_gross": 20826,
+          "retrieved_tokens": 4500,
+          "input_tokens": 988184,
+          "output_tokens": 1795,
+          "usage_rows": 22,
+          "ping_requests": 7,
+          "input_equivalent_cost": 847146.9,
+          "ping_input_equivalent_cost": 101812.05,
+          "errors": 1,
+          "retrieval_rounds": 10,
+          "latency_samples": 16,
+          "latency_ms_total": 38352.124
+        },
+        "conversations": 1
+      },
+      {
+        "dimension": {
+          "model": "claude-sonnet-5-5",
+          "mode": "recoverable",
+          "surface": "proxy",
+          "build_version": "2.6.1",
+          "config_fingerprint": "fp-0",
+          "experiment_id": "adaptive-ttl",
+          "run_id": "run-3",
+          "settings_json": "{\"engine\":{\"mode\":\"recoverable\"},\"proxy\":{\"compress\":true}}"
+        },
+        "metrics": {
+          "client_requests": 16,
+          "compressions": 13,
+          "saved_gross": 24692,
+          "retrieved_tokens": 4595,
+          "input_tokens": 1065277,
+          "output_tokens": 1795,
+          "usage_rows": 22,
+          "ping_requests": 7,
+          "input_equivalent_cost": 914756.6000000001,
+          "ping_input_equivalent_cost": 112270.55,
+          "errors": 1,
+          "retrieval_rounds": 11,
+          "latency_samples": 16,
+          "latency_ms_total": 43197.09
+        },
+        "conversations": 1
+      },
+      {
+        "dimension": {
+          "model": "claude-sonnet-5-5",
+          "mode": "recoverable",
+          "surface": "proxy",
+          "build_version": "2.6.1",
+          "config_fingerprint": "fp-1",
+          "experiment_id": "adaptive-ttl",
+          "run_id": "run-4",
+          "settings_json": "{\"engine\":{\"mode\":\"recoverable\"},\"proxy\":{\"compress\":true}}"
+        },
+        "metrics": {
+          "client_requests": 16,
+          "compressions": 13,
+          "saved_gross": 22193,
+          "retrieved_tokens": 3032,
+          "input_tokens": 1057547,
+          "output_tokens": 1795,
+          "usage_rows": 22,
+          "ping_requests": 7,
+          "input_equivalent_cost": 912839.85,
+          "ping_input_equivalent_cost": 112606.15,
+          "errors": 1,
+          "retrieval_rounds": 8,
+          "latency_samples": 16,
+          "latency_ms_total": 44357.276
+        },
+        "conversations": 1
+      },
+      {
+        "dimension": {
+          "model": "claude-sonnet-5-5",
+          "mode": "recoverable",
+          "surface": "proxy",
+          "build_version": "2.6.1",
+          "config_fingerprint": "fp-1",
+          "experiment_id": "adaptive-ttl",
+          "run_id": "run-5",
+          "settings_json": "{\"engine\":{\"mode\":\"recoverable\"},\"proxy\":{\"compress\":false}}"
+        },
+        "metrics": {
+          "client_requests": 13,
+          "compressions": 13,
+          "saved_gross": 24554,
+          "retrieved_tokens": 4211,
+          "input_tokens": 542468,
+          "output_tokens": 1048,
+          "usage_rows": 12,
+          "ping_requests": 0,
+          "input_equivalent_cost": 622508.25,
+          "ping_input_equivalent_cost": 0.0,
+          "errors": 1,
+          "retrieval_rounds": 10,
+          "latency_samples": 13,
+          "latency_ms_total": 43435.29899999999
+        },
+        "conversations": 1
+      },
+      {
+        "dimension": {
+          "model": "gpt-5.5",
+          "mode": "aggressive",
+          "surface": "proxy",
+          "build_version": "2.5.0",
+          "config_fingerprint": "fp-0",
+          "experiment_id": "",
+          "run_id": "run-0",
+          "settings_json": "{\"engine\":{\"mode\":\"recoverable\"},\"proxy\":{\"compress\":true}}"
+        },
+        "metrics": {
+          "client_requests": 13,
+          "compressions": 14,
+          "saved_gross": 27240,
+          "retrieved_tokens": 3337,
+          "input_tokens": 557119,
+          "output_tokens": 1048,
+          "usage_rows": 12,
+          "ping_requests": 0,
+          "input_equivalent_cost": 337960.9,
+          "ping_input_equivalent_cost": 0.0,
+          "errors": 1,
+          "retrieval_rounds": 8,
+          "latency_samples": 13,
+          "latency_ms_total": 41453.123
+        },
+        "conversations": 1
+      },
+      {
+        "dimension": {
+          "model": "gpt-5.5",
+          "mode": "aggressive",
+          "surface": "proxy",
+          "build_version": "2.5.0",
+          "config_fingerprint": "fp-0",
+          "experiment_id": "",
+          "run_id": "run-1",
+          "settings_json": "{\"engine\":{\"mode\":\"recoverable\"},\"proxy\":{\"compress\":true}}"
+        },
+        "metrics": {
+          "client_requests": 13,
+          "compressions": 14,
+          "saved_gross": 29130,
+          "retrieved_tokens": 5804,
+          "input_tokens": 557688,
+          "output_tokens": 1048,
+          "usage_rows": 12,
+          "ping_requests": 0,
+          "input_equivalent_cost": 338971.8,
+          "ping_input_equivalent_cost": 0.0,
+          "errors": 1,
+          "retrieval_rounds": 13,
+          "latency_samples": 13,
+          "latency_ms_total": 33077.537000000004
+        },
+        "conversations": 1
+      },
+      {
+        "dimension": {
+          "model": "gpt-5.5",
+          "mode": "aggressive",
+          "surface": "proxy",
+          "build_version": "2.5.0",
+          "config_fingerprint": "fp-0",
+          "experiment_id": "",
+          "run_id": "run-2",
+          "settings_json": "{\"engine\":{\"mode\":\"recoverable\"},\"proxy\":{\"compress\":true}}"
+        },
+        "metrics": {
+          "client_requests": 13,
+          "compressions": 14,
+          "saved_gross": 27972,
+          "retrieved_tokens": 4860,
+          "input_tokens": 545415,
+          "output_tokens": 1048,
+          "usage_rows": 12,
+          "ping_requests": 0,
+          "input_equivalent_cost": 330980.1,
+          "ping_input_equivalent_cost": 0.0,
+          "errors": 1,
+          "retrieval_rounds": 12,
+          "latency_samples": 13,
+          "latency_ms_total": 43106.449
+        },
+        "conversations": 1
+      },
+      {
+        "dimension": {
+          "model": "gpt-5.5",
+          "mode": "aggressive",
+          "surface": "proxy",
+          "build_version": "2.6.0",
+          "config_fingerprint": "fp-0",
+          "experiment_id": "",
+          "run_id": "run-3",
+          "settings_json": "{\"engine\":{\"mode\":\"recoverable\"},\"proxy\":{\"compress\":true}}"
+        },
+        "metrics": {
+          "client_requests": 13,
+          "compressions": 14,
+          "saved_gross": 27344,
+          "retrieved_tokens": 4202,
+          "input_tokens": 545335,
+          "output_tokens": 1048,
+          "usage_rows": 12,
+          "ping_requests": 0,
+          "input_equivalent_cost": 332254.60000000003,
+          "ping_input_equivalent_cost": 0.0,
+          "errors": 1,
+          "retrieval_rounds": 13,
+          "latency_samples": 13,
+          "latency_ms_total": 36275.899999999994
+        },
+        "conversations": 1
+      },
+      {
+        "dimension": {
+          "model": "gpt-5.5",
+          "mode": "aggressive",
+          "surface": "proxy",
+          "build_version": "2.6.0",
+          "config_fingerprint": "fp-1",
+          "experiment_id": "",
+          "run_id": "run-4",
+          "settings_json": "{\"engine\":{\"mode\":\"recoverable\"},\"proxy\":{\"compress\":true}}"
+        },
+        "metrics": {
+          "client_requests": 13,
+          "compressions": 14,
+          "saved_gross": 26023,
+          "retrieved_tokens": 5392,
+          "input_tokens": 544875,
+          "output_tokens": 1048,
+          "usage_rows": 12,
+          "ping_requests": 0,
+          "input_equivalent_cost": 330854.10000000003,
+          "ping_input_equivalent_cost": 0.0,
+          "errors": 1,
+          "retrieval_rounds": 11,
+          "latency_samples": 13,
+          "latency_ms_total": 41734.68200000001
+        },
+        "conversations": 1
+      },
+      {
+        "dimension": {
+          "model": "gpt-5.5",
+          "mode": "aggressive",
+          "surface": "proxy",
+          "build_version": "2.6.0",
+          "config_fingerprint": "fp-1",
+          "experiment_id": "",
+          "run_id": "run-5",
+          "settings_json": "{\"engine\":{\"mode\":\"recoverable\"},\"proxy\":{\"compress\":false}}"
+        },
+        "metrics": {
+          "client_requests": 13,
+          "compressions": 14,
+          "saved_gross": 28850,
+          "retrieved_tokens": 2281,
+          "input_tokens": 543770,
+          "output_tokens": 1048,
+          "usage_rows": 12,
+          "ping_requests": 0,
+          "input_equivalent_cost": 331802.0,
+          "ping_input_equivalent_cost": 0.0,
+          "errors": 1,
+          "retrieval_rounds": 7,
+          "latency_samples": 13,
+          "latency_ms_total": 35898.368
+        },
+        "conversations": 1
+      },
+      {
+        "dimension": {
+          "model": "gpt-5.5",
+          "mode": "off",
+          "surface": "proxy",
+          "build_version": "2.6.0",
+          "config_fingerprint": "fp-1",
+          "experiment_id": "",
+          "run_id": "run-5",
+          "settings_json": "{\"engine\":{\"mode\":\"recoverable\"},\"proxy\":{\"compress\":false}}"
+        },
+        "metrics": {
+          "client_requests": 3,
+          "compressions": 0,
+          "saved_gross": 0,
+          "retrieved_tokens": 0,
+          "input_tokens": 508215,
+          "output_tokens": 740,
+          "usage_rows": 10,
+          "ping_requests": 7,
+          "input_equivalent_cost": 169166.09999999998,
+          "ping_input_equivalent_cost": 78522.6,
+          "errors": 0,
+          "retrieval_rounds": 0,
+          "latency_samples": 3,
+          "latency_ms_total": 10087.057
+        },
+        "conversations": 1
+      },
+      {
+        "dimension": {
+          "model": "gpt-5.5",
+          "mode": "recoverable",
+          "surface": "proxy",
+          "build_version": "2.5.0",
+          "config_fingerprint": "fp-0",
+          "experiment_id": "",
+          "run_id": "run-0",
+          "settings_json": "{\"engine\":{\"mode\":\"recoverable\"},\"proxy\":{\"compress\":true}}"
+        },
+        "metrics": {
+          "client_requests": 3,
+          "compressions": 0,
+          "saved_gross": 0,
+          "retrieved_tokens": 0,
+          "input_tokens": 521166,
+          "output_tokens": 740,
+          "usage_rows": 10,
+          "ping_requests": 7,
+          "input_equivalent_cost": 173244.9,
+          "ping_input_equivalent_cost": 79985.49999999999,
+          "errors": 0,
+          "retrieval_rounds": 0,
+          "latency_samples": 3,
+          "latency_ms_total": 5592.482
+        },
+        "conversations": 1
+      },
+      {
+        "dimension": {
+          "model": "gpt-5.5",
+          "mode": "recoverable",
+          "surface": "proxy",
+          "build_version": "2.5.0",
+          "config_fingerprint": "fp-0",
+          "experiment_id": "",
+          "run_id": "run-1",
+          "settings_json": "{\"engine\":{\"mode\":\"recoverable\"},\"proxy\":{\"compress\":true}}"
+        },
+        "metrics": {
+          "client_requests": 3,
+          "compressions": 0,
+          "saved_gross": 0,
+          "retrieved_tokens": 0,
+          "input_tokens": 522723,
+          "output_tokens": 740,
+          "usage_rows": 10,
+          "ping_requests": 7,
+          "input_equivalent_cost": 173289.90000000002,
+          "ping_input_equivalent_cost": 80847.80000000002,
+          "errors": 0,
+          "retrieval_rounds": 0,
+          "latency_samples": 3,
+          "latency_ms_total": 6425.741
+        },
+        "conversations": 1
+      },
+      {
+        "dimension": {
+          "model": "gpt-5.5",
+          "mode": "recoverable",
+          "surface": "proxy",
+          "build_version": "2.5.0",
+          "config_fingerprint": "fp-0",
+          "experiment_id": "",
+          "run_id": "run-2",
+          "settings_json": "{\"engine\":{\"mode\":\"recoverable\"},\"proxy\":{\"compress\":true}}"
+        },
+        "metrics": {
+          "client_requests": 3,
+          "compressions": 0,
+          "saved_gross": 0,
+          "retrieved_tokens": 0,
+          "input_tokens": 512419,
+          "output_tokens": 740,
+          "usage_rows": 10,
+          "ping_requests": 7,
+          "input_equivalent_cost": 169635.10000000003,
+          "ping_input_equivalent_cost": 77954.7,
+          "errors": 0,
+          "retrieval_rounds": 0,
+          "latency_samples": 3,
+          "latency_ms_total": 7114.68
+        },
+        "conversations": 1
+      },
+      {
+        "dimension": {
+          "model": "gpt-5.5",
+          "mode": "recoverable",
+          "surface": "proxy",
+          "build_version": "2.6.0",
+          "config_fingerprint": "fp-0",
+          "experiment_id": "",
+          "run_id": "run-3",
+          "settings_json": "{\"engine\":{\"mode\":\"recoverable\"},\"proxy\":{\"compress\":true}}"
+        },
+        "metrics": {
+          "client_requests": 3,
+          "compressions": 0,
+          "saved_gross": 0,
+          "retrieved_tokens": 0,
+          "input_tokens": 510537,
+          "output_tokens": 740,
+          "usage_rows": 10,
+          "ping_requests": 7,
+          "input_equivalent_cost": 169445.09999999998,
+          "ping_input_equivalent_cost": 78129.4,
+          "errors": 0,
+          "retrieval_rounds": 0,
+          "latency_samples": 3,
+          "latency_ms_total": 7275.245999999999
+        },
+        "conversations": 1
+      },
+      {
+        "dimension": {
+          "model": "gpt-5.5",
+          "mode": "recoverable",
+          "surface": "proxy",
+          "build_version": "2.6.0",
+          "config_fingerprint": "fp-1",
+          "experiment_id": "",
+          "run_id": "run-4",
+          "settings_json": "{\"engine\":{\"mode\":\"recoverable\"},\"proxy\":{\"compress\":true}}"
+        },
+        "metrics": {
+          "client_requests": 3,
+          "compressions": 0,
+          "saved_gross": 0,
+          "retrieved_tokens": 0,
+          "input_tokens": 511373,
+          "output_tokens": 740,
+          "usage_rows": 10,
+          "ping_requests": 7,
+          "input_equivalent_cost": 170507.0,
+          "ping_input_equivalent_cost": 78852.90000000001,
+          "errors": 0,
+          "retrieval_rounds": 0,
+          "latency_samples": 3,
+          "latency_ms_total": 6564.436
+        },
+        "conversations": 1
+      },
+      {
+        "dimension": {
+          "model": "gpt-5.5",
+          "mode": "unrecorded",
+          "surface": "proxy",
+          "build_version": "",
+          "config_fingerprint": "",
+          "experiment_id": "",
+          "run_id": "",
+          "settings_json": ""
+        },
+        "metrics": {
+          "client_requests": 39,
+          "compressions": 0,
+          "saved_gross": 0,
+          "retrieved_tokens": 0,
+          "input_tokens": 0,
+          "output_tokens": 0,
+          "usage_rows": 0,
+          "ping_requests": 0,
+          "input_equivalent_cost": 0.0,
+          "ping_input_equivalent_cost": 0.0,
+          "errors": 39,
+          "retrieval_rounds": 0,
+          "latency_samples": 39,
+          "latency_ms_total": 20977.821
+        },
+        "conversations": 0
+      },
+      {
+        "dimension": {
+          "model": "gpt-5.5-codex",
+          "mode": "off",
+          "surface": "proxy",
+          "build_version": "2.6.1",
+          "config_fingerprint": "fp-1",
+          "experiment_id": "",
+          "run_id": "run-5",
+          "settings_json": "{\"engine\":{\"mode\":\"recoverable\"},\"proxy\":{\"compress\":false}}"
+        },
+        "metrics": {
+          "client_requests": 3,
+          "compressions": 0,
+          "saved_gross": 0,
+          "retrieved_tokens": 0,
+          "input_tokens": 507487,
+          "output_tokens": 747,
+          "usage_rows": 10,
+          "ping_requests": 7,
+          "input_equivalent_cost": 169457.8,
+          "ping_input_equivalent_cost": 77822.2,
+          "errors": 0,
+          "retrieval_rounds": 0,
+          "latency_samples": 3,
+          "latency_ms_total": 9041.383
+        },
+        "conversations": 1
+      },
+      {
+        "dimension": {
+          "model": "gpt-5.5-codex",
+          "mode": "recoverable",
+          "surface": "proxy",
+          "build_version": "2.5.1",
+          "config_fingerprint": "fp-0",
+          "experiment_id": "",
+          "run_id": "run-0",
+          "settings_json": "{\"engine\":{\"mode\":\"recoverable\"},\"proxy\":{\"compress\":true}}"
+        },
+        "metrics": {
+          "client_requests": 17,
+          "compressions": 17,
+          "saved_gross": 33895,
+          "retrieved_tokens": 5381,
+          "input_tokens": 1057271,
+          "output_tokens": 1795,
+          "usage_rows": 22,
+          "ping_requests": 7,
+          "input_equivalent_cost": 503957.3,
+          "ping_input_equivalent_cost": 79557.2,
+          "errors": 1,
+          "retrieval_rounds": 11,
+          "latency_samples": 17,
+          "latency_ms_total": 43710.925
+        },
+        "conversations": 1
+      },
+      {
+        "dimension": {
+          "model": "gpt-5.5-codex",
+          "mode": "recoverable",
+          "surface": "proxy",
+          "build_version": "2.5.1",
+          "config_fingerprint": "fp-0",
+          "experiment_id": "",
+          "run_id": "run-1",
+          "settings_json": "{\"engine\":{\"mode\":\"recoverable\"},\"proxy\":{\"compress\":true}}"
+        },
+        "metrics": {
+          "client_requests": 17,
+          "compressions": 17,
+          "saved_gross": 36469,
+          "retrieved_tokens": 3539,
+          "input_tokens": 1005951,
+          "output_tokens": 1795,
+          "usage_rows": 22,
+          "ping_requests": 7,
+          "input_equivalent_cost": 477642.9,
+          "ping_input_equivalent_cost": 74777.80000000002,
+          "errors": 1,
+          "retrieval_rounds": 10,
+          "latency_samples": 17,
+          "latency_ms_total": 43282.01800000001
+        },
+        "conversations": 1
+      },
+      {
+        "dimension": {
+          "model": "gpt-5.5-codex",
+          "mode": "recoverable",
+          "surface": "proxy",
+          "build_version": "2.5.1",
+          "config_fingerprint": "fp-0",
+          "experiment_id": "",
+          "run_id": "run-2",
+          "settings_json": "{\"engine\":{\"mode\":\"recoverable\"},\"proxy\":{\"compress\":true}}"
+        },
+        "metrics": {
+          "client_requests": 17,
+          "compressions": 17,
+          "saved_gross": 33706,
+          "retrieved_tokens": 5151,
+          "input_tokens": 1072714,
+          "output_tokens": 1795,
+          "usage_rows": 22,
+          "ping_requests": 7,
+          "input_equivalent_cost": 507426.70000000007,
+          "ping_input_equivalent_cost": 79674.09999999999,
+          "errors": 1,
+          "retrieval_rounds": 13,
+          "latency_samples": 17,
+          "latency_ms_total": 41203.951
+        },
+        "conversations": 1
+      },
+      {
+        "dimension": {
+          "model": "gpt-5.5-codex",
+          "mode": "recoverable",
+          "surface": "proxy",
+          "build_version": "2.6.1",
+          "config_fingerprint": "fp-0",
+          "experiment_id": "",
+          "run_id": "run-3",
+          "settings_json": "{\"engine\":{\"mode\":\"recoverable\"},\"proxy\":{\"compress\":true}}"
+        },
+        "metrics": {
+          "client_requests": 17,
+          "compressions": 17,
+          "saved_gross": 34676,
+          "retrieved_tokens": 2282,
+          "input_tokens": 1059385,
+          "output_tokens": 1795,
+          "usage_rows": 22,
+          "ping_requests": 7,
+          "input_equivalent_cost": 502902.39999999997,
+          "ping_input_equivalent_cost": 79323.9,
+          "errors": 1,
+          "retrieval_rounds": 9,
+          "latency_samples": 17,
+          "latency_ms_total": 43249.079999999994
+        },
+        "conversations": 1
+      },
+      {
+        "dimension": {
+          "model": "gpt-5.5-codex",
+          "mode": "recoverable",
+          "surface": "proxy",
+          "build_version": "2.6.1",
+          "config_fingerprint": "fp-1",
+          "experiment_id": "",
+          "run_id": "run-4",
+          "settings_json": "{\"engine\":{\"mode\":\"recoverable\"},\"proxy\":{\"compress\":true}}"
+        },
+        "metrics": {
+          "client_requests": 17,
+          "compressions": 17,
+          "saved_gross": 37495,
+          "retrieved_tokens": 5248,
+          "input_tokens": 1016297,
+          "output_tokens": 1795,
+          "usage_rows": 22,
+          "ping_requests": 7,
+          "input_equivalent_cost": 483807.5,
+          "ping_input_equivalent_cost": 76217.59999999999,
+          "errors": 1,
+          "retrieval_rounds": 9,
+          "latency_samples": 17,
+          "latency_ms_total": 42384.736000000004
+        },
+        "conversations": 1
+      },
+      {
+        "dimension": {
+          "model": "gpt-5.5-codex",
+          "mode": "recoverable",
+          "surface": "proxy",
+          "build_version": "2.6.1",
+          "config_fingerprint": "fp-1",
+          "experiment_id": "",
+          "run_id": "run-5",
+          "settings_json": "{\"engine\":{\"mode\":\"recoverable\"},\"proxy\":{\"compress\":false}}"
+        },
+        "metrics": {
+          "client_requests": 14,
+          "compressions": 17,
+          "saved_gross": 37493,
+          "retrieved_tokens": 2545,
+          "input_tokens": 538860,
+          "output_tokens": 1048,
+          "usage_rows": 12,
+          "ping_requests": 0,
+          "input_equivalent_cost": 325952.4,
+          "ping_input_equivalent_cost": 0.0,
+          "errors": 1,
+          "retrieval_rounds": 6,
+          "latency_samples": 14,
+          "latency_ms_total": 34035.793
+        },
+        "conversations": 1
+      },
+      {
+        "dimension": {
+          "model": "unrecorded",
+          "mode": "off",
+          "surface": "proxy",
+          "build_version": "2.6.1",
+          "config_fingerprint": "fp-1",
+          "experiment_id": "",
+          "run_id": "run-5",
+          "settings_json": "{\"engine\":{\"mode\":\"recoverable\"},\"proxy\":{\"compress\":false}}"
+        },
+        "metrics": {
+          "client_requests": 1,
+          "compressions": 0,
+          "saved_gross": 0,
+          "retrieved_tokens": 0,
+          "input_tokens": 407548,
+          "output_tokens": 487,
+          "usage_rows": 8,
+          "ping_requests": 7,
+          "input_equivalent_cost": 157978.9,
+          "ping_input_equivalent_cost": 89984.15,
+          "errors": 0,
+          "retrieval_rounds": 0,
+          "latency_samples": 1,
+          "latency_ms_total": 2595.134
+        },
+        "conversations": 1
+      },
+      {
+        "dimension": {
+          "model": "unrecorded",
+          "mode": "recoverable",
+          "surface": "proxy",
+          "build_version": "2.5.1",
+          "config_fingerprint": "fp-0",
+          "experiment_id": "",
+          "run_id": "run-0",
+          "settings_json": "{\"engine\":{\"mode\":\"recoverable\"},\"proxy\":{\"compress\":true}}"
+        },
+        "metrics": {
+          "client_requests": 14,
+          "compressions": 13,
+          "saved_gross": 23655,
+          "retrieved_tokens": 4631,
+          "input_tokens": 975439,
+          "output_tokens": 1535,
+          "usage_rows": 20,
+          "ping_requests": 7,
+          "input_equivalent_cost": 579230.4000000001,
+          "ping_input_equivalent_cost": 93268.85,
+          "errors": 1,
+          "retrieval_rounds": 9,
+          "latency_samples": 14,
+          "latency_ms_total": 33601.32200000001
+        },
+        "conversations": 1
+      },
+      {
+        "dimension": {
+          "model": "unrecorded",
+          "mode": "recoverable",
+          "surface": "proxy",
+          "build_version": "2.5.1",
+          "config_fingerprint": "fp-0",
+          "experiment_id": "",
+          "run_id": "run-1",
+          "settings_json": "{\"engine\":{\"mode\":\"recoverable\"},\"proxy\":{\"compress\":true}}"
+        },
+        "metrics": {
+          "client_requests": 14,
+          "compressions": 13,
+          "saved_gross": 24546,
+          "retrieved_tokens": 2503,
+          "input_tokens": 972898,
+          "output_tokens": 1535,
+          "usage_rows": 20,
+          "ping_requests": 7,
+          "input_equivalent_cost": 577765.7499999999,
+          "ping_input_equivalent_cost": 92534.3,
+          "errors": 1,
+          "retrieval_rounds": 10,
+          "latency_samples": 14,
+          "latency_ms_total": 36426.429
+        },
+        "conversations": 1
+      },
+      {
+        "dimension": {
+          "model": "unrecorded",
+          "mode": "recoverable",
+          "surface": "proxy",
+          "build_version": "2.5.1",
+          "config_fingerprint": "fp-0",
+          "experiment_id": "",
+          "run_id": "run-2",
+          "settings_json": "{\"engine\":{\"mode\":\"recoverable\"},\"proxy\":{\"compress\":true}}"
+        },
+        "metrics": {
+          "client_requests": 14,
+          "compressions": 13,
+          "saved_gross": 22477,
+          "retrieved_tokens": 5916,
+          "input_tokens": 943260,
+          "output_tokens": 1535,
+          "usage_rows": 20,
+          "ping_requests": 7,
+          "input_equivalent_cost": 559118.9000000001,
+          "ping_input_equivalent_cost": 90062.8,
+          "errors": 1,
+          "retrieval_rounds": 13,
+          "latency_samples": 14,
+          "latency_ms_total": 32883.350999999995
+        },
+        "conversations": 1
+      },
+      {
+        "dimension": {
+          "model": "unrecorded",
+          "mode": "recoverable",
+          "surface": "proxy",
+          "build_version": "2.6.1",
+          "config_fingerprint": "fp-0",
+          "experiment_id": "",
+          "run_id": "run-3",
+          "settings_json": "{\"engine\":{\"mode\":\"recoverable\"},\"proxy\":{\"compress\":true}}"
+        },
+        "metrics": {
+          "client_requests": 14,
+          "compressions": 13,
+          "saved_gross": 25431,
+          "retrieved_tokens": 1644,
+          "input_tokens": 992981,
+          "output_tokens": 1535,
+          "usage_rows": 20,
+          "ping_requests": 7,
+          "input_equivalent_cost": 590371.55,
+          "ping_input_equivalent_cost": 93800.49999999999,
+          "errors": 1,
+          "retrieval_rounds": 8,
+          "latency_samples": 14,
+          "latency_ms_total": 32976.648
+        },
+        "conversations": 1
+      },
+      {
+        "dimension": {
+          "model": "unrecorded",
+          "mode": "recoverable",
+          "surface": "proxy",
+          "build_version": "2.6.1",
+          "config_fingerprint": "fp-1",
+          "experiment_id": "",
+          "run_id": "run-4",
+          "settings_json": "{\"engine\":{\"mode\":\"recoverable\"},\"proxy\":{\"compress\":true}}"
+        },
+        "metrics": {
+          "client_requests": 14,
+          "compressions": 13,
+          "saved_gross": 26801,
+          "retrieved_tokens": 1883,
+          "input_tokens": 969616,
+          "output_tokens": 1535,
+          "usage_rows": 20,
+          "ping_requests": 7,
+          "input_equivalent_cost": 576440.95,
+          "ping_input_equivalent_cost": 92509.29999999999,
+          "errors": 1,
+          "retrieval_rounds": 5,
+          "latency_samples": 14,
+          "latency_ms_total": 40039.034
+        },
+        "conversations": 1
+      },
+      {
+        "dimension": {
+          "model": "unrecorded",
+          "mode": "recoverable",
+          "surface": "proxy",
+          "build_version": "2.6.1",
+          "config_fingerprint": "fp-1",
+          "experiment_id": "",
+          "run_id": "run-5",
+          "settings_json": "{\"engine\":{\"mode\":\"recoverable\"},\"proxy\":{\"compress\":false}}"
+        },
+        "metrics": {
+          "client_requests": 13,
+          "compressions": 13,
+          "saved_gross": 25818,
+          "retrieved_tokens": 5333,
+          "input_tokens": 543816,
+          "output_tokens": 1048,
+          "usage_rows": 12,
+          "ping_requests": 0,
+          "input_equivalent_cost": 406026.89999999997,
+          "ping_input_equivalent_cost": 0.0,
+          "errors": 1,
+          "retrieval_rounds": 14,
+          "latency_samples": 13,
+          "latency_ms_total": 33311.073000000004
+        },
+        "conversations": 1
+      },
+      {
+        "dimension": {
+          "model": "unrecorded",
+          "mode": "unrecorded",
+          "surface": "mcp",
+          "build_version": "",
+          "config_fingerprint": "",
+          "experiment_id": "",
+          "run_id": "",
+          "settings_json": ""
+        },
+        "metrics": {
+          "client_requests": 0,
+          "compressions": 0,
+          "saved_gross": 0,
+          "retrieved_tokens": 3000,
+          "input_tokens": 0,
+          "output_tokens": 0,
+          "usage_rows": 0,
+          "ping_requests": 0,
+          "input_equivalent_cost": 0.0,
+          "ping_input_equivalent_cost": 0.0,
+          "errors": 0,
+          "retrieval_rounds": 0,
+          "latency_samples": 0,
+          "latency_ms_total": 0.0
+        },
+        "conversations": 0
+      },
+      {
+        "dimension": {
+          "model": "unrecorded",
+          "mode": "unrecorded",
+          "surface": "proxy",
+          "build_version": "",
+          "config_fingerprint": "",
+          "experiment_id": "",
+          "run_id": "",
+          "settings_json": ""
+        },
+        "metrics": {
+          "client_requests": 54,
+          "compressions": 0,
+          "saved_gross": 0,
+          "retrieved_tokens": 0,
+          "input_tokens": 621291,
+          "output_tokens": 1560,
+          "usage_rows": 12,
+          "ping_requests": 0,
+          "input_equivalent_cost": 268713.8,
+          "ping_input_equivalent_cost": 0.0,
+          "errors": 12,
+          "retrieval_rounds": 0,
+          "latency_samples": 54,
+          "latency_ms_total": 31433.486999999997
+        },
+        "conversations": 6
+      }
+    ],
+    "archived_partial_days_omitted": 0
+  },
+  "changes": {
+    "Client error share": {
+      "current": 0.1759656652360515,
+      "baseline": 0.14666666666666667,
+      "absolute": 0.029298998569384838,
+      "relative": 0.1997658993367148
+    },
+    "Client requests": {
+      "current": 233.0,
+      "baseline": 675.0,
+      "absolute": -442.0,
+      "relative": -0.6548148148148148
+    },
+    "Conversations": {
+      "current": 12.0,
+      "baseline": 36.0,
+      "absolute": -24.0,
+      "relative": -0.6666666666666666
+    },
+    "Gross reduction (estimated)": {
+      "current": 338435.0,
+      "baseline": 996377.0,
+      "absolute": -657942.0,
+      "relative": -0.660334391500406
+    },
+    "Input-equivalent cost": {
+      "current": 7423355.049999999,
+      "baseline": 22369067.249999993,
+      "absolute": -14945712.199999994,
+      "relative": -0.6681419494592471
+    },
+    "Keep-warm input-equivalent cost": {
+      "current": 1049178.6,
+      "baseline": 3161005.8499999996,
+      "absolute": -2111827.2499999995,
+      "relative": -0.6680871058811865
+    },
+    "Mean client latency (ms)": {
+      "current": 2241.224090128756,
+      "baseline": 2323.964377777778,
+      "absolute": -82.74028764902187,
+      "relative": -0.03560307913503383
+    },
+    "Net per client request": {
+      "current": 1251.961373390558,
+      "baseline": 1237.957037037037,
+      "absolute": 14.004336353521012,
+      "relative": 0.011312457488055809
+    },
+    "Net reduction (estimated)": {
+      "current": 291707.0,
+      "baseline": 835621.0,
+      "absolute": -543914.0,
+      "relative": -0.6509099220819008
+    },
+    "Provider input per client request": {
+      "current": 54287.9356223176,
+      "baseline": 56585.57777777778,
+      "absolute": -2297.6421554601766,
+      "relative": -0.04060473084649679
+    },
+    "Provider input per conversation": {
+      "current": 1054090.75,
+      "baseline": 1060979.5833333333,
+      "absolute": -6888.833333333256,
+      "relative": -0.006492899054372243
+    },
+    "Retrieval debit": {
+      "current": 46728.0,
+      "baseline": 160756.0,
+      "absolute": -114028.0,
+      "relative": -0.709323446714275
+    }
+  }
+}

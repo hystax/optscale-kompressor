@@ -15,7 +15,7 @@ use std::path::{Path, PathBuf};
 /// so that a test can point one at a scratch directory without mutating
 /// process-global state that every other test in the binary shares.
 #[derive(Clone, Debug)]
-pub struct Paths {
+pub(crate) struct Paths {
     root: PathBuf,
 }
 
@@ -26,7 +26,7 @@ impl Paths {
     /// fragment store and the statistics database — durable state a deployment
     /// backs up — while this holds pidfiles and generated configuration that are
     /// meaningless the moment the machine reboots.
-    pub fn from_env() -> Paths {
+    pub(crate) fn from_env() -> Paths {
         if let Some(explicit) = std::env::var_os("KOMPRESSOR_HOME") {
             return Paths::at(PathBuf::from(explicit));
         }
@@ -37,27 +37,27 @@ impl Paths {
         Paths::at(base.join(".kompressor"))
     }
 
-    pub fn at(root: impl Into<PathBuf>) -> Paths {
+    pub(crate) fn at(root: impl Into<PathBuf>) -> Paths {
         Paths { root: root.into() }
     }
 
     /// Per-run state: generated proxy configs and the client markers below.
-    pub fn run_dir(&self) -> PathBuf {
+    pub(crate) fn run_dir(&self) -> PathBuf {
         self.root.join("run")
     }
 
     /// Proxy logs, one file per port.
-    pub fn log_dir(&self) -> PathBuf {
+    pub(crate) fn log_dir(&self) -> PathBuf {
         self.root.join("logs")
     }
 
     /// The generated configuration a supervised proxy on `port` was started with.
-    pub fn proxy_config(&self, port: u16) -> PathBuf {
+    pub(crate) fn proxy_config(&self, port: u16) -> PathBuf {
         self.run_dir().join(format!("proxy-{port}.toml"))
     }
 
     /// Where a supervised proxy on `port` writes its stdout and stderr.
-    pub fn proxy_log(&self, port: u16) -> PathBuf {
+    pub(crate) fn proxy_log(&self, port: u16) -> PathBuf {
         self.log_dir().join(format!("proxy-{port}.log"))
     }
 
@@ -68,7 +68,7 @@ impl Paths {
     /// way out. Keying by port would have the second session overwrite a file
     /// the first one is still running against, and the first session's exit
     /// would then delete a file the second still needs.
-    pub fn mcp_registration(&self, pid: u32) -> PathBuf {
+    pub(crate) fn mcp_registration(&self, pid: u32) -> PathBuf {
         self.run_dir().join(format!("mcp-{pid}.json"))
     }
 
@@ -77,7 +77,7 @@ impl Paths {
     /// Separate from [`Paths::proxy_config`] on purpose: an adopted proxy is
     /// still running against its own file, and rewriting that to describe this
     /// session would change what a restart of *that* proxy would do.
-    pub fn mcp_config(&self, pid: u32) -> PathBuf {
+    pub(crate) fn mcp_config(&self, pid: u32) -> PathBuf {
         self.run_dir().join(format!("mcp-{pid}.toml"))
     }
 
@@ -86,14 +86,11 @@ impl Paths {
     /// One file per live wrap session. The proxy is stopped by whoever removes
     /// the last one, which is what lets two sessions share it without either of
     /// them having to know the other exists.
-    pub fn clients(&self, port: u16) -> PathBuf {
+    pub(crate) fn clients(&self, port: u16) -> PathBuf {
         self.run_dir().join(format!("clients-{port}"))
     }
 }
 
-/// Create a directory, reporting the path that failed rather than just the
-/// errno — a wrap that cannot write its state is usually a permissions problem
-/// on one specific directory and saying which one is the whole diagnosis.
 /// Write `text` to `path` readable by its owner alone.
 ///
 /// For the files this command generates that can hold a credential: the proxy
@@ -103,31 +100,149 @@ impl Paths {
 /// `std::fs::write` they were `0644` under the usual umask, whatever mode the
 /// file they were copied from had.
 ///
-/// The mode is set when the file is created and again afterwards, so a file
-/// left behind by an earlier version is tightened too. A no-op beyond the
-/// write on platforms without Unix permissions.
-pub fn write_private(path: &Path, text: &str) -> std::io::Result<()> {
+/// The mode does not depend on the file replaced, so one left behind by an
+/// earlier version is tightened too. No more than [`replace`] on platforms
+/// without Unix permissions.
+pub(crate) fn write_private(path: &Path, text: &str) -> std::io::Result<()> {
+    replace_as(path, text, true)
+}
+
+/// Replace a file atomically where its links and filesystem permit it.
+/// Hard links, bind mounts and files in unwritable directories require an
+/// in-place write, which cannot guarantee rollback on a failed write.
+///
+/// For files the user owns. `std::fs::write` empties the file before it writes,
+/// so a full disk cut a 115 KB `config.toml` to what still fitted, and for a
+/// file being edited in place there was no other copy. Written beside it and
+/// renamed over it instead: through a symlink, and keeping the file's mode.
+pub(crate) fn replace(path: &Path, text: &str) -> std::io::Result<()> {
+    replace_as(path, text, false)
+}
+
+fn replace_as(path: &Path, text: &str, private: bool) -> std::io::Result<()> {
+    // The file itself, not a link to it: dotfiles are often linked in.
+    let target = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    let existing = match std::fs::OpenOptions::new().write(true).open(&target) {
+        Ok(file) => Some(file.metadata()?),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+        // A file that may not be written may not be replaced either.
+        Err(error) => return Err(error),
+    };
+    if existing.as_ref().is_none_or(renames_over)
+        && !target.is_symlink()
+        && let Some(staged) = stage(&target, text, existing.as_ref(), private)?
+    {
+        let Err(error) = std::fs::rename(&staged, &target) else {
+            return Ok(());
+        };
+        // A file mounted by itself into a container, or one held open on
+        // Windows, cannot be renamed over, only written.
+        let _ = std::fs::remove_file(&staged);
+        if !matches!(
+            error.kind(),
+            std::io::ErrorKind::ResourceBusy | std::io::ErrorKind::PermissionDenied
+        ) {
+            return Err(error);
+        }
+    }
+    write_in_place(&target, text, private)
+}
+
+/// Whether a renamed file would stand in for this one: a second hard link
+/// would go on naming the old one.
+fn renames_over(meta: &std::fs::Metadata) -> bool {
     #[cfg(unix)]
     {
-        use std::io::Write;
-        use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
-        let mut file = std::fs::OpenOptions::new()
-            .write(true)
-            .create(true)
-            .truncate(true)
-            .mode(0o600)
-            .open(path)?;
-        file.set_permissions(std::fs::Permissions::from_mode(0o600))?;
-        file.write_all(text.as_bytes())?;
-        file.flush()
+        use std::os::unix::fs::MetadataExt;
+        meta.nlink() <= 1
     }
     #[cfg(not(unix))]
     {
-        std::fs::write(path, text)
+        let _ = meta;
+        true
     }
 }
 
-pub fn ensure_dir(path: &Path) -> std::io::Result<()> {
+/// `text` in a file of its own beside `target`, on disk and ready to be renamed
+/// over it. `None` where the directory takes no new file, or the file's owner
+/// could not be kept; an error where the text could not be written, which it
+/// could not be in place either.
+fn stage(
+    target: &Path,
+    text: &str,
+    existing: Option<&std::fs::Metadata>,
+    private: bool,
+) -> std::io::Result<Option<PathBuf>> {
+    use std::io::Write;
+    // Never unlink a sibling on the assumption that it is stale. Concurrent
+    // writers in this process can share both the target and the pid.
+    static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    if private || existing.is_some() {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let (staged, mut file) = loop {
+        let seq = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let staged = target.with_file_name(format!(".kompressor-{}-{seq}.tmp", std::process::id()));
+        match options.open(&staged) {
+            Ok(file) => break (staged, file),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => return Ok(None),
+            // In particular, a full disk must never trigger a truncating retry.
+            Err(e) => return Err(e),
+        }
+    };
+    let written = (|| {
+        file.write_all(text.as_bytes())?;
+        #[cfg(unix)]
+        if let Some(existing) = existing {
+            use std::os::unix::fs::MetadataExt;
+            let ours = file.metadata()?;
+            if (ours.uid(), ours.gid()) != (existing.uid(), existing.gid())
+                && std::os::unix::fs::fchown(&file, Some(existing.uid()), Some(existing.gid()))
+                    .is_err()
+            {
+                return Ok(false);
+            }
+        }
+        if let Some(existing) = existing.filter(|_| !private) {
+            file.set_permissions(existing.permissions())?;
+        }
+        file.sync_all()?;
+        Ok(true)
+    })();
+    if !matches!(written, Ok(true)) {
+        let _ = std::fs::remove_file(&staged);
+    }
+    written.map(|kept| kept.then_some(staged))
+}
+
+fn write_in_place(target: &Path, text: &str, private: bool) -> std::io::Result<()> {
+    use std::io::Write;
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    if private {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let mut file = options.open(target)?;
+    #[cfg(unix)]
+    if private {
+        use std::os::unix::fs::PermissionsExt;
+        file.set_permissions(std::fs::Permissions::from_mode(0o600))?;
+    }
+    file.write_all(text.as_bytes())?;
+    file.flush()
+}
+
+/// Create a directory, reporting the path that failed rather than just the
+/// errno — a wrap that cannot write its state is usually a permissions problem
+/// on one specific directory and saying which one is the whole diagnosis.
+pub(crate) fn ensure_dir(path: &Path) -> std::io::Result<()> {
     std::fs::create_dir_all(path)
 }
 
@@ -144,7 +259,7 @@ static HELD: std::sync::Mutex<Vec<(PathBuf, std::fs::File)>> = std::sync::Mutex:
 /// Holding the same path twice is a no-op. A peer checking on the file locks it
 /// for an instant, and deletes it if it got there before we did, so both are
 /// retried for a moment rather than reported.
-pub fn hold(path: &Path) -> std::io::Result<()> {
+pub(crate) fn hold(path: &Path) -> std::io::Result<()> {
     const ATTEMPTS: u32 = 20;
     let mut held = HELD
         .lock()
@@ -181,7 +296,7 @@ pub fn hold(path: &Path) -> std::io::Result<()> {
 
 /// Release a lock taken with [`hold`] and remove its file, while still locked
 /// as in [`reap_if_dead`], so no one can take it in between.
-pub fn let_go(path: &Path) {
+pub(crate) fn let_go(path: &Path) {
     let mut held = HELD
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -198,7 +313,7 @@ pub fn let_go(path: &Path) {
 /// session taking it in between would be left holding a deleted file, alive
 /// and invisible; this way [`hold`] either waits for the lock or finds the
 /// file gone and makes a new one.
-pub fn reap_if_dead(path: &Path) -> Option<bool> {
+pub(crate) fn reap_if_dead(path: &Path) -> Option<bool> {
     let file = match std::fs::File::open(path) {
         Ok(file) => file,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Some(false),
@@ -228,14 +343,14 @@ pub fn reap_if_dead(path: &Path) -> Option<bool> {
 /// and `is_alive` degrades to a pid check plus the staleness bound in
 /// [`marker_is_stale`]; see that function for what that costs.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct ProcessId {
+pub(crate) struct ProcessId {
     pub pid: u32,
     /// Ticks since boot, or `None` where it cannot be read.
     pub start_time: Option<u64>,
 }
 
 impl ProcessId {
-    pub fn current() -> ProcessId {
+    pub(crate) fn current() -> ProcessId {
         let pid = std::process::id();
         ProcessId {
             pid,
@@ -244,7 +359,7 @@ impl ProcessId {
     }
 
     #[cfg(test)]
-    pub fn of(pid: u32) -> ProcessId {
+    pub(crate) fn of(pid: u32) -> ProcessId {
         ProcessId {
             pid,
             start_time: start_time_of(pid),
@@ -255,7 +370,7 @@ impl ProcessId {
     ///
     /// A recorded start time that no longer matches means the pid was reused,
     /// which counts as dead: the process this record was about is gone.
-    pub fn is_alive(&self) -> bool {
+    pub(crate) fn is_alive(&self) -> bool {
         if !pid_exists(self.pid) {
             return false;
         }
@@ -298,7 +413,7 @@ fn start_time_of(pid: u32) -> Option<u64> {
 const UNVERIFIABLE_MARKER_MAX_AGE: std::time::Duration = std::time::Duration::from_secs(12 * 3600);
 
 /// Whether a marker file is old enough to disbelieve.
-pub fn marker_is_stale(path: &Path) -> bool {
+pub(crate) fn marker_is_stale(path: &Path) -> bool {
     let Ok(meta) = std::fs::metadata(path) else {
         return true;
     };
@@ -312,82 +427,5 @@ pub fn marker_is_stale(path: &Path) -> bool {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn this_process_is_alive_and_a_reused_pid_is_not() {
-        let me = ProcessId::current();
-        assert!(me.is_alive(), "the running process must count as alive");
-
-        if let Some(start_time) = me.start_time {
-            // Same pid, a start time that cannot be ours: the record describes a
-            // process that no longer exists even though the pid is in use.
-            let impostor = ProcessId {
-                pid: me.pid,
-                start_time: Some(start_time + 1),
-            };
-            assert!(
-                !impostor.is_alive(),
-                "a start time that does not match means the pid was reused"
-            );
-        }
-    }
-
-    #[test]
-    fn a_held_file_reads_alive_and_an_abandoned_one_dead() {
-        let dir = std::env::temp_dir().join(format!("kompressor-hold-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let path = dir.join("session");
-        assert_eq!(reap_if_dead(&path), Some(false), "no file, no holder");
-
-        hold(&path).unwrap();
-        hold(&path).unwrap(); // a second hold is a no-op, not a conflict
-        assert_eq!(reap_if_dead(&path), Some(true));
-        assert!(path.exists(), "a live holder's file is left alone");
-
-        let_go(&path);
-        assert!(!path.exists());
-
-        // What a killed session leaves: the file, with no one holding it.
-        std::fs::write(&path, "").unwrap();
-        assert_eq!(reap_if_dead(&path), Some(false));
-        assert!(!path.exists(), "and it is cleared away");
-        let _ = std::fs::remove_dir_all(dir);
-    }
-
-    #[test]
-    fn a_pid_that_cannot_exist_is_dead() {
-        // 0 is never a normal process; on Linux /proc/0 does not exist.
-        if cfg!(target_os = "linux") {
-            assert!(!ProcessId::of(0).is_alive());
-        }
-    }
-
-    #[test]
-    fn the_layout_hangs_off_one_explicit_root() {
-        let paths = Paths::at("/tmp/kompressor-home-test");
-        assert_eq!(
-            paths.clients(8817),
-            PathBuf::from("/tmp/kompressor-home-test/run/clients-8817")
-        );
-        assert_eq!(
-            paths.proxy_config(8817),
-            PathBuf::from("/tmp/kompressor-home-test/run/proxy-8817.toml")
-        );
-        assert_eq!(
-            paths.proxy_log(8817),
-            PathBuf::from("/tmp/kompressor-home-test/logs/proxy-8817.log")
-        );
-    }
-
-    #[test]
-    fn a_stat_line_with_a_parenthesised_name_still_parses() {
-        // Not a call into /proc: the point is the parsing rule, and a process
-        // named `(weird) name` is the case that breaks a naive split.
-        let stat = "42 ((weird) name) S 1 42 42 0 -1 4194304 100 0 0 0 5 6 0 0 20 0 1 0 987654 0";
-        let after_name = &stat[stat.rfind(')').unwrap() + 1..];
-        let field = after_name.split_whitespace().nth(19);
-        assert_eq!(field, Some("987654"), "field 22 is the start time");
-    }
-}
+#[path = "paths_tests.rs"]
+mod tests;

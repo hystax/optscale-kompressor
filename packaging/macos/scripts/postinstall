@@ -26,28 +26,19 @@ USER_HOME=$(dscl . -read "/Users/$CONSOLE_USER" NFSHomeDirectory 2>/dev/null | a
 [ -n "$USER_HOME" ] || USER_HOME="/Users/$CONSOLE_USER"
 USER_UID=$(id -u "$CONSOLE_USER")
 
-CONF_DIR="$USER_HOME/.config/kompressor"
-STATE="$USER_HOME/Library/Application Support/kompressor"
+CONF="$USER_HOME/.config/kompressor/config.toml"
 LOGS="$USER_HOME/Library/Logs"
-AGENTS="$USER_HOME/Library/LaunchAgents"
-CONF="$CONF_DIR/config.toml"
-PLIST="$AGENTS/$LABEL.plist"
+PLIST="$USER_HOME/Library/LaunchAgents/$LABEL.plist"
 
-install -d -o "$CONSOLE_USER" "$CONF_DIR" "$STATE" "$LOGS" "$AGENTS"
-
-# Never clobber an existing config: it is where a changed mount or an upstream
-# key lives, and a reinstall is not a reason to lose it.
-if [ ! -f "$CONF" ]; then
-    sed "s|@STATE@|$STATE|g" "$SHARE/config.toml.in" > "$CONF"
-    chown "$CONSOLE_USER" "$CONF"
-    chmod 600 "$CONF"
+# The per-user files are written by that user, not by root. Root writing into a
+# home directory follows whatever is already there: a symlink planted at the
+# plist's name was a root-owned file overwritten and then chowned to the user,
+# and `install -d -o` chowned only the leaf, so a Mac with no `~/.config` got a
+# root-owned one its owner could no longer create anything else in.
+if ! sudo -H -u "$CONSOLE_USER" /bin/sh "$SHARE/install-agent.sh" --no-load; then
+    echo "kompressor: could not write the agent's files; run $SHARE/install-agent.sh as yourself to finish."
+    exit 0
 fi
-
-# launchd expands neither ~ nor $HOME inside a plist, so the real paths are
-# substituted here, at install time.
-sed -e "s|@CONFIG@|$CONF|g" -e "s|@LOGS@|$LOGS|g" -e "s|@STATE@|$STATE|g" "$SHARE/$LABEL.plist.in" > "$PLIST"
-chown "$CONSOLE_USER" "$PLIST"
-chmod 644 "$PLIST"
 
 # Reload rather than load: `bootstrap` fails if the label is already known, and
 # an upgrade must not leave the old binary running.

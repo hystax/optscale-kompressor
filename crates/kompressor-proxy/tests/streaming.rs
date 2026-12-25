@@ -395,6 +395,44 @@ async fn a_buffering_window_that_overflows_falls_back_to_relaying_rather_than_to
 }
 
 #[tokio::test]
+async fn an_overflowing_window_relays_and_hides_our_call_in_every_family() {
+    for (path, body, asks, answers, ends) in [
+        (
+            "/v1/chat/completions",
+            chat_body(&log_payload(400)),
+            CHAT_ASKS,
+            CHAT_ANSWERS,
+            "[DONE]",
+        ),
+        (
+            "/v1/messages",
+            anthropic_body(&log_payload(400)),
+            ANTHROPIC_ASKS,
+            ANTHROPIC_ANSWERS,
+            "message_stop",
+        ),
+        (
+            "/v1/responses",
+            responses_body(&log_payload(400)),
+            RESPONSES_ASKS,
+            RESPONSES_ANSWERS,
+            "response.completed",
+        ),
+    ] {
+        let harness = Harness::with(|config| config.proxy.stream_buffer_bytes = 8).await;
+        mount_stream(&harness, asks, answers).await;
+
+        let text = harness.post(path, &streaming(body)).await.text();
+
+        assert!(text.contains(ends), "{path}: the turn ends: {text}");
+        assert!(
+            !text.contains("optscale_kompressor_retrieve"),
+            "{path}: the client is not shown a tool it never declared: {text}"
+        );
+    }
+}
+
+#[tokio::test]
 async fn a_slow_retrieve_round_keeps_the_clients_connection_warm() {
     let harness = Harness::with(|config| {
         config.proxy.stream_keepalive = Duration::from_millis(10);

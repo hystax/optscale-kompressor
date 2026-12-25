@@ -7,6 +7,9 @@ license.workspace = true
 repository.workspace = true
 description = "OptScale Kompressor analytics: an append-only event store in SQLite, written off the request path, and the queries that turn it into an honest savings report."
 
+[lints]
+workspace = true
+
 [dependencies]
 kompressor-engine = { path = "../kompressor-engine", default-features = false }
 

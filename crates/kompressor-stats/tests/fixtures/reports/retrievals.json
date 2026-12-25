@@ -1,0 +1,153 @@
+{
+  "retrievals": 104,
+  "hits": 81,
+  "misses": 23,
+  "expiries": 11,
+  "ranged": 28,
+  "ranged_share": 0.2692307692307692,
+  "hit_rate": 0.7788461538461539,
+  "retrieved_tokens": 46728,
+  "withheld": 15,
+  "top_refs": [
+    {
+      "reference": "k_000000000023",
+      "retrievals": 9,
+      "hits": 7,
+      "returned_tokens": 3954,
+      "withheld": 1
+    },
+    {
+      "reference": "k_000000000011",
+      "retrievals": 8,
+      "hits": 6,
+      "returned_tokens": 2462,
+      "withheld": 0
+    },
+    {
+      "reference": "k_000000000017",
+      "retrievals": 7,
+      "hits": 5,
+      "returned_tokens": 2843,
+      "withheld": 1
+    },
+    {
+      "reference": "k_000000000006",
+      "retrievals": 6,
+      "hits": 5,
+      "returned_tokens": 3229,
+      "withheld": 1
+    },
+    {
+      "reference": "k_000000000009",
+      "retrievals": 5,
+      "hits": 4,
+      "returned_tokens": 3469,
+      "withheld": 2
+    },
+    {
+      "reference": "k_000000000021",
+      "retrievals": 4,
+      "hits": 4,
+      "returned_tokens": 1984,
+      "withheld": 3
+    },
+    {
+      "reference": "k_000000000000",
+      "retrievals": 5,
+      "hits": 3,
+      "returned_tokens": 1986,
+      "withheld": 1
+    },
+    {
+      "reference": "k_000000000004",
+      "retrievals": 6,
+      "hits": 6,
+      "returned_tokens": 3850,
+      "withheld": 0
+    },
+    {
+      "reference": "k_000000000005",
+      "retrievals": 6,
+      "hits": 6,
+      "returned_tokens": 2750,
+      "withheld": 0
+    },
+    {
+      "reference": "k_000000000020",
+      "retrievals": 5,
+      "hits": 4,
+      "returned_tokens": 1362,
+      "withheld": 0
+    },
+    {
+      "reference": "k_000000000022",
+      "retrievals": 5,
+      "hits": 4,
+      "returned_tokens": 3090,
+      "withheld": 0
+    },
+    {
+      "reference": "k_000000000002",
+      "retrievals": 4,
+      "hits": 3,
+      "returned_tokens": 1507,
+      "withheld": 0
+    },
+    {
+      "reference": "k_000000000003",
+      "retrievals": 3,
+      "hits": 3,
+      "returned_tokens": 1463,
+      "withheld": 1
+    },
+    {
+      "reference": "k_000000000010",
+      "retrievals": 4,
+      "hits": 3,
+      "returned_tokens": 2129,
+      "withheld": 0
+    },
+    {
+      "reference": "k_000000000013",
+      "retrievals": 4,
+      "hits": 3,
+      "returned_tokens": 1629,
+      "withheld": 0
+    },
+    {
+      "reference": "k_000000000018",
+      "retrievals": 3,
+      "hits": 3,
+      "returned_tokens": 1282,
+      "withheld": 1
+    },
+    {
+      "reference": "k_000000000019",
+      "retrievals": 3,
+      "hits": 1,
+      "returned_tokens": 542,
+      "withheld": 1
+    },
+    {
+      "reference": "k_000000000024",
+      "retrievals": 4,
+      "hits": 3,
+      "returned_tokens": 2377,
+      "withheld": 0
+    },
+    {
+      "reference": "k_000000000012",
+      "retrievals": 3,
+      "hits": 2,
+      "returned_tokens": 1499,
+      "withheld": 0
+    },
+    {
+      "reference": "k_000000000014",
+      "retrievals": 3,
+      "hits": 2,
+      "returned_tokens": 1370,
+      "withheld": 0
+    }
+  ]
+}

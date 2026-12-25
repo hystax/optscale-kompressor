@@ -45,6 +45,7 @@ Standard library only.
 from __future__ import annotations
 
 import argparse
+import gzip
 import hashlib
 import http.server
 import json
@@ -436,7 +437,9 @@ def wait_ready(port: int, proc: subprocess.Popen, log: Path):
 
 
 def records(capture: Path):
-    with capture.open("rb") as f:
+    # The committed capture is gzipped; a run's own file is not.
+    opened = gzip.open if capture.suffix == ".gz" else open
+    with opened(capture, "rb") as f:
         for line in f:
             if b'"body"' not in line:
                 continue
@@ -465,7 +468,8 @@ def replay(args) -> dict:
            if not key.startswith("KOMPRESSOR_")}
     with log.open("w") as sink:
         proc = subprocess.Popen(
-            [args.bin, "serve", "--proxy", "--api", "--config", str(config)],
+            # Absolute, because the child starts in `out`.
+            [str(Path(args.bin).resolve()), "serve", "--proxy", "--api", "--config", str(config)],
             stdout=sink,
             stderr=subprocess.STDOUT,
             env=env,
@@ -567,10 +571,11 @@ def compare(a: Path, b: Path) -> int:
         "calls_b": len(lb),
         "differing_calls": len(differ) + abs(len(la) - len(lb)),
         "first_differences": differ[:10],
-        "identical": la == lb,
+        # Two empty records are two replays that failed, not two that agree.
+        "identical": bool(la) and la == lb,
     }
     print(json.dumps(result, indent=2))
-    return 0 if la == lb else 1
+    return 0 if result["identical"] else 1
 
 
 def main():

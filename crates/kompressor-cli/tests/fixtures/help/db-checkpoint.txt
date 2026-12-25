@@ -1,0 +1,11 @@
+Fold the write-ahead log into the database file
+
+Usage: kompressor db checkpoint [OPTIONS] [NAME]
+
+Arguments:
+  [NAME]  One database, `stats.db` or `refs.db`. Both when omitted
+
+Options:
+      --config <PATH>  The configuration naming the databases
+      --json           Print one JSON array instead of a line per database
+  -h, --help           Print help

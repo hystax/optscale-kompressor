@@ -33,7 +33,8 @@ use std::collections::{BTreeMap, HashMap};
 
 use serde::{Deserialize, Serialize};
 
-use super::{CacheRows, Cause, TurnKind, Walk, loss_cost, step};
+use super::walk::{Row, Walk, loss_cost, step};
+use super::{CacheRows, Cause, Turn, TurnKind};
 use crate::live::bucket_for;
 use crate::{StatsError, StatsReader};
 
@@ -184,6 +185,137 @@ struct Track {
     previous_frozen: Option<i64>,
 }
 
+impl Track {
+    fn new(conversation: &str, row: &Row) -> Self {
+        Track {
+            walk: Walk {
+                summary: super::ConversationCache {
+                    conversation: conversation.to_string(),
+                    api_family: row.api_family.clone(),
+                    first_ms: row.time_ms,
+                    ..Default::default()
+                },
+                ..Default::default()
+            },
+            summary: CompressionCacheConversation {
+                conversation: conversation.to_string(),
+                ..Default::default()
+            },
+            ..Default::default()
+        }
+    }
+}
+
+/// A compared turn whose run rewrote at least one message.
+struct Rewritten<'a> {
+    row: &'a Row,
+    turn: &'a Turn,
+    run: Run,
+    previous_frozen: Option<i64>,
+    /// Whether the run froze fewer messages than the one before it.
+    lifted: bool,
+    /// What its loss cost; zero when it lost nothing.
+    cost: f64,
+}
+
+impl Rewritten<'_> {
+    /// Count the turn, and return its loss when it has one.
+    fn count(
+        &self,
+        report: &mut CompressionCacheReport,
+        point: &mut CompressionCachePoint,
+        summary: &mut CompressionCacheConversation,
+    ) -> Option<SuspectLoss> {
+        let Rewritten {
+            row,
+            turn,
+            run,
+            previous_frozen,
+            lifted,
+            cost,
+        } = *self;
+        let removed = run.removed;
+        let lost = turn.lost_tokens;
+        point.compressed_turns += 1;
+        summary.compressed_turns += 1;
+        summary.removed_tokens += removed;
+        if lifted {
+            report.freeze_lifted_turns += 1;
+            summary.freeze_lifts += 1;
+        }
+        if lost > 0 {
+            point.compressed_losses += 1;
+            summary.losses += 1;
+            summary.lost_tokens += lost;
+            summary.loss_cost += cost;
+            if lifted {
+                report.likely.events += 1.0;
+                report.likely.tokens += lost as f64;
+                report.likely.cost += cost;
+            }
+            return Some(SuspectLoss {
+                time_ms: row.time_ms,
+                request_id: row.request_id.clone(),
+                conversation: summary.conversation.clone(),
+                model: row.model.clone(),
+                messages: row.messages,
+                compressed_messages: run.compressed,
+                frozen: run.frozen,
+                previous_frozen,
+                freeze_lifted: lifted,
+                expected: turn.expected,
+                read: turn.read,
+                lost_tokens: lost,
+                loss_cost: cost,
+                removed_tokens: removed,
+            });
+        }
+        None
+    }
+}
+
+impl CompressionCacheReport {
+    /// Set the compressed turns' losses against the rate of the others.
+    fn judge(&mut self, groups: &[TurnGroup; 3]) {
+        let [compressed, unchanged, no_engine] = groups;
+        let untouched_turns = unchanged.turns + no_engine.turns;
+        let untouched_losses = unchanged.losses + no_engine.losses;
+        self.baseline_rate =
+            (untouched_turns > 0).then_some(untouched_losses as f64 / untouched_turns as f64);
+        self.with_compression = LossTotal {
+            events: compressed.losses as f64,
+            tokens: compressed.lost_tokens as f64,
+            cost: compressed.loss_cost,
+        };
+        if compressed.losses > 0 {
+            let expected = self.baseline_rate.unwrap_or(0.0) * compressed.turns as f64;
+            let events = (compressed.losses as f64 - expected).max(0.0);
+            let share = events / compressed.losses as f64;
+            self.excess = LossTotal {
+                events,
+                tokens: compressed.lost_tokens as f64 * share,
+                cost: compressed.loss_cost * share,
+            };
+        }
+    }
+}
+
+/// Conversations with a compressed turn, costliest losses first.
+fn list_conversations(tracks: HashMap<String, Track>) -> Vec<CompressionCacheConversation> {
+    let mut list: Vec<CompressionCacheConversation> = tracks
+        .into_values()
+        .map(|t| t.summary)
+        .filter(|s| s.compressed_turns > 0)
+        .collect();
+    list.sort_by(|a, b| {
+        b.loss_cost
+            .total_cmp(&a.loss_cost)
+            .then(b.removed_tokens.cmp(&a.removed_tokens))
+            .then(a.conversation.cmp(&b.conversation))
+    });
+    list
+}
+
 impl StatsReader {
     /// The engine runs filed under requests in `[from_ms, to_ms)`, by request
     /// id. A request with more than one run keeps the one that removed most.
@@ -194,7 +326,19 @@ impl StatsReader {
         to_ms: i64,
     ) -> Result<HashMap<String, Run>, StatsError> {
         let mut stmt = self.conn.prepare_cached(
-            "SELECT request_id, messages_compressed, frozen_messages, tokens_in - tokens_out
+            // A discarded rewrite was never sent: the original body went out
+            // for that turn, so it removed nothing and compressed nothing. The
+            // row keeps its counts, since only `outcome` is flipped, and read
+            // raw it put the turn among the compressed ones -- credited with
+            // tokens that were never saved, and its cache losses blamed on a
+            // rewrite the provider never saw. `frozen_messages` stays: the
+            // floor moved whatever became of the rewrite.
+            "SELECT request_id,
+                    CASE WHEN coalesce(outcome, '') = 'discarded' THEN 0
+                         ELSE messages_compressed END,
+                    frozen_messages,
+                    CASE WHEN coalesce(outcome, '') = 'discarded' THEN 0
+                         ELSE tokens_in - tokens_out END
                FROM optimization_events
               WHERE tenant = ?1 AND time_ms >= ?2 AND time_ms < ?3",
         )?;
@@ -263,22 +407,7 @@ impl StatsReader {
             let usage = row.usage();
             let track = tracks
                 .entry(conversation.to_string())
-                .or_insert_with(|| Track {
-                    walk: Walk {
-                        summary: super::ConversationCache {
-                            conversation: conversation.to_string(),
-                            api_family: row.api_family.clone(),
-                            first_ms: row.time_ms,
-                            ..Default::default()
-                        },
-                        ..Default::default()
-                    },
-                    summary: CompressionCacheConversation {
-                        conversation: conversation.to_string(),
-                        ..Default::default()
-                    },
-                    ..Default::default()
-                });
+                .or_insert_with(|| Track::new(conversation, row));
             let turn = step(&mut track.walk, row, usage);
             if row.keep_warm {
                 // The same bookkeeping the cache walk does between steps.
@@ -345,82 +474,28 @@ impl StatsReader {
             }
 
             let run = run.expect("compressed turns have a run");
-            point.compressed_turns += 1;
-            track.summary.compressed_turns += 1;
-            track.summary.removed_tokens += removed;
-            if lifted {
-                report.freeze_lifted_turns += 1;
-                track.summary.freeze_lifts += 1;
-            }
-            if lost > 0 {
-                point.compressed_losses += 1;
-                track.summary.losses += 1;
-                track.summary.lost_tokens += lost;
-                track.summary.loss_cost += cost;
-                if lifted {
-                    report.likely.events += 1.0;
-                    report.likely.tokens += lost as f64;
-                    report.likely.cost += cost;
-                }
-                losses.push(SuspectLoss {
-                    time_ms: row.time_ms,
-                    request_id: row.request_id.clone(),
-                    conversation: conversation.to_string(),
-                    model: row.model.clone(),
-                    messages: row.messages,
-                    compressed_messages: run.compressed,
-                    frozen: run.frozen,
-                    previous_frozen,
-                    freeze_lifted: lifted,
-                    expected: turn.expected,
-                    read: turn.read,
-                    lost_tokens: lost,
-                    loss_cost: cost,
-                    removed_tokens: removed,
-                });
-            }
+            let rewritten = Rewritten {
+                row,
+                turn: &turn,
+                run,
+                previous_frozen,
+                lifted,
+                cost,
+            };
+            losses.extend(rewritten.count(&mut report, point, &mut track.summary));
         }
 
         for g in &mut groups {
             g.finish();
         }
-        let [compressed, unchanged, no_engine] = &groups;
-        let untouched_turns = unchanged.turns + no_engine.turns;
-        let untouched_losses = unchanged.losses + no_engine.losses;
-        report.baseline_rate =
-            (untouched_turns > 0).then_some(untouched_losses as f64 / untouched_turns as f64);
-        report.with_compression = LossTotal {
-            events: compressed.losses as f64,
-            tokens: compressed.lost_tokens as f64,
-            cost: compressed.loss_cost,
-        };
-        if compressed.losses > 0 {
-            let expected = report.baseline_rate.unwrap_or(0.0) * compressed.turns as f64;
-            let events = (compressed.losses as f64 - expected).max(0.0);
-            let share = events / compressed.losses as f64;
-            report.excess = LossTotal {
-                events,
-                tokens: compressed.lost_tokens as f64 * share,
-                cost: compressed.loss_cost * share,
-            };
-        }
+        report.judge(&groups);
         report.removed_cost_floor = floor;
         report.groups = groups.to_vec();
         report.timeline = timeline
             .into_iter()
             .map(|(bucket_ms, point)| CompressionCachePoint { bucket_ms, ..point })
             .collect();
-        let mut list: Vec<CompressionCacheConversation> = tracks
-            .into_values()
-            .map(|t| t.summary)
-            .filter(|s| s.compressed_turns > 0)
-            .collect();
-        list.sort_by(|a, b| {
-            b.loss_cost
-                .total_cmp(&a.loss_cost)
-                .then(b.removed_tokens.cmp(&a.removed_tokens))
-                .then(a.conversation.cmp(&b.conversation))
-        });
+        let mut list = list_conversations(tracks);
         report.conversations_total = list.len() as u64;
         list.truncate(conversations);
         report.conversations = list;

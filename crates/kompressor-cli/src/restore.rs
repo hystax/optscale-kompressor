@@ -71,7 +71,7 @@ fn summary(report: &RestoreReport, archive: &Path) -> String {
     lines.join("\n")
 }
 
-pub fn run(
+pub(crate) fn run(
     archive: &Path,
     config: Option<&Path>,
     only: Option<&str>,

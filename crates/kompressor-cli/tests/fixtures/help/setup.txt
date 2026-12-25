@@ -1,0 +1,20 @@
+Configure the service and every installed agent to use it, durably
+
+Usage: kompressor setup [OPTIONS]
+       kompressor setup <COMMAND>
+
+Commands:
+  status  Show what is set up, whether the service answers, and recent traffic per agent
+  remove  Undo `setup`: put every agent file back, then delete the profile overlay
+
+Options:
+      --agents <AGENTS>            Agents to wire, comma-separated: claude, codex, opencode. Defaults to every one found on PATH
+      --config <PATH>              The service's configuration. Defaults to the one its unit names
+      --claude-mode <CLAUDE_MODE>  How Claude Code reaches the proxy: `intercept` (HTTPS_PROXY and the local CA; also covers Claude Desktop's Code tab) or `base-url` (ANTHROPIC_BASE_URL; the CLI only, no CA) [default: intercept] [possible values: intercept, base-url]
+      --with-mcp                   Also register the retrieval tools with Claude Code as a user-scope MCP server, so `ref:k_…` handles resolve outside the proxy too
+      --no-dashboard               Do not serve the statistics dashboard: the profile sets `server.stats_listen = ""`, even over an address your config names. Statistics are still recorded. Like every option, it holds until the next `setup`, which turns the dashboard back on unless given again
+      --dry-run                    Print the plan and the diff of every file, and change nothing
+  -y, --yes                        Do not ask for confirmation
+      --no-restart                 Write the overlay but do not restart the service
+      --force                      Replace an agent setting that already points elsewhere, and wire agents even when the service does not answer
+  -h, --help                       Print help

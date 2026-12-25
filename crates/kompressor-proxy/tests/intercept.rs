@@ -255,3 +255,62 @@ async fn a_client_that_stalls_in_the_handshake_is_let_go() {
     assert_eq!(closed.unwrap(), 0);
     let _ = std::fs::remove_dir_all(&ca_dir);
 }
+
+/// A restart must not cut an answer that is being written, and must not wait
+/// for a tunnel nobody is using.
+#[tokio::test]
+async fn a_stop_waits_for_the_intercepted_request_under_way() {
+    let ca_dir = temp_dir("graceful");
+    let intercept = Intercept::bind(
+        "127.0.0.1:0",
+        &["api.anthropic.com".to_string()],
+        &ca_dir,
+        &["h2".to_string(), "http/1.1".to_string()],
+        8,
+    )
+    .await
+    .expect("bind");
+    let proxy = intercept.address();
+    let ca_pem = std::fs::read(intercept.certificate_path()).expect("ca pem");
+    let (arrived_tx, mut arrived) = tokio::sync::mpsc::channel::<()>(1);
+    let answer = std::sync::Arc::new(tokio::sync::Notify::new());
+    let held = answer.clone();
+    let slow = Router::new().route(
+        "/v1/messages",
+        get(move || async move {
+            arrived_tx.send(()).await.unwrap();
+            held.notified().await;
+            "the whole answer"
+        }),
+    );
+    let (stop_tx, stop_rx) = tokio::sync::oneshot::channel::<()>();
+    let mut serving = tokio::spawn(intercept.serve(slow, async move {
+        let _ = stop_rx.await;
+    }));
+
+    let origin = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let mut tunnel = TcpStream::connect(proxy).await.unwrap();
+    let connect = format!("CONNECT {} HTTP/1.1\r\n\r\n", origin.local_addr().unwrap());
+    tunnel.write_all(connect.as_bytes()).await.unwrap();
+    let _origin_end = origin.accept().await.unwrap();
+
+    let client = reqwest::Client::builder()
+        .proxy(reqwest::Proxy::all(format!("http://{proxy}")).expect("proxy"))
+        .add_root_certificate(reqwest::Certificate::from_pem(&ca_pem).expect("cert"))
+        .build()
+        .expect("client");
+    let request = tokio::spawn(client.get("https://api.anthropic.com/v1/messages").send());
+    arrived.recv().await.expect("the request is under way");
+
+    stop_tx.send(()).unwrap();
+    let early = tokio::time::timeout(std::time::Duration::from_millis(200), &mut serving).await;
+    assert!(early.is_err(), "stopped with a request under way");
+    answer.notify_one();
+    let response = request.await.unwrap().expect("an answer");
+    assert_eq!(response.text().await.unwrap(), "the whole answer");
+    tokio::time::timeout(std::time::Duration::from_secs(5), serving)
+        .await
+        .expect("nothing left to wait for, the tunnel included")
+        .unwrap();
+    let _ = std::fs::remove_dir_all(&ca_dir);
+}

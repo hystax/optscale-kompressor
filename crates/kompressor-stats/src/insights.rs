@@ -127,6 +127,44 @@ fn ratio(n: i64, d: i64) -> Option<f64> {
     (d > 0).then_some(n as f64 / d as f64)
 }
 
+/// The band a request's prompt falls in, by the provider's own count.
+fn prompt_size(prompt: Option<i64>) -> &'static str {
+    match prompt {
+        None => "unreported",
+        Some(n) if n < 4096 => "under 4K",
+        Some(n) if n < 16384 => "4K–16K",
+        Some(n) if n < 65536 => "16K–64K",
+        Some(_) => "64K+",
+    }
+}
+/// Requests, errors and latencies by dimension and name.
+type Groups = BTreeMap<(String, String), (u64, u64, Vec<f64>)>;
+fn latency_groups(groups: Groups) -> Vec<LatencyGroup> {
+    groups
+        .into_iter()
+        .map(
+            |((dimension, name), (requests, errors, values))| LatencyGroup {
+                dimension,
+                name,
+                requests,
+                errors,
+                latency: distribution(values),
+            },
+        )
+        .collect()
+}
+/// Requests and errors by the bucket they started in.
+fn error_buckets(timeline: BTreeMap<i64, (u64, u64)>) -> Vec<ErrorBucket> {
+    timeline
+        .into_iter()
+        .map(|(time_ms, (requests, errors))| ErrorBucket {
+            time_ms,
+            requests,
+            errors,
+        })
+        .collect()
+}
+
 impl StatsReader {
     pub fn retrieval_analysis(
         &self,
@@ -220,7 +258,7 @@ impl StatsReader {
             Vec::new(),
             Vec::new(),
         );
-        let mut groups = BTreeMap::<(String, String), (u64, u64, Vec<f64>)>::new();
+        let mut groups = Groups::new();
         let mut slow = Vec::new();
         let mut timeline = BTreeMap::<i64, (u64, u64)>::new();
         let (mut count, mut errors, mut with_timing) = (0, 0, 0);
@@ -269,13 +307,7 @@ impl StatsReader {
                 attempts.extend(t.attempts.iter().map(|a| a.duration_ms));
             }
             let prompt: Option<i64> = r.get(9)?;
-            let size = match prompt {
-                None => "unreported",
-                Some(n) if n < 4096 => "under 4K",
-                Some(n) if n < 16384 => "4K–16K",
-                Some(n) if n < 65536 => "16K–64K",
-                Some(_) => "64K+",
-            };
+            let size = prompt_size(prompt);
             for (dim, name) in [
                 (
                     "model",
@@ -330,27 +362,9 @@ impl StatsReader {
             engine: distribution(engine),
             retrieval_execution: distribution(retrieve),
             attempt_wait: distribution(attempts),
-            groups: groups
-                .into_iter()
-                .map(
-                    |((dimension, name), (requests, errors, values))| LatencyGroup {
-                        dimension,
-                        name,
-                        requests,
-                        errors,
-                        latency: distribution(values),
-                    },
-                )
-                .collect(),
+            groups: latency_groups(groups),
             slowest: slow,
-            errors_over_time: timeline
-                .into_iter()
-                .map(|(time_ms, (requests, errors))| ErrorBucket {
-                    time_ms,
-                    requests,
-                    errors,
-                })
-                .collect(),
+            errors_over_time: error_buckets(timeline),
             raw_only: true,
         })
     }

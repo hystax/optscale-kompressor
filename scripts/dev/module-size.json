@@ -1,0 +1,34 @@
+{
+  "function crates/kompressor-cli/src/main.rs::run": {
+    "lines": 200,
+    "reason": "The command dispatch: one arm per subcommand, no logic of its own."
+  },
+  "function crates/kompressor-core/src/config/env.rs::apply_proxy_field": {
+    "lines": 206,
+    "reason": "One match arm per environment key, two lines each; tests/fixtures/keys.txt covers the keys."
+  },
+  "function crates/kompressor-core/src/config/env.rs::apply_structured": {
+    "lines": 161,
+    "reason": "One match arm per environment key, as apply_proxy_field."
+  },
+  "function crates/kompressor-engine/src/detect.rs::detect_content_with": {
+    "lines": 226,
+    "reason": "One ordered ladder of content probes: the order is the classification, and splitting it would hide which probe wins."
+  },
+  "production crates/kompressor-engine/src/code.rs": {
+    "lines": 823,
+    "reason": "One compressor and its rules. docs/design/REFACTOR.md 4C keeps it whole."
+  },
+  "production crates/kompressor-engine/src/crusher.rs": {
+    "lines": 848,
+    "reason": "One compressor and its rules. docs/design/REFACTOR.md 4C keeps it whole."
+  },
+  "production crates/kompressor-engine/src/detect.rs": {
+    "lines": 1284,
+    "reason": "The content classifier: one probe per format, read as one table. docs/design/REFACTOR.md 4C keeps it whole."
+  },
+  "production crates/kompressor-engine/src/mixed.rs": {
+    "lines": 973,
+    "reason": "One algorithm, splitting a payload into parts and joining them. docs/design/REFACTOR.md 4C keeps it whole."
+  }
+}
