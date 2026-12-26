@@ -38,6 +38,15 @@ the `optscale_kompressor_retrieve` tool or `kompressor retrieve` in the shell.
 
 ## Step by step
 
+Cursor has two clients, and both are covered. Pick the row that fits:
+
+| You use | Do | Steps |
+|---|---|---|
+| The command line (`cursor-agent`), now and then | `kompressor wrap cursor-agent`: hooks for one session, nothing installed | 0, 1, 2a, 5 |
+| The command line, every session | `kompressor hook install cursor` | 0, 1, 2b, 4, 5 |
+| The desktop editor | `kompressor hook install cursor`, then enable the MCP server in the editor | 0, 1, 2b, 3, 5 |
+| Both | one install serves both: they read the same `~/.cursor/hooks.json` | 0, 1, 2b, 3, 4, 5 |
+
 ### 0. Prerequisites
 
 - Kompressor 2.6 or later on the machine Cursor runs on
@@ -132,6 +141,19 @@ session, `last call` with a time. Then ask the agent for something that
 produces a large MCP result and look for a marker like
 `[×280 similar ref:k_…]` in it; `kompressor stats by-tool` should count the
 result, and the dashboard (`kompressor serve`, then `/cursor`) shows the same.
+After `wrap`, the summary it prints on exit is the check: `hook status` reports
+installs, and `wrap` installs nothing.
+
+In the desktop editor, the same three things can be seen from a chat:
+
+1. Settings → **MCP** lists **optscale_kompressor** as enabled.
+2. In a **new** Agent chat, ask what the model knows about `ref:k_…` markers.
+   It can answer only if the session-start hook ran.
+3. Have the agent call an MCP tool whose result is repetitive and under
+   ~40 KB, expand the result in the chat, and look for a marker. Ask for an
+   elided line back: a call to `optscale_kompressor_retrieve` is the round
+   trip working. Built-in Read, Grep, List and Fetch never show a marker, and
+   a `--shadow` install changes nothing the model sees.
 
 ### 6. Optional: shell output
 
@@ -172,6 +194,12 @@ enabled = false        # every hook answers {} from the next tool call on
 ```bash
 kompressor hook uninstall cursor   # removes exactly what install wrote
 ```
+
+This is the same for the desktop and the CLI. An install made with `--project`
+is removed, and checked, with the same flag from that workspace:
+`kompressor hook uninstall cursor --project`,
+`kompressor hook status cursor --project`. A `wrap` session leaves nothing to
+remove.
 
 ## Console: `kompressor wrap cursor-agent`
 
@@ -335,6 +363,47 @@ row keeps its real size in `chars_in`, and it is counted under *kept inline*:
 the model read it directly, compressed, instead of opening a file. What that
 saves is the follow-up reads, which a hook cannot see. The dashboard has the same on its **Cursor** page, with the token usage
 the desktop reports for each turn.
+
+## Measuring it
+
+`scripts/kompressor-sweep/cursor.sh` is the Cursor part of the live sweep,
+beside `codex.sh`, `claude.sh` and `opencode.sh`, with the same stages and
+verdicts:
+
+```bash
+make sweep-cursor-all          # fixtures, sweep, retrieval, bughunt, report
+make sweep-cursor-retrieval    # one stage; also -sweep and -bughunt
+CURSOR_SWEEP_MODEL=name scripts/kompressor-sweep/cursor.sh bughunt
+```
+
+The paid stages spend Cursor-plan usage. Each is one `cursor-agent -p` session
+through `kompressor wrap cursor-agent` with `[hooks.cursor.shell]` on, in a
+workspace of the sweep's own, so nothing under `~/.cursor` is written. It does
+run from your home: the login and the model are yours, and the sessions land
+in your chat history. What differs from the proxy sweeps:
+
+- **Only shell output is measured.** The prompts ask for `cat`; a run where
+  the model used Cursor's built-in Read on a fixture is reported as void,
+  because no hook could have compressed it.
+- **Approvals are an allow-list per stage**, written to the workspace's
+  `.cursor/cli.json`: the commands the stage names, `kompressor`, and the
+  retrieval tool. `retrieval` and `bughunt` leave `grep` off it, so Cursor
+  itself refuses a search. `CURSOR_SWEEP_FORCE=1` runs with `--force` instead.
+- **One usage figure per session, and no cost.** `cursor-agent` prints the
+  session's token usage when it ends, and the report shows it. It cannot say
+  what compression saved; that is still characters and estimated tokens
+  removed where each result entered the conversation.
+- **Results over 40 KB claim no tokens.** Cursor writes those to a file, so
+  the hook counts them as kept inline; eight of the thirteen fixtures are that
+  large, and the report says how many. `FIXTURE_MAX_CHARS` (38,000) caps only
+  the ones the generator can shrink.
+- **Installed hooks have to come out first.** With `kompressor hook install
+  cursor` in place `wrap` adds nothing, and the session would be recorded in
+  that install's databases; the script stops and says so.
+
+Before any paid stage the script sends the model one word with no hooks in the
+path and stops if that fails, so an expired login costs nothing.
+`SKIP_PREFLIGHT=1` skips the check.
 
 ## When it does not work
 

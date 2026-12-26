@@ -255,6 +255,9 @@ the setup's afterwards.
   agents, and tells you to restart the service yourself.
 - **Claude Desktop's Chat tab** is not an API client and cannot be pointed at a
   proxy; [MCP-PROXY.md](MCP-PROXY.md) covers what can be done for it.
-- **Cursor and aider** are not wired. Cursor needs a base URL typed into its
-  settings (`kompressor wrap cursor` prints it), and aider is launched per
-  session, which is what `wrap` is for.
+- **Cursor and aider** are not wired by setup. Cursor cannot use the proxy at
+  all: its desktop editor and its CLI are compressed through Cursor's own
+  hooks instead (`kompressor hook install cursor`, or
+  `kompressor wrap cursor-agent` for one console session;
+  [CURSOR.md](CURSOR.md)). aider is launched per session, which is what `wrap`
+  is for.

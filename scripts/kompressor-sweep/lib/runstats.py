@@ -1,10 +1,12 @@
 """Summarise one stage's compression, from the rows that stage wrote.
 
-    python3 runstats.py <stats.db> <since_ms> [label] [--proxy-only]
+    python3 runstats.py <stats.db> <since_ms> [label] [--proxy-only | --surface=NAME]
 
 Scoped by wall-clock rather than by row id: a reset restarts the ids and every
 figure would silently read as zero.
-Use --proxy-only to exclude local compression-premise checks from live totals.
+Use --proxy-only to exclude local compression-premise checks from live totals;
+--surface=hook does the same for an agent compressed through its hooks, where
+each row is one tool result rather than one request.
 """
 import sqlite3
 import sys
@@ -12,7 +14,12 @@ from collections import Counter
 import json
 
 db, since = sys.argv[1], int(sys.argv[2])
-surface_filter = " and surface='proxy'" if "--proxy-only" in sys.argv else ""
+surface = next((a.split("=", 1)[1] for a in sys.argv if a.startswith("--surface=")),
+               "proxy" if "--proxy-only" in sys.argv else "")
+if surface not in ("", "proxy", "hook", "api", "mcp"):
+    sys.exit(f"runstats: unknown surface {surface!r}")
+surface_filter = f" and surface='{surface}'" if surface else ""
+hooked = surface == "hook"
 conn = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
 row = conn.execute(f"""
     select count(*), coalesce(sum(tokens_in),0), coalesce(sum(tokens_out),0),
@@ -24,7 +31,8 @@ row = conn.execute(f"""
 (reqs, ti, to, ci, co, mc, mt, refs, refb, ms) = row
 
 if not reqs:
-    print("  no compression events — did the agent reach the proxy?")
+    print("  no compression events — did the hooks run?" if hooked else
+          "  no compression events — did the agent reach the proxy?")
     sys.exit(0)
 
 types = Counter()
@@ -72,12 +80,24 @@ top = conn.execute(f"""
 pct = lambda a, b: (100.0 * (a - b) / a) if a else 0.0
 mib = lambda n: f"{n / 1048576:.1f} MiB"
 
-print(f"  requests        {reqs:,}")
+print(f"  {'tool results' if hooked else 'requests':<16}{reqs:,}")
 print(f"  messages        {mc:,} compressed of {mt:,} seen")
 print(f"  tokens          {ti:,} -> {to:,}   ({pct(ti, to):.2f}% removed)")
 print(f"  characters      {ci:,} -> {co:,}   ({pct(ci, co):.2f}% removed)")
 print(f"  fragments kept  {refs:,} handles, {mib(refb)}")
-print(f"  engine time     {ms / 1000:.2f}s total, {ms / reqs:.1f}ms per request")
+print(f"  engine time     {ms / 1000:.2f}s total, {ms / reqs:.1f}ms per {'result' if hooked else 'request'}")
+if hooked:
+    # Cursor writes a result over 40,000 bytes to a file, so without
+    # compression the model would not have been sent it: the hook claims no
+    # tokens for those rows, and the token line above is only the rest.
+    big, big_in, big_out = conn.execute(
+        """select count(*), coalesce(sum(chars_in),0), coalesce(sum(chars_out),0)
+           from optimization_events
+           where time_ms >= ? and surface='hook' and chars_in > 40000""", (since,)).fetchone()
+    if big:
+        print(f"  kept inline     {big:,} of those were over Cursor's 40 KB file limit "
+              f"({big_in:,} -> {big_out:,} chars);")
+        print("                  no tokens are claimed for them, so the token line understates")
 if types:
     print(f"  message types   {' · '.join(f'{k} {v}' for k, v in types.most_common())}")
 

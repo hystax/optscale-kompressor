@@ -2,6 +2,11 @@
 
 `SWEEP_AGENT=opencode` relabels it for `opencode.sh`, which saves its stages
 the same way; everything but the labels is the same question for both.
+
+`SWEEP_AGENT=cursor` differs in one real way: nothing passes through a proxy.
+The rows are the hooks' (`surface='hook'`), and usage is not in the database:
+it is the one figure per session that `cursor-agent` prints at the end, which
+`cursor.sh` saves beside each stage as `reports/<stage>.usage`.
 """
 import html
 import json
@@ -25,8 +30,20 @@ AGENTS = {
         usage="provider usage (as each upstream reported it)",
         bill="Billed by whichever provider the model belongs to; see `models` above.",
     ),
+    "cursor": dict(
+        title="Cursor compression sweep",
+        page="kompressor-cursor-report.html",
+        surface="hook",
+        live="live hook results",
+        usage=None,
+        bill="Cursor-plan usage was spent. The usage above is the whole session's, so it\n"
+             "  cannot say what compression saved; removal is measured where each result\n"
+             "  entered the conversation, and nothing here is a billed figure.",
+    ),
 }
 agent = AGENTS[os.environ.get("SWEEP_AGENT", "claude")]
+surface = agent.get("surface", "proxy")
+live = agent.get("live", "live proxy traffic")
 
 mode, work = sys.argv[1], Path(sys.argv[2])
 lib = Path(__file__).resolve().parent
@@ -78,22 +95,27 @@ for stage, entry in stages.items():
     if not db.exists():
         continue
     since = entry["since"]
-    summary = helper("runstats.py", db, since, "--proxy-only")
-    with readonly(db) as conn:
-        rows = conn.execute(
-            """select model, prompt_tokens, cache_read_tokens, cache_write_tokens,
-                      completion_tokens from proxy_requests where time_ms >= ?""", (since,)
-        ).fetchall()
-    usage = ["", f"  {agent['usage']}"]
-    for i, label in enumerate(("fresh input", "cache reads", "cache writes", "output"), 1):
-        values = [row[i] for row in rows if row[i] is not None]
-        value = f"{sum(values):,}" if values else "not reported"
-        usage.append(f"    {label:<14}{value}")
-    models = sorted({row[0] for row in rows if row[0]})
-    usage.append(f"    models        {', '.join(models) or 'not reported'}")
+    summary = helper("runstats.py", db, since, f"--surface={surface}")
+    usage = [""]
+    if agent["usage"]:
+        with readonly(db) as conn:
+            rows = conn.execute(
+                """select model, prompt_tokens, cache_read_tokens, cache_write_tokens,
+                          completion_tokens from proxy_requests where time_ms >= ?""", (since,)
+            ).fetchall()
+        usage.append(f"  {agent['usage']}")
+        for i, label in enumerate(("fresh input", "cache reads", "cache writes", "output"), 1):
+            values = [row[i] for row in rows if row[i] is not None]
+            value = f"{sum(values):,}" if values else "not reported"
+            usage.append(f"    {label:<14}{value}")
+        models = sorted({row[0] for row in rows if row[0]})
+        usage.append(f"    models        {', '.join(models) or 'not reported'}")
+    saved = reports / f"{stage}.usage"
+    if not agent["usage"] and saved.exists():
+        usage.append(saved.read_text().rstrip("\n"))
     usage.append(f"  {agent['bill']}")
     summary += "\n".join(usage) + "\n"
-    print(f"\n== {stage} — live proxy traffic")
+    print(f"\n== {stage} — {live}")
     print(summary)
     page = reports / f"{stage}.html"
     result = subprocess.run(
@@ -106,7 +128,7 @@ for stage, entry in stages.items():
         link = f'<p><a href="reports/{stage}.html">Detailed statistics</a></p>'
     else:
         print(f"  HTML statistics unavailable: {result.stderr.strip()}")
-    sections.append(f"<section><h2>{html.escape(stage)} — live proxy traffic</h2>"
+    sections.append(f"<section><h2>{html.escape(stage)} — {live}</h2>"
                     f"<pre>{html.escape(summary)}</pre>{link}</section>")
 
 print("\n== paid test results")

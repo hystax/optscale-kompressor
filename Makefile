@@ -248,8 +248,8 @@ harbor-lab: release ## Offline: one codex-shaped turn through the proxy, against
 
 SWEEP := scripts/kompressor-sweep
 
-# claude.sh and opencode.sh measure the repo's release build, so they depend
-# on `release`. codex.sh builds and installs the binary itself (SKIP_BUILD=1 or
+# claude.sh, opencode.sh and cursor.sh measure the repo's release build, so
+# they depend on `release`. codex.sh builds and installs the binary itself (SKIP_BUILD=1 or
 # KOMPRESSOR=... to opt out), so its targets have no prerequisite.
 .PHONY: sweep-claude-all sweep-claude-sweep sweep-claude-retrieval sweep-claude-bughunt
 sweep-claude-all: release ## Claude Code: fixtures, sweep, retrieval, bughunt, report. Costs quota
@@ -280,6 +280,16 @@ sweep-opencode-retrieval: release ## opencode: can the model fetch back a plante
 	$(SWEEP)/opencode.sh retrieval
 sweep-opencode-bughunt: release ## opencode: code compressor + retrieval, eight languages. Costs money
 	$(SWEEP)/opencode.sh bughunt
+
+.PHONY: sweep-cursor-all sweep-cursor-sweep sweep-cursor-retrieval sweep-cursor-bughunt
+sweep-cursor-all: release ## Cursor CLI (hooks, no proxy): fixtures, sweep, retrieval, bughunt, report. Costs quota
+	$(SWEEP)/cursor.sh all
+sweep-cursor-sweep: release ## Cursor CLI: one compression sweep session through the shell hook. Costs quota
+	$(SWEEP)/cursor.sh sweep
+sweep-cursor-retrieval: release ## Cursor CLI: can the model fetch back a planted token? Costs quota
+	$(SWEEP)/cursor.sh retrieval
+sweep-cursor-bughunt: release ## Cursor CLI: code compressor + retrieval, eight languages. Costs quota
+	$(SWEEP)/cursor.sh bughunt
 
 ##@ Docs
 

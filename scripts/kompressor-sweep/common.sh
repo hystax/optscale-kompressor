@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Shared by `codex.sh`, `claude.sh` and `opencode.sh`.
+# Shared by `codex.sh`, `claude.sh`, `opencode.sh` and `cursor.sh`.
 #
 # What lives here is what is genuinely the same question for both agents:
 # where the helper scripts are, and whether a paid run proved anything. The
@@ -45,6 +45,26 @@ sweep_requests_since() {
 sweep_live_handles() {
   sqlite3 "$1" "select coalesce(sum(refs_emitted),0) from optimization_events \
     where surface='proxy' and time_ms >= $2;" 2>/dev/null || echo 0
+}
+
+# The same two questions for an agent compressed through its hooks (Cursor),
+# where no request passes through anything of ours: the rows are one per tool
+# result, written by the hook process itself with `surface='hook'`.
+#
+# Results the hooks compressed for real. Shadow rows and results the hook
+# could only measure (`mode='off'`) are left out: they changed nothing the
+# model saw.
+sweep_hook_results_since() {
+  sqlite3 "$1" "select count(*) from optimization_events \
+    where surface='hook' and mode != 'off' and time_ms >= $2;" 2>/dev/null || echo 0
+}
+sweep_hook_chars_since() {
+  sqlite3 "$1" "select coalesce(sum(chars_in),0) from optimization_events \
+    where surface='hook' and mode != 'off' and time_ms >= $2;" 2>/dev/null || echo 0
+}
+sweep_hook_handles() {
+  sqlite3 "$1" "select coalesce(sum(refs_emitted),0) from optimization_events \
+    where surface='hook' and mode != 'off' and time_ms >= $2;" 2>/dev/null || echo 0
 }
 
 # Retrievals, and how much they actually returned.
