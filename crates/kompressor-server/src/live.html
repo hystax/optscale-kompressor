@@ -482,9 +482,9 @@ windows();
 poll();
 </script>
 <script>
-// The dashboards sit at /trends (and the health overview at /health) on the
-// statistics listener and at /v1/stats/trends (or /v2/...) on the API.
-for (const [id, name] of [["dashboards-link", "trends"], ["health-link", "health"]]) {
+// The dashboards open on the health overview: /health on the statistics
+// listener and /v1/stats/health (or /v2/...) on the API.
+for (const [id, name] of [["dashboards-link", "health"], ["health-link", "health"]]) {
   const link = document.getElementById(id);
   const version = /^\/v[12]\//.exec(location.pathname);
   const url = new URL(version ? version[0] + "stats/" + name : "/" + name, location.origin);

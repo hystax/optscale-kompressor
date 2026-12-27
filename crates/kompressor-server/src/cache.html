@@ -571,12 +571,12 @@ windows();
 poll();
 </script>
 <script>
-// The dashboards sit at /trends on the statistics listener and at
-// /v1/stats/trends (or /v2/...) on the API.
+// The dashboards open on /health on the statistics listener and on
+// /v1/stats/health (or /v2/...) on the API.
 (() => {
   const link = document.getElementById("dashboards-link");
   const version = /^\/v[12]\//.exec(location.pathname);
-  const url = new URL(version ? version[0] + "stats/trends" : "/trends", location.origin);
+  const url = new URL(version ? version[0] + "stats/health" : "/health", location.origin);
   const tenant = new URLSearchParams(location.search).get("tenant");
   if (tenant) url.searchParams.set("tenant", tenant);
   link.href = url.pathname + url.search;

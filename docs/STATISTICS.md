@@ -41,7 +41,8 @@ other and from every page's **Dashboards** link:
   engine p95 and slots busy now, retrieval misses and budget-withheld asks, ref
   store fill against its cap, and dropped statistics — each judged ok, warn or
   bad against a fixed threshold and linked to the dashboard that explains it.
-  The Live page links to it.
+  The **Dashboards** links open here, and the Live page also links to it as
+  **Health**.
 - `/trends`: weekly (or daily, or monthly) net tokens removed, prompt-cache
   saving, input cost, conversations and errors for up to two years. It reads the
   daily archive as well as raw rows, so it reaches past the raw-row retention,
