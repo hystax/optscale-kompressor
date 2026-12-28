@@ -8,7 +8,7 @@
     "reason": "The command dispatch: one arm per subcommand, no logic of its own."
   },
   "function crates/kompressor-core/src/config/env.rs::apply_proxy_field": {
-    "lines": 308,
+    "lines": 295,
     "reason": "One match arm per environment key, two lines each; tests/fixtures/keys.txt covers the keys."
   },
   "function crates/kompressor-core/src/config/env.rs::apply_structured": {
@@ -24,7 +24,7 @@
     "reason": "One ordered ladder of content probes: the order is the classification, and splitting it would hide which probe wins."
   },
   "production crates/kompressor-core/src/config/env.rs": {
-    "lines": 852,
+    "lines": 851,
     "reason": "One match arm per environment key; grew past the limit with the Cursor-branch keys in the merge, to be split in a change of its own."
   },
   "production crates/kompressor-engine/src/code.rs": {

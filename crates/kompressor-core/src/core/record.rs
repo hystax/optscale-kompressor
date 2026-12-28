@@ -100,6 +100,25 @@ impl AppCore {
         }
     }
 
+    /// File a compression that ran out of its deadline: `stats` from
+    /// [`CompressStats::timed_out`], and how long the request waited, which
+    /// stands where the engine's time does.
+    ///
+    /// Without it the database held nothing about such a request, and a
+    /// deployment losing its prompt cache to the deadline could only be told
+    /// from a healthy one by the rows that were missing.
+    pub fn record_timed_out(
+        &self,
+        identity: &Identity,
+        stats: &CompressStats,
+        request: &RequestInfo<'_>,
+        surface: Surface,
+        waited: std::time::Duration,
+    ) {
+        let waited_ms = waited.as_secs_f64() * 1000.0;
+        self.record_compression(identity, stats, request, surface, now_ms(), waited_ms);
+    }
+
     /// File a retrieval the budget refused before the store was read.
     ///
     /// The three refusal sites — the buffered path, the SSE path and the

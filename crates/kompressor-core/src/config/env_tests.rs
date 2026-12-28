@@ -641,3 +641,24 @@ fn the_log_settings_still_come_from_the_environment() {
     assert_eq!(config.log.format, "json");
     assert!(config.log.payloads);
 }
+
+#[test]
+fn the_deadline_for_a_cached_conversation_is_reachable_from_the_environment() {
+    let mut config = Config::default();
+    assert_eq!(
+        config.proxy.compress_timeout_cached,
+        Duration::from_secs(10)
+    );
+    let key = "KOMPRESSOR__PROXY__COMPRESS_TIMEOUT_CACHED";
+    config.apply_env(&[(key.into(), "20s".into())]);
+    assert_eq!(
+        config.proxy.compress_timeout_cached,
+        Duration::from_secs(20)
+    );
+    // A typo leaves the setting alone.
+    config.apply_env(&[(key.into(), "soon".into())]);
+    assert_eq!(
+        config.proxy.compress_timeout_cached,
+        Duration::from_secs(20)
+    );
+}

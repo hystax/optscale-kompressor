@@ -135,6 +135,7 @@ proxy.cold_recompact
 proxy.cold_recompact_margin
 proxy.compress
 proxy.compress_timeout
+proxy.compress_timeout_cached
 proxy.default_upstream
 proxy.elision_gate
 proxy.enabled

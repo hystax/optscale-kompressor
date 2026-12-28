@@ -96,10 +96,20 @@ pub fn prices_for(provider: &str, model: &str) -> GatePin {
             read_ppm: 100_000,
         };
     }
-    let read_ppm = if model.starts_with("claude-opus-5-5") || model.starts_with("claude-sonnet-5-5")
-    {
+    let starts = |ids: &[&str]| ids.iter().any(|id| model.starts_with(id));
+    let read_ppm = if starts(&[
+        "claude-opus-5-5",
+        "claude-opus-5-6",
+        "claude-sonnet-5-5",
+        "claude-sonnet-5-6",
+    ]) {
         50_000
-    } else if model.starts_with("claude-fable-5-1") || model.starts_with("claude-mythos-5-1") {
+    } else if starts(&[
+        "claude-fable-5-1",
+        "claude-fable-5-2",
+        "claude-mythos-5-1",
+        "claude-mythos-5-2",
+    ]) {
         25_000
     } else {
         100_000
@@ -372,7 +382,19 @@ mod tests {
     #[test]
     fn prices_follow_the_providers_list() {
         assert_eq!(prices_for("openai", "gpt-5").write_ppm, 1_000_000);
-        assert_eq!(prices_for("anthropic", "claude-opus-5-5").read_ppm, 50_000);
+        for (model, read_ppm) in [
+            ("claude-opus-5-5", 50_000),
+            ("claude-opus-5-6", 50_000),
+            ("claude-sonnet-5-5", 50_000),
+            ("claude-sonnet-5-6", 50_000),
+            ("claude-fable-5-1", 25_000),
+            ("claude-fable-5-2", 25_000),
+            ("claude-mythos-5-1", 25_000),
+            ("claude-mythos-5-2", 25_000),
+            ("claude-opus-5", 100_000),
+        ] {
+            assert_eq!(prices_for("anthropic", model).read_ppm, read_ppm, "{model}");
+        }
         assert_eq!(
             prices_for("anthropic", "anthropic/claude-sonnet-4-5").read_ppm,
             100_000

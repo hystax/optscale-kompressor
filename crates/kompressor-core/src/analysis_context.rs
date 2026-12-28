@@ -11,6 +11,7 @@ pub(crate) fn context(config: &Config) -> RunContext {
         "proxy": {
             "compress": p.compress, "min_tokens":p.min_tokens,
             "compress_timeout_ms":p.compress_timeout.as_millis(),
+            "compress_timeout_cached_ms":p.compress_timeout_cached.as_millis(),
             "upstream_connect_timeout_ms":p.upstream_connect_timeout.as_millis(),
             "upstream_read_timeout_ms":p.upstream_read_timeout.as_millis(),
             "max_body_bytes":p.max_body_bytes,

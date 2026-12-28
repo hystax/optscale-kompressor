@@ -38,8 +38,14 @@ pub struct ProxyConfig {
     pub compress: bool,
     /// Skip the whole compression path below this much compressible text.
     pub min_tokens: u32,
+    /// How long a request waits for compression before going out as it arrived.
     #[serde(with = "humantime_serde")]
     pub compress_timeout: Duration,
+    /// The same for a conversation that has already gone out compressed; the
+    /// longer applies. Its original misses the cached prefix, so giving up
+    /// writes the history again: 5.5% of the input bill over 14 days (§12.3).
+    #[serde(with = "humantime_serde")]
+    pub compress_timeout_cached: Duration,
     pub max_body_bytes: usize,
     /// Check that every Anthropic `thinking` and `redacted_thinking` block,
     /// and every Responses `reasoning` item carrying `encrypted_content`, goes
@@ -714,6 +720,7 @@ impl Default for ProxyConfig {
             compress: true,
             min_tokens: 512,
             compress_timeout: Duration::from_secs(2),
+            compress_timeout_cached: Duration::from_secs(10),
             max_body_bytes: 64 * 1024 * 1024,
             guard_thinking: GuardMode::Observe,
             guard_upstream_body: GuardMode::Observe,

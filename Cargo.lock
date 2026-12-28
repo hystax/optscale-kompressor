@@ -1300,7 +1300,7 @@ dependencies = [
 
 [[package]]
 name = "kompressor-bench"
-version = "3.1.0"
+version = "3.1.1"
 dependencies = [
  "flate2",
  "kompressor-engine",
@@ -1312,7 +1312,7 @@ dependencies = [
 
 [[package]]
 name = "kompressor-cli"
-version = "3.1.0"
+version = "3.1.1"
 dependencies = [
  "anstream",
  "anstyle",
@@ -1345,7 +1345,7 @@ dependencies = [
 
 [[package]]
 name = "kompressor-core"
-version = "3.1.0"
+version = "3.1.1"
 dependencies = [
  "blake2",
  "file-id",
@@ -1369,7 +1369,7 @@ dependencies = [
 
 [[package]]
 name = "kompressor-engine"
-version = "3.1.0"
+version = "3.1.1"
 dependencies = [
  "base64 0.23.1",
  "blake2",
@@ -1395,7 +1395,7 @@ dependencies = [
 
 [[package]]
 name = "kompressor-mcp"
-version = "3.1.0"
+version = "3.1.1"
 dependencies = [
  "anyhow",
  "axum",
@@ -1421,7 +1421,7 @@ dependencies = [
 
 [[package]]
 name = "kompressor-proxy"
-version = "3.1.0"
+version = "3.1.1"
 dependencies = [
  "axum",
  "bytes",
@@ -1458,7 +1458,7 @@ dependencies = [
 
 [[package]]
 name = "kompressor-server"
-version = "3.1.0"
+version = "3.1.1"
 dependencies = [
  "axum",
  "bytes",
@@ -1488,7 +1488,7 @@ dependencies = [
 
 [[package]]
 name = "kompressor-stats"
-version = "3.1.0"
+version = "3.1.1"
 dependencies = [
  "humantime-serde",
  "kompressor-engine",
@@ -1502,7 +1502,7 @@ dependencies = [
 
 [[package]]
 name = "kompressor-store"
-version = "3.1.0"
+version = "3.1.1"
 dependencies = [
  "kompressor-engine",
  "parking_lot",
@@ -1514,7 +1514,7 @@ dependencies = [
 
 [[package]]
 name = "kompressor-wire"
-version = "3.1.0"
+version = "3.1.1"
 dependencies = [
  "kompressor-engine",
  "serde_json",

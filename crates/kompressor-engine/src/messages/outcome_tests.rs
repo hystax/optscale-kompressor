@@ -52,7 +52,37 @@ fn every_outcome_has_a_stable_name() {
         (Outcome::PrefixFrozen, "prefix_frozen"),
         (Outcome::AllProtected, "all_protected"),
         (Outcome::NoCompressibleContent, "no_compressible_content"),
+        (Outcome::TimedOut, "timed_out"),
     ] {
         assert_eq!(outcome.as_str(), name);
     }
+}
+
+#[test]
+fn a_run_that_ran_out_of_time_is_sized_and_claims_nothing() {
+    use crate::messages::{Message, MessageContent};
+    use crate::types::Mode;
+
+    let opaque = Message {
+        content: MessageContent::Opaque,
+        ..Message::text("user".to_string(), String::new())
+    };
+    let messages = [
+        Message::text("user".to_string(), "why did it fail?".to_string()),
+        Message::text("tool".to_string(), "error: no such file\n".repeat(50)),
+        opaque,
+    ];
+    let stats = CompressStats::timed_out(&messages, Mode::Recoverable);
+    assert_eq!(stats.outcome(), Outcome::TimedOut);
+    assert_eq!((stats.compressed_messages, stats.skipped_messages), (0, 3));
+    assert_eq!(stats.chars_in, 16 + 20 * 50);
+    assert!(stats.tokens_in > 0);
+    assert_eq!(
+        (stats.tokens_out, stats.chars_out),
+        (stats.tokens_in, stats.chars_in)
+    );
+    // Still a partition of the messages skipped, and of their tokens.
+    assert_eq!(stats.skipped_by_reason["timed_out"], 2);
+    assert_eq!(stats.skipped_by_reason["opaque"], 1);
+    assert_eq!(stats.skipped_tokens_by_reason["timed_out"], stats.tokens_in);
 }

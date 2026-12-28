@@ -1263,7 +1263,7 @@ aggregate history beyond that.
 
 - `optimization_events(id, time_ms, tenant, request_id, surface, api_family, model, provider, mode, tokens_in, tokens_out, chars_in, chars_out, messages_total, messages_compressed, messages_skipped, refs_emitted, ref_bytes_emitted, content_types JSON, protected_by_reason JSON, engine_ms, outcome, skipped_by_reason JSON, frozen_messages)`.
 
-  **`skipped_by_reason` is a partition of `messages_skipped`, not a sample of it** — every skip carries exactly one key, which is what lets it be read as "where the rest went". The keys are a closed set: `opaque` (no text this engine can read), `protected:<reason>` (the `protected_by_reason` key, prefixed so the two maps reconcile without double counting), `below_min_chars` (shorter than `min_compress_chars`; nothing ran, so no type is named), `declined:<type>` (the compressors ran on content detected as `<type>` and none shrank it), `below_min_saving` (it compressed, and `min_elision_saving_chars` shipped it whole because the handle would invite a fetch worth more than the saving — §12.11), `retrieved_before` (it compressed, and the compression was thrown away because it would have re-elided a fragment the model has already fetched back in this conversation — not a decline, but a deliberate refusal to take tokens that cost more to take than they are worth), and `read_again` (the same refusal, for a fragment an earlier message of the conversation already elided and the model has since read again through its own tools).
+  **`skipped_by_reason` is a partition of `messages_skipped`, not a sample of it** — every skip carries exactly one key, which is what lets it be read as "where the rest went". The keys are a closed set: `opaque` (no text this engine can read), `protected:<reason>` (the `protected_by_reason` key, prefixed so the two maps reconcile without double counting), `below_min_chars` (shorter than `min_compress_chars`; nothing ran, so no type is named), `declined:<type>` (the compressors ran on content detected as `<type>` and none shrank it), `below_min_saving` (it compressed, and `min_elision_saving_chars` shipped it whole because the handle would invite a fetch worth more than the saving — §12.11), `retrieved_before` (it compressed, and the compression was thrown away because it would have re-elided a fragment the model has already fetched back in this conversation — not a decline, but a deliberate refusal to take tokens that cost more to take than they are worth), `read_again` (the same refusal, for a fragment an earlier message of the conversation already elided and the model has since read again through its own tools), and `timed_out` (the proxy's deadline passed before the engine was done).
 
   That last key exists because `content_types` counts only successes. A git workload where every diff is declined by the §7.6 gates reported `diff: 0`, which is indistinguishable from "no diffs were present" — and on one measured run 1,374 of 1,483 messages were skipped with the most interesting fact about the run inside them. The decline path detects a second time rather than widening `compress_content`'s return, which is `Option<Kind>` and `None` for every decline: one extra pass on the declines alone is cheaper than touching every caller, and a declined message is one the compressors have already finished with. `v_skip_reasons` unrolls the map one row per reason.
 - `retrieval_events(id, time_ms, tenant, request_id, surface, ref, found, expired, ranged, fragment_bytes, fragment_chars, fragment_tokens, returned_chars, returned_tokens, rolled_up, withheld)`. `withheld` arrived in v10: an ask the per-request token budget refused before the store was read, which is neither a hit nor a miss and is excluded from every rate computed over this table (§12.5b).
@@ -1299,6 +1299,7 @@ which kind of nothing it was. Every optimization event therefore carries an
 | `all_protected` | every message was withheld for a role or an explicit flag | check `engine.protected_roles` |
 | `discarded` | the engine shrank it and the serialized body still came out larger, so the original was forwarded | the markers cost more than the elision saved |
 | `no_compressible_content` | messages were eligible and no compressor took anything | the one worth chasing |
+| `timed_out` | the proxy's compression deadline passed and the original was forwarded; `engine_ms` is how long the request waited | raise `proxy.compress_timeout`, or `proxy.compress_timeout_cached` for conversations already going out compressed |
 
 `discarded` is the proxy's, not the engine's: the optimization row is written
 when the engine finishes, and the decision to keep the rewritten body happens
@@ -1623,11 +1624,16 @@ Tool-call **arguments** in assistant turns are never touched; tool **outputs** a
 3. walk (family) → Messages/TextSlots + frozen floor + tool metadata
 4. quick gate: Σ estimate_tokens(compressible slots) < proxy.min_tokens (512) ⇒ passthrough
    (the same estimator the engine uses, so the skip decision and the reported saving answer the same question)
-5. one deadline, proxy.compress_timeout (default 2 s; an out-of-process hop would need far more),
+5. one deadline, proxy.compress_timeout (default 2 s; an out-of-process hop would need far more), or
+   proxy.compress_timeout_cached (default 10 s) once a turn of the conversation has gone out compressed
+   — the original would miss the cached prefix and be written again in full; with one 2 s limit, 254
+   requests over 14 days of Claude Code traffic to 2026-12-28 ran out of it and 17M tokens were written
+   again, about 5.5% of the input bill at the one-hour write price —
    covers all of: an engine permit (AppCore::engine_slots, shared with the API and MCP, sized
    server.max_inflight_compressions), a blocking thread, compress_only, and retain (refs.put_many +
    verify + touch_many(protected)) — on that thread, never on the async worker
    ⇒ no permit in time: fail open, stage "admission"; timeout/panic: fail open, stage "compress"
+   ⇒ a deadline that passed is filed as an optimization row with outcome `timed_out` and no saving
    ⇒ an abandoned task keeps its permit until it ends; what it leaves is retained fragments no
      forwarded request names (content-addressed, expire normally) — no saving, no promotion
    file (revert on failed retention; enqueue stats; non-blocking) only after the race is won
@@ -1708,6 +1714,7 @@ answer is written down rather than left to be discovered:
 | setting | relay | |
 |---|---|---|
 | `enabled`, `min_tokens`, `compress_timeout`, `stale_read` | **yes** | the same compressor |
+| `compress_timeout_cached` | **not applied** | the relay tracks no conversation, so it cannot tell which one is cached compressed |
 | `retrieve_tool` | **yes** | `never` turns the piggyback off too |
 | `retrieve_max_tokens_per_request` | **yes** | per *connection*, which is what this transport has instead of a request — the same reason it files one `proxy_requests` row |
 | `retrieve_max_rounds`, `retrieve_execution` | n/a | there is no round and nothing to execute server-side |
@@ -2463,6 +2470,7 @@ enabled = true                      # false = the proxy surface is NOT SERVED (4
 compress = true                     # false = served, measured, forwards unchanged (§12.6)
 min_tokens = 512                    # skip the compression hop below this
 compress_timeout = "2s"             # exceeded ⇒ forward the original
+compress_timeout_cached = "10s"     # the same, once a turn of the conversation went out compressed, §12.3
 max_body_bytes = 67108864
 guard_thinking = "observe"          # off | observe | enforce: signed reasoning goes out as it came, §12.8
 guard_upstream_body = "observe"     # off | observe | enforce: breakpoints, TTL order, tool pairing (Anthropic), §12.8
@@ -4286,7 +4294,7 @@ Eight tables, eight views. Tables are append-only facts; views are the interpret
 | `content_types` | TEXT (JSON) | `{"config":3,"listing":5,…}` — detector outcomes, counted **once per message** per type |
 | `protected_by_reason` | TEXT (JSON) | `{"role:assistant":30}` — why messages were withheld |
 | `engine_ms` | REAL | wall time inside the engine |
-| `outcome` | TEXT | why the run removed nothing, or `compressed` when it did: `compressed` \| `prefix_frozen` \| `all_protected` \| `discarded` \| `no_compressible_content`. NULL on rows written before the column existed, which `v_outcomes` reports as `unrecorded` rather than folding into a real outcome |
+| `outcome` | TEXT | why the run removed nothing, or `compressed` when it did: `compressed` \| `prefix_frozen` \| `all_protected` \| `discarded` \| `no_compressible_content` \| `timed_out`. NULL on rows written before the column existed, which `v_outcomes` reports as `unrecorded` rather than folding into a real outcome |
 
 Indexes: `(tenant, time_ms)`, `(request_id)`.
 

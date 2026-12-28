@@ -4,7 +4,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::Serialize;
 
-use super::MessageContent;
+use super::compress::count_tokens;
+use super::{Message, MessageContent};
 use crate::detect::detect_result;
 use crate::options::EngineOptions;
 use crate::read_lifecycle::ReadDecision;
@@ -50,7 +51,15 @@ pub enum Outcome {
     /// The one worth chasing: the content reached the engine and the engine
     /// had nothing for it.
     NoCompressibleContent,
+    /// The caller's deadline passed before the engine was done, and the
+    /// messages were forwarded as they arrived. See
+    /// [`CompressStats::timed_out`].
+    TimedOut,
 }
+
+/// The outcome of a run that ran out of time, and the reason its messages were
+/// skipped.
+const TIMED_OUT: &str = "timed_out";
 
 impl Outcome {
     pub fn as_str(self) -> &'static str {
@@ -58,6 +67,7 @@ impl Outcome {
             Outcome::Compressed => "compressed",
             Outcome::PrefixFrozen => "prefix_frozen",
             Outcome::AllProtected => "all_protected",
+            Outcome::TimedOut => TIMED_OUT,
             Outcome::Discarded => "discarded",
             Outcome::NoCompressibleContent => "no_compressible_content",
         }
@@ -122,6 +132,8 @@ pub struct CompressStats {
     ///   message of this conversation already elided. The model reading the
     ///   same bytes again is the same demand as a fetch, made through its own
     ///   tools instead of ours.
+    /// * `timed_out` — the caller's deadline passed first, so nothing is known
+    ///   about the message but its size.
     pub skipped_by_reason: BTreeMap<String, u32>,
     /// The same partition, weighted by tokens instead of messages.
     ///
@@ -244,10 +256,38 @@ impl CompressStats {
             .or_insert(0) += tokens;
     }
 
+    /// What to record for `messages` when the deadline passes before the
+    /// engine is done with them: their size, and nothing removed.
+    pub fn timed_out(messages: &[Message], mode: Mode) -> CompressStats {
+        let mut stats = CompressStats {
+            mode,
+            ratio: 1.0,
+            router_version: "algorithmic-v2-rs",
+            ..Default::default()
+        };
+        for message in messages {
+            stats.skipped_messages += 1;
+            if message.content.is_opaque() {
+                stats.skip("opaque", 0);
+                continue;
+            }
+            let tokens = count_tokens(&message.content, &message.role);
+            stats.chars_in += message.content.text_len() as u64;
+            stats.tokens_in += tokens;
+            stats.skip(TIMED_OUT, tokens);
+        }
+        stats.chars_out = stats.chars_in;
+        stats.tokens_out = stats.tokens_in;
+        stats
+    }
+
     /// Name what this run did, so a zero can be acted on.
     pub fn outcome(&self) -> Outcome {
         if self.compressed_messages > 0 {
             return Outcome::Compressed;
+        }
+        if self.skipped_by_reason.contains_key(TIMED_OUT) {
+            return Outcome::TimedOut;
         }
         let protected: u32 = self.protected_by_reason.values().sum();
         if self.frozen_messages > 0 && self.frozen_messages == self.skipped_messages {

@@ -585,13 +585,12 @@ impl Config {
                     _ => self.proxy.cold_recompact,
                 };
             }
-            "cold_recompact_margin" => match parse_duration(value) {
-                Some(margin) => self.proxy.cold_recompact_margin = margin,
-                None => tracing::warn!(
-                    value,
-                    "KOMPRESSOR__PROXY__COLD_RECOMPACT_MARGIN is not a duration; ignored"
-                ),
-            },
+            "compress_timeout_cached" => {
+                set_duration(&mut self.proxy.compress_timeout_cached, field, value);
+            }
+            "cold_recompact_margin" => {
+                set_duration(&mut self.proxy.cold_recompact_margin, field, value);
+            }
             "superseded_reads" => {
                 self.proxy.superseded_reads = parse_bool_setting(
                     "proxy.superseded_reads",
@@ -676,13 +675,9 @@ impl Config {
                     self.proxy.cache_keep_warm_zero_tokens,
                 );
             }
-            "cache_keep_warm_interval" => match parse_duration(value) {
-                Some(interval) => self.proxy.cache_keep_warm_interval = interval,
-                None => tracing::warn!(
-                    value,
-                    "KOMPRESSOR__PROXY__CACHE_KEEP_WARM_INTERVAL is not a duration; ignored"
-                ),
-            },
+            "cache_keep_warm_interval" => {
+                set_duration(&mut self.proxy.cache_keep_warm_interval, field, value);
+            }
             "cache_keep_warm_max_pings" => {
                 if let Ok(v) = value.parse() {
                     self.proxy.cache_keep_warm_max_pings = v;
@@ -714,13 +709,9 @@ impl Config {
                     self.proxy.cache_keep_warm_one_hour,
                 );
             }
-            "cache_keep_warm_one_hour_delay" => match parse_duration(value) {
-                Some(delay) => self.proxy.cache_keep_warm_one_hour_delay = delay,
-                None => tracing::warn!(
-                    value,
-                    "KOMPRESSOR__PROXY__CACHE_KEEP_WARM_ONE_HOUR_DELAY is not a duration; ignored"
-                ),
-            },
+            "cache_keep_warm_one_hour_delay" => {
+                set_duration(&mut self.proxy.cache_keep_warm_one_hour_delay, field, value);
+            }
             "cache_keep_warm_max_conversations" => {
                 if let Ok(v) = value.parse() {
                     self.proxy.cache_keep_warm_max_conversations = v;
@@ -775,13 +766,9 @@ impl Config {
                     parse_bool_setting("proxy.websocket_relay", value, self.proxy.websocket_relay);
             }
             "state_path" => self.proxy.state_path = value.to_string(),
-            "state_save_interval" => match parse_duration(value) {
-                Some(interval) => self.proxy.state_save_interval = interval,
-                None => tracing::warn!(
-                    value,
-                    "proxy.state_save_interval is not a duration; keeping the configured value"
-                ),
-            },
+            "state_save_interval" => {
+                set_duration(&mut self.proxy.state_save_interval, field, value);
+            }
             // Reachable from the environment because it is the rollback.
             "state_load" => {
                 self.proxy.state_load =
@@ -841,6 +828,18 @@ pub(super) fn parse_bool(value: &str) -> Option<bool> {
         "1" | "true" | "yes" | "on" => Some(true),
         "0" | "false" | "no" | "off" => Some(false),
         _ => None,
+    }
+}
+
+/// Set a `proxy.*` duration, or warn and leave it alone when `value` is not one.
+fn set_duration(setting: &mut Duration, field: &str, value: &str) {
+    match parse_duration(value) {
+        Some(parsed) => *setting = parsed,
+        None => tracing::warn!(
+            field,
+            value,
+            "not a duration; the proxy setting was ignored"
+        ),
     }
 }
 

@@ -517,12 +517,29 @@ async fn compress_walk(
                 )),
         ),
         conversation,
-        proxy.compress_timeout,
+        time_to_compress(state, proxy, conversation),
         ledger,
     )
     .await?;
     walk.messages = messages;
     Some((saved, read_decisions))
+}
+
+/// How long this request may wait for compression.
+///
+/// Longer once a turn of the conversation has gone out compressed: the
+/// provider's cache then holds the compressed history, and forwarding the
+/// original writes it all again. See `ProxyConfig::compress_timeout_cached`.
+fn time_to_compress(
+    state: &ProxyState,
+    proxy: &ProxyConfig,
+    conversation: Option<u64>,
+) -> std::time::Duration {
+    if conversation.is_some_and(|key| state.prefixes.was_compressed(key)) {
+        proxy.compress_timeout.max(proxy.compress_timeout_cached)
+    } else {
+        proxy.compress_timeout
+    }
 }
 
 /// How many leading messages the engine must leave alone.

@@ -20,7 +20,7 @@ use std::time::{Duration, Instant};
 
 use kompressor_engine::refs::RefId;
 use kompressor_proxy::failopen::Stage;
-use kompressor_stats::events::Event;
+use kompressor_stats::events::{Event, OptimizationEvent};
 use kompressor_store::memory::MemoryRefStore;
 use kompressor_store::types::{Lookup, PutMeta, RefStore, StoreError, StoreStats, Tenant};
 use serde_json::json;
@@ -110,13 +110,17 @@ fn forwarded_whole(upstream: &str, payload: &str) -> bool {
     value["messages"][3]["content"] == payload
 }
 
-fn optimizations(harness: &Harness) -> usize {
+/// The optimization rows filed since this was last asked.
+fn filed(harness: &Harness) -> Vec<OptimizationEvent> {
     harness
         .events
         .drain()
-        .iter()
-        .filter(|event| matches!(event, Event::Optimization(_)))
-        .count()
+        .into_iter()
+        .filter_map(|event| match event {
+            Event::Optimization(event) => Some(event),
+            _ => None,
+        })
+        .collect()
 }
 
 /// A store that stalls costs the request its saving, never its latency, and
@@ -179,11 +183,90 @@ async fn a_stalled_store_falls_the_request_open_instead_of_stalling_the_runtime(
         store.writes.load(Ordering::SeqCst) >= 1,
         "the store was reached"
     );
+    let filed = filed(&harness);
+    assert_eq!(filed.len(), 1, "the timeout is filed, once");
+    assert_eq!(filed[0].outcome.as_deref(), Some("timed_out"));
     assert_eq!(
-        optimizations(&harness),
-        0,
-        "an abandoned result recorded a compression"
+        (filed[0].tokens_out, filed[0].messages_compressed),
+        (filed[0].tokens_in, 0),
+        "an abandoned result recorded a saving"
     );
+    assert!(
+        filed[0].tokens_in > 0 && filed[0].engine_ms >= 300.0,
+        "how much was left alone, and how long it was waited for"
+    );
+}
+
+/// Two turns of one Claude conversation, the second carrying the first's
+/// history. `opening` tells conversations apart.
+fn claude_turn(opening: &str, n: usize) -> serde_json::Value {
+    let mut messages = vec![json!({"role": "user", "content": opening})];
+    for i in 0..n {
+        messages.push(json!({"role": "assistant", "content": [
+            {"type": "tool_use", "id": format!("toolu_{i}"), "name": "read_file",
+             "input": {"path": format!("/var/log/app{i}.log")}}
+        ]}));
+        messages.push(json!({"role": "user", "content": [
+            {"type": "tool_result", "tool_use_id": format!("toolu_{i}"),
+             "content": log_payload(300 + i)}
+        ]}));
+    }
+    json!({"model": "claude-sonnet-4-5", "max_tokens": 1024, "messages": messages})
+}
+
+/// A conversation the provider holds in its compressed form is worth waiting
+/// for: forwarding the original would write the whole history to its cache
+/// again. One that has sent nothing compressed has nothing to lose, and keeps
+/// the short deadline.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_conversation_cached_compressed_is_given_longer_than_a_new_one() {
+    let store = StallingStore::stalling(Duration::from_millis(1_500));
+    store.slow.store(false, Ordering::SeqCst);
+    let harness = Harness::with_store(
+        |config| {
+            config.proxy.compress_timeout = Duration::from_millis(1_000);
+            config.proxy.compress_timeout_cached = Duration::from_secs(20);
+        },
+        store.clone(),
+    )
+    .await;
+    Mock::given(any())
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "id": "msg_1", "type": "message", "role": "assistant",
+            "model": "claude-sonnet-4-5", "stop_reason": "end_turn",
+            "content": [{"type": "text", "text": "ok"}],
+            "usage": {"input_tokens": 10, "output_tokens": 1,
+                      "cache_read_input_tokens": 0, "cache_creation_input_tokens": 5000}
+        })))
+        .mount(&harness.server)
+        .await;
+    let outcomes = || -> Vec<String> {
+        filed(&harness)
+            .into_iter()
+            .filter_map(|event| event.outcome)
+            .collect()
+    };
+
+    harness
+        .post("/v1/messages", &claude_turn("What failed?", 1))
+        .await;
+    assert_eq!(outcomes(), ["compressed"]);
+
+    // From here on every compression outlasts the short deadline.
+    store.slow.store(true, Ordering::SeqCst);
+    harness
+        .post("/v1/messages", &claude_turn("What failed?", 2))
+        .await;
+    assert_eq!(outcomes(), ["compressed"], "the cached conversation");
+    assert_eq!(harness.failopen.count(Stage::Compress), 0);
+    assert_eq!(harness.failopen.count(Stage::AfterCompressed), 0);
+
+    harness
+        .post("/v1/messages", &claude_turn("Summarise this log.", 1))
+        .await;
+    assert_eq!(outcomes(), ["timed_out"], "the new conversation");
+    assert_eq!(harness.failopen.count(Stage::Compress), 1);
+    assert_eq!(harness.failopen.count(Stage::AfterCompressed), 0);
 }
 
 /// At the permit limit, a request is forwarded uncompressed rather than

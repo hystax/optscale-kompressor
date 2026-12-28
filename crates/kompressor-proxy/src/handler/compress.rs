@@ -5,7 +5,7 @@ use std::time::Duration;
 use kompressor_core::RequestInfo;
 use kompressor_core::auth::Identity;
 use kompressor_engine::estimate_tokens;
-use kompressor_engine::messages::{Message, PrefixCache};
+use kompressor_engine::messages::{CompressStats, Message, PrefixCache};
 use kompressor_engine::read_lifecycle::{ReadDecision, ReadPolicy};
 use kompressor_engine::refs::RefId;
 use kompressor_stats::events::Surface;
@@ -146,23 +146,37 @@ pub(super) async fn compress_with_ledger(
         Option<ReadPolicy>,
     )>,
 ) -> Option<(Vec<Message>, u32, Vec<(u64, ReadDecision)>)> {
-    let core = state.core.clone();
-    let prefixes = state.prefixes.clone();
-    let identity = identity.clone();
-    let options = options.clone();
-    let request_id = request_id.to_string();
-    let model = model.map(str::to_string);
-    let provider = provider.to_string();
-
     // Everything below shares one deadline: waiting for a permit, waiting
     // for a blocking thread, computing, and retaining in the store. The
     // timeout used to cover the computation alone, after which `publish` ran
     // its SQLite write on this async worker — a store behind its 5-second busy
     // timeout then held the worker, the unrelated streams sharing it, and the
     // very timers meant to bound it. (2026-11-11 review, F1.)
-    let deadline = tokio::time::Instant::now() + timeout;
+    let began = tokio::time::Instant::now();
+    let deadline = began + timeout;
 
-    let permit = admitted(state, deadline).await?;
+    // Sized before the messages move into the task, which keeps them if the
+    // deadline wins.
+    let unread = CompressStats::timed_out(&messages, options.mode);
+    let request = RequestInfo {
+        request_id,
+        api_family: Some(family.as_str()),
+        model,
+        provider: Some(provider),
+    };
+    let record_timeout = || {
+        let waited = began.elapsed();
+        state
+            .core
+            .record_timed_out(identity, &unread, &request, Surface::Proxy, waited);
+    };
+
+    let Some(permit) = admitted(state, deadline).await else {
+        if tokio::time::Instant::now() >= deadline {
+            record_timeout();
+        }
+        return None;
+    };
 
     // Compute and retain. A `spawn_blocking` task cannot be cancelled, so when
     // the deadline below wins this one still runs to completion. What it can
@@ -171,7 +185,11 @@ pub(super) async fn compress_with_ledger(
     // The saving, the optimization event and the promotion state are filed
     // only after the race is decided, by `file` below, so an abandoned result
     // still records nothing: it filed savings for an output never forwarded
-    // and promoted handles that rewrote later prompts before that split.
+    // and promoted handles that rewrote later prompts before that split. What
+    // is filed for it is that it timed out (`record_timeout`).
+    let core = state.core.clone();
+    let (task_identity, task_options) = (identity.clone(), options.clone());
+    let task_request_id = request_id.to_string();
     let work = move || {
         // Held until the work ends, not until the caller stops waiting.
         let _permit = permit;
@@ -183,7 +201,7 @@ pub(super) async fn compress_with_ledger(
         let mut messages = messages;
         let computed = core.compress_only(
             &mut messages,
-            &options,
+            &task_options,
             frozen_message_count,
             "",
             prefix_cache,
@@ -199,46 +217,23 @@ pub(super) async fn compress_with_ledger(
                 },
             ),
         );
-        let retained = core.retain(&identity, computed, &request_id, &options);
-        Some((
-            core, identity, options, request_id, model, provider, messages, retained,
-        ))
+        let retained = core.retain(&task_identity, computed, &task_request_id, &task_options);
+        Some((messages, retained))
     };
 
     match tokio::time::timeout_at(deadline, tokio::task::spawn_blocking(work)).await {
-        Ok(Ok(Some((
-            core,
-            identity,
-            options,
-            request_id,
-            model,
-            provider,
-            mut messages,
-            retained,
-        )))) => {
+        Ok(Ok(Some((mut messages, retained)))) => {
             // The commit point: nothing a timeout discarded reaches the stats
             // or the promotion state. Filing does not block.
-            let outcome = core.file(
-                &identity,
+            let outcome = state.core.file(
+                identity,
                 &mut messages,
                 retained,
-                &RequestInfo {
-                    request_id: &request_id,
-                    api_family: Some(family.as_str()),
-                    model: model.as_deref(),
-                    provider: Some(provider.as_str()),
-                },
-                &options,
+                &request,
+                options,
                 Surface::Proxy,
             );
-            // Pinned before anything else can re-decide it. The rewrite this
-            // promotion paid for is spent; weighing it again next turn,
-            // against a bar that will have moved, is how a promoted fragment
-            // gets re-elided and loses the prefix a second time.
-            prefixes.record_inlined(conversation, &outcome.stats.kept_inline_refs);
-            // Likewise the net-cost gate's first decisions: replayed on every
-            // later turn, so the message's bytes never follow the prompt.
-            prefixes.record_gate_pins(conversation, &outcome.stats.gate_pins);
+            pin_decisions(state, conversation, &outcome.stats);
             let saved = outcome
                 .stats
                 .tokens_in
@@ -248,15 +243,37 @@ pub(super) async fn compress_with_ledger(
         // Queued past the deadline: the closure declined to start. A deadline
         // that ran out is a timeout wherever it ran out, so it is counted with
         // the others; `admission` is kept for a permit that never came free.
-        Ok(Ok(None)) => gave_up(
-            state,
-            &"the compression deadline passed before the engine task started",
-        ),
+        Ok(Ok(None)) => {
+            record_timeout();
+            gave_up(
+                state,
+                &"the compression deadline passed before the engine task started",
+            )
+        }
         // a panicked engine is a fail-open, not a 500: the invariant is that
         // compression subtracts tokens, never availability
         Ok(Err(error)) => gave_up(state, &error),
-        Err(elapsed) => gave_up(state, &elapsed),
+        Err(elapsed) => {
+            record_timeout();
+            gave_up(state, &elapsed)
+        }
     }
+}
+
+/// Keep what a forwarded turn decided, for every later turn to repeat.
+fn pin_decisions(state: &ProxyState, conversation: Option<u64>, stats: &CompressStats) {
+    // Pinned before anything else can re-decide it. The rewrite this
+    // promotion paid for is spent; weighing it again next turn, against a bar
+    // that will have moved, is how a promoted fragment gets re-elided and
+    // loses the prefix a second time.
+    state
+        .prefixes
+        .record_inlined(conversation, &stats.kept_inline_refs);
+    // Likewise the net-cost gate's first decisions: replayed on every later
+    // turn, so the message's bytes never follow the prompt.
+    state
+        .prefixes
+        .record_gate_pins(conversation, &stats.gate_pins);
 }
 
 /// Count a compression that came to nothing; the request goes out as it arrived.
