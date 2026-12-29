@@ -24,6 +24,13 @@
 //!   entry another trial wrote. The provider does not key the cache on it.
 //!   Counted as content, it kept conversations from sharing that prefix and
 //!   tripled the simulated cache writes.
+//! * A tool sent with `defer_loading: true` is not part of the tools section.
+//!   Its definition is rendered where the conversation refers to it, in the
+//!   block that carries the `tool_reference`, so loading one mid-conversation
+//!   leaves everything before it cached. In 46 captured Harbor runs Claude Code
+//!   loaded a deferred tool 99 times and no turn read back less for it; counted
+//!   as a change to `tools`, each one was billed as a full rewrite. A toolset
+//!   that defers through its `configs` is not modelled.
 //!
 //! Tokens are bytes of canonical JSON over four. That is not Anthropic's
 //! tokenizer, so the dollar figures are estimates; both arms of a comparison are
@@ -344,9 +351,44 @@ fn is_billing_header(part: &Value) -> bool {
         .is_some_and(|text| text.starts_with("x-anthropic-billing-header:"))
 }
 
+fn is_deferred(tool: &Value) -> bool {
+    tool["defer_loading"] == true
+}
+
+/// The tools rendered ahead of the system prompt: all but the deferred ones.
+pub(crate) fn resident_tools(body: &Value) -> Vec<&Value> {
+    let tools = body["tools"].as_array().into_iter().flatten();
+    tools.filter(|tool| !is_deferred(tool)).collect()
+}
+
+/// The deferred definitions the provider renders inside `part`, one for each
+/// `tool_reference` in it, however deep: a client's own search answers with
+/// them in a `tool_result`, the server's in a `tool_search_tool_result`.
+pub(crate) fn referenced_tools<'a>(body: &'a Value, part: &Value) -> Vec<&'a Value> {
+    match part {
+        Value::Object(object) if part["type"] == "tool_reference" => body["tools"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|tool| is_deferred(tool) && Some(&tool["name"]) == object.get("tool_name"))
+            .collect(),
+        // What the model wrote as a call's arguments is not a reference.
+        Value::Object(object) => object
+            .iter()
+            .filter(|(key, _)| *key != "input")
+            .flat_map(|(_, item)| referenced_tools(body, item))
+            .collect(),
+        Value::Array(items) => items
+            .iter()
+            .flat_map(|item| referenced_tools(body, item))
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
 fn blocks(body: &Value) -> Vec<Block> {
     let mut out = Vec::new();
-    for tool in body["tools"].as_array().into_iter().flatten() {
+    for tool in resident_tools(body) {
         out.push(block("tool", tool));
     }
     match &body["system"] {
@@ -363,7 +405,13 @@ fn blocks(body: &Value) -> Vec<Block> {
         let role = message["role"].as_str().unwrap_or_default();
         match &message["content"] {
             Value::String(text) => out.push(block(role, &json!({"type": "text", "text": text}))),
-            Value::Array(parts) => out.extend(parts.iter().map(|part| block(role, part))),
+            Value::Array(parts) => out.extend(parts.iter().map(|part| {
+                let mut rendered = block(role, part);
+                for tool in referenced_tools(body, part) {
+                    rendered.text.push_str(&block("tool", tool).text);
+                }
+                rendered
+            })),
             _ => {}
         }
     }

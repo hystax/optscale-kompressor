@@ -153,6 +153,34 @@ class PromptCacheTests(unittest.TestCase):
         _, read, _ = cache.usage("/v1/messages", self.turn("A" * 400, "b", "c"))
         self.assertEqual(read, 0)
 
+    def test_loading_a_deferred_tool_keeps_the_prefix(self):
+        cache = replay.PromptCache()
+        first = self.turn("a" * 400)
+        first["tools"] = [{"name": "ToolSearch"}]
+        _, _, write = cache.usage("/v1/messages", first)
+
+        def loaded(description):
+            body = self.turn("a" * 400, "b", "c")
+            body["tools"] = [{"name": "ToolSearch"},
+                             {"name": "Monitor", "description": description, "defer_loading": True}]
+            body["messages"][2]["content"].insert(0, {
+                "type": "tool_result", "tool_use_id": "t",
+                "content": [{"type": "tool_reference", "tool_name": "Monitor"}]})
+            return body
+
+        _, read, added = cache.usage("/v1/messages", loaded("d" * 4000))
+        self.assertEqual(read, write)
+        self.assertGreater(added, 900)
+        _, read, _ = cache.usage("/v1/messages", loaded("D" * 4000))
+        self.assertEqual(read, write)
+
+    def test_adding_a_resident_tool_reads_nothing(self):
+        cache = replay.PromptCache()
+        cache.usage("/v1/messages", self.turn("a" * 400))
+        body = self.turn("a" * 400, "b", "c")
+        body["tools"] = [{"name": "Monitor"}]
+        self.assertEqual(cache.usage("/v1/messages", body)[1], 0)
+
     def test_no_breakpoint_neither_reads_nor_writes(self):
         cache = replay.PromptCache()
         self.assertEqual(cache.usage("/v1/messages", self.turn("a", mark=False))[1:], (0, 0))

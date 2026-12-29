@@ -20,7 +20,7 @@ mod support;
 use kompressor_proxy::failopen::Stage;
 use serde_json::{Value, json};
 use support::Harness;
-use support::cachesim::{CacheSim, LOOKBACK, Ledger, Usage};
+use support::cachesim::{CacheSim, LOOKBACK, Ledger, Usage, referenced_tools, resident_tools};
 use wiremock::Mock;
 use wiremock::matchers::any;
 
@@ -514,6 +514,54 @@ fn the_simulator_shares_a_prefix_across_billing_headers() {
     assert_eq!(second.read, first.frontier);
 }
 
+/// The first `turns` messages of a conversation that offers `tools` and whose
+/// third message loads the tool named `deferred`.
+fn searched(tools: Value, turns: usize) -> Value {
+    let mut messages = vec![
+        json!({"role": "user", "content": [{"type": "text", "text": big("task")}]}),
+        json!({"role": "assistant", "content": [
+            {"type": "tool_use", "id": "t1", "name": "ToolSearch", "input": {}}]}),
+        json!({"role": "user", "content": [{"type": "tool_result", "tool_use_id": "t1",
+            "content": [{"type": "tool_reference", "tool_name": "deferred"}]}]}),
+    ];
+    messages.truncate(turns);
+    messages.last_mut().unwrap()["content"][0]["cache_control"] = json!({"type": "ephemeral"});
+    json!({"model": MODEL, "max_tokens": 10, "tools": tools, "messages": messages})
+}
+
+#[test]
+fn the_simulator_keeps_the_prefix_when_a_deferred_tool_is_loaded() {
+    let tools = |text: &str| json!([{"name": "ToolSearch"}, {"name": "deferred", "description": big(text), "defer_loading": true}]);
+    let sim = CacheSim::new();
+    let before = sim.bill(&searched(json!([{"name": "ToolSearch"}]), 1));
+
+    // Unreferenced, it is not in the prompt at all.
+    let offered = sim.bill(&searched(tools("m"), 1));
+    assert_eq!((offered.read, offered.fresh), (before.frontier, 0));
+
+    // Loaded, it is written where the conversation refers to it; changed
+    // afterwards, it costs the prefix from there on and nothing before it.
+    for text in ["m", "M"] {
+        let loaded = sim.bill(&searched(tools(text), 3));
+        assert_eq!(loaded.read, before.frontier);
+        assert!(loaded.write_5m > 1000);
+    }
+}
+
+#[test]
+fn the_simulator_loses_the_prefix_when_a_resident_tool_is_added_or_deferred() {
+    let tool = |name: &str, deferred: bool| json!({"name": name, "description": big(name), "defer_loading": deferred});
+    let before = searched(json!([tool("b", false)]), 1);
+    for tools in [
+        json!([tool("a", false), tool("b", false)]),
+        json!([tool("b", true)]),
+    ] {
+        let sim = CacheSim::new();
+        assert!(sim.bill(&before).write_5m > 0);
+        assert_eq!(sim.bill(&searched(tools, 1)).read, 0);
+    }
+}
+
 #[test]
 fn the_simulator_does_not_cache_a_short_prefix() {
     let sim = CacheSim::new();
@@ -630,6 +678,7 @@ struct Replayed {
 /// Where two upstream bodies of one conversation first differ, in the order
 /// the provider renders them, breakpoints left out: `tools`, `system`, or the
 /// index of the first message of `before` that `now` does not carry as it was.
+/// A deferred tool belongs to the message that refers to it, not to `tools`.
 fn first_change(before: &Value, now: &Value) -> Option<String> {
     fn unmarked(value: &Value) -> Value {
         match value {
@@ -644,18 +693,24 @@ fn first_change(before: &Value, now: &Value) -> Option<String> {
             other => other.clone(),
         }
     }
-    for key in ["tools", "system"] {
-        if unmarked(&before[key]) != unmarked(&now[key]) {
-            return Some(key.to_string());
-        }
+    let all = |tools: Vec<&Value>| tools.into_iter().map(unmarked).collect::<Vec<_>>();
+    if all(resident_tools(before)) != all(resident_tools(now)) {
+        return Some("tools".to_string());
     }
+    if unmarked(&before["system"]) != unmarked(&now["system"]) {
+        return Some("system".to_string());
+    }
+    let rendered =
+        |body: &Value, message: &Value| (unmarked(message), all(referenced_tools(body, message)));
     let empty = Vec::new();
     let (was, is) = (
         before["messages"].as_array().unwrap_or(&empty),
         now["messages"].as_array().unwrap_or(&empty),
     );
     (0..was.len())
-        .find(|&i| is.get(i).map(unmarked) != Some(unmarked(&was[i])))
+        .find(|&i| {
+            is.get(i).map(|message| rendered(now, message)) != Some(rendered(before, &was[i]))
+        })
         .map(|i| format!("message {i}"))
 }
 
@@ -1043,6 +1098,17 @@ fn the_first_change_between_two_bodies_is_found_in_render_order() {
     assert_eq!(first_change(&before, &rewritten).as_deref(), Some("system"));
     rewritten["tools"] = json!([]);
     assert_eq!(first_change(&before, &rewritten).as_deref(), Some("tools"));
+
+    // Loading a deferred tool changes nothing; editing one afterwards changes
+    // the message that refers to it.
+    let deferred = |text: &str| json!({"name": "d", "description": text, "defer_loading": true});
+    let loaded = json!([{"role": "user", "content": [{"type": "tool_result", "tool_use_id": "t",
+        "content": [{"type": "tool_reference", "tool_name": "d"}]}]}]);
+    let offered = body(json!([{"name": "t"}, deferred("x")]), "s", messages);
+    assert_eq!(first_change(&before, &offered), None);
+    let was = body(json!([{"name": "t"}, deferred("x")]), "s", loaded.clone());
+    let is = body(json!([{"name": "t"}, deferred("y")]), "s", loaded);
+    assert_eq!(first_change(&was, &is).as_deref(), Some("message 0"));
 }
 
 /// The session, ten seconds a turn, with an eight-minute pause before its

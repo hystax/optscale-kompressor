@@ -88,6 +88,28 @@ LOOKBACK_BLOCKS = 20
 OPENAI_MIN_CACHED, OPENAI_STEP = 1024, 128
 
 
+def is_deferred(tool) -> bool:
+    return isinstance(tool, dict) and tool.get("defer_loading") is True
+
+
+def referenced(value) -> list[str]:
+    """The tools named by the `tool_reference` blocks anywhere in `value`,
+    except in a call's arguments, which the model wrote."""
+    if isinstance(value, dict):
+        if value.get("type") == "tool_reference":
+            return [value.get("tool_name")]
+        return [name for k, v in value.items() if k != "input" for name in referenced(v)]
+    if isinstance(value, list):
+        return [name for v in value for name in referenced(v)]
+    return []
+
+
+def with_loaded_tools(message, deferred: dict):
+    """The message with the deferred definitions the provider renders in it."""
+    loaded = [unmarked(deferred[name]) for name in referenced(message) if name in deferred]
+    return {"message": message, "loaded": loaded} if loaded else message
+
+
 def prompt_blocks(path: str, body: dict) -> list:
     """The prompt in the order a provider renders it, one entry per block."""
     def listed(value):
@@ -96,7 +118,12 @@ def prompt_blocks(path: str, body: dict) -> list:
         return value if isinstance(value, list) else [value]
 
     if path.endswith("/messages"):
-        return listed(body.get("tools")) + listed(body.get("system")) + listed(body.get("messages"))
+        # A deferred tool is not in the prompt until a message refers to it,
+        # and is then rendered there, so loading one keeps the prefix cached.
+        tools = listed(body.get("tools"))
+        deferred = {tool.get("name"): tool for tool in tools if is_deferred(tool)}
+        return ([tool for tool in tools if not is_deferred(tool)] + listed(body.get("system"))
+                + [with_loaded_tools(m, deferred) for m in listed(body.get("messages"))])
     if path.endswith("/responses"):
         return listed(body.get("tools")) + listed(body.get("instructions")) + listed(body.get("input"))
     return listed(body.get("tools")) + listed(body.get("messages"))
