@@ -75,22 +75,7 @@ impl AppCore {
             return Retrieved::miss();
         };
 
-        let lookup = self.refs.get(&identity.tenant, &id, true);
-        let result = match lookup {
-            Ok(Lookup::Hit(record)) => slice(
-                &record.fragment,
-                range,
-                self.config.retrieve.max_retrieve_chars,
-            ),
-            Ok(Lookup::Expired { .. }) => Retrieved::expired(),
-            Ok(Lookup::Miss) => Retrieved::miss(),
-            Err(error) => {
-                // Retrieval is fail-open: a store that cannot answer costs the
-                // model its fragment, never the request.
-                tracing::warn!(%error, "ref store read failed; reporting a miss");
-                Retrieved::miss()
-            }
-        };
+        let result = self.read(identity, &id, range, true);
 
         self.record_retrieval(identity, handle, &result, request, surface, time_ms, status);
         result
@@ -134,7 +119,22 @@ impl AppCore {
         let Some(id) = kompressor_engine::RefId::parse(handle) else {
             return Retrieved::miss();
         };
-        match self.refs.get(&identity.tenant, &id, false) {
+        self.read(identity, &id, range, false)
+    }
+
+    /// The store's answer for `id`, sliced to `range`. `touch` says whether a
+    /// hit restarts its idle window: [`AppCore::retrieve_as`] does, and
+    /// [`AppCore::preview`] does not. A store error is logged and read as a
+    /// miss, so a locked or corrupt store shows up in the logs rather than as
+    /// ordinary misses.
+    fn read(
+        &self,
+        identity: &Identity,
+        id: &RefId,
+        range: Option<&RetrieveRange>,
+        touch: bool,
+    ) -> Retrieved {
+        match self.refs.get(&identity.tenant, id, touch) {
             Ok(Lookup::Hit(record)) => slice(
                 &record.fragment,
                 range,
@@ -142,7 +142,12 @@ impl AppCore {
             ),
             Ok(Lookup::Expired { .. }) => Retrieved::expired(),
             Ok(Lookup::Miss) => Retrieved::miss(),
-            Err(_) => Retrieved::miss(),
+            Err(error) => {
+                // Retrieval is fail-open: a store that cannot answer costs the
+                // model its fragment, never the request.
+                tracing::warn!(%error, "ref store read failed; reporting a miss");
+                Retrieved::miss()
+            }
         }
     }
 
