@@ -305,6 +305,88 @@ fn a_refusal_with_no_readable_handle_is_still_filed() {
     assert_eq!(filed[0].reference, "");
 }
 
+/// An answer the budget rejects is measured, refused, and filed once as a
+/// refusal. Measuring it must not also file a successful retrieval, which
+/// would inflate the hit count and, through the prefix tracker, could
+/// promote a fragment the model never received.
+#[test]
+fn a_measured_answer_the_budget_refuses_is_filed_only_as_a_refusal() {
+    let (retriever, events, handle) = holding_lines(200);
+    let tokens = retriever.measure(&call(json!({"ref": handle}))).tokens();
+    assert!(
+        tokens > 1,
+        "the fragment is larger than a one-token allowance"
+    );
+    retriever.refuse(&call(json!({"ref": handle})));
+
+    let filed: Vec<_> = events
+        .drain()
+        .into_iter()
+        .filter_map(|event| match event {
+            kompressor_stats::events::Event::Retrieval(e) => Some(e),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(filed.len(), 1, "one refusal and no delivered retrieval");
+    assert!(filed[0].withheld);
+    assert!(!filed[0].found, "a refused answer must not read as a hit");
+}
+
+/// A fragment that has expired is read once, so it is filed once, as
+/// expired, and the model is told the same. Measuring and filing used to
+/// read it twice: the first read deleted it, and the second found nothing
+/// and filed a plain miss.
+#[test]
+fn an_expired_fragment_is_filed_once_as_expired() {
+    use kompressor_store::ManualClock;
+    use kompressor_store::types::{PutMeta, RefStore, Tenant};
+
+    let clock = ManualClock::at(1_000);
+    let store = MemoryRefStore::new().with_clock(clock.clock());
+    let fragment = "alpha one\nbravo two";
+    let id = kompressor_engine::refs::ref_for(fragment);
+    store
+        .put_many(
+            &Tenant::new(""),
+            &[(id, fragment.to_string())],
+            &PutMeta::new(kompressor_engine::types::Kind::Text).with_ttl(10),
+        )
+        .unwrap();
+    clock.advance(3_600);
+
+    let (sink, events) = kompressor_stats::writer::capturing_sink(64);
+    let core = AppCore::new(Config::default(), Arc::new(store), sink);
+    let retriever = Retriever::new(
+        Arc::new(core),
+        Identity::anonymous(),
+        "req-1".into(),
+        "openai_chat".into(),
+        None,
+        std::sync::Arc::new(crate::prefixcache::PrefixTracker::new(
+            std::time::Duration::ZERO,
+        )),
+        Some(1),
+    );
+
+    let measured = retriever.measure(&call(json!({"ref": id.to_string()})));
+    let (payload, _) = retriever.commit(measured);
+    let parsed: Value = serde_json::from_str(&payload).unwrap();
+    assert_eq!(parsed["found"], false);
+    assert_eq!(parsed["expired"], true);
+
+    let filed: Vec<_> = events
+        .drain()
+        .into_iter()
+        .filter_map(|event| match event {
+            kompressor_stats::events::Event::Retrieval(e) => Some(e),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(filed.len(), 1, "one filing for the one read");
+    assert!(filed[0].expired, "filed as expired, not as a plain miss");
+    assert!(!filed[0].found);
+}
+
 #[test]
 fn the_budget_is_spent_by_either_rounds_or_tokens() {
     let mut rounds = Budget::new(2, 10_000);
