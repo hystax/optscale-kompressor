@@ -75,8 +75,66 @@ impl AppCore {
             return Retrieved::miss();
         };
 
-        let lookup = self.refs.get(&identity.tenant, &id, true);
-        let result = match lookup {
+        let result = self.read(identity, &id, range, true);
+
+        self.record_retrieval(identity, handle, &result, request, surface, time_ms, status);
+        result
+    }
+
+    /// File a retrieval whose answer was already read by [`AppCore::preview`]
+    /// and accepted by the budget. Records exactly the result that was built
+    /// and delivered, so a store that expires or evicts between the two steps
+    /// cannot make a delivered fragment read as a miss, and an expired one,
+    /// which `preview` deletes as it reads, is filed once as expired. A hit
+    /// also refreshes its retention; that refresh is best-effort.
+    pub fn file_retrieval(
+        &self,
+        identity: &Identity,
+        handle: &str,
+        result: &Retrieved,
+        request: &RequestInfo<'_>,
+        surface: Surface,
+        range_status: Option<crate::retrieve::RangeParse>,
+    ) {
+        let time_ms = now_ms();
+        if result.found
+            && let Some(id) = kompressor_engine::RefId::parse(handle)
+        {
+            let _ = self.refs.get(&identity.tenant, &id, true);
+        }
+        let status = range_status.map(crate::retrieve::RangeParse::as_str);
+        self.record_retrieval(identity, handle, result, request, surface, time_ms, status);
+    }
+
+    /// [`AppCore::retrieve_as`] without its side effects: the fragment is read
+    /// without refreshing its retention and nothing is filed. Used to measure a
+    /// candidate answer before the budget decides whether it is delivered; the
+    /// result is then filed with [`AppCore::file_retrieval`], not read again.
+    pub fn preview(
+        &self,
+        identity: &Identity,
+        handle: &str,
+        range: Option<&RetrieveRange>,
+    ) -> Retrieved {
+        let Some(id) = kompressor_engine::RefId::parse(handle) else {
+            return Retrieved::miss();
+        };
+        self.read(identity, &id, range, false)
+    }
+
+    /// The store's answer for `id`, sliced to `range`. `touch` says whether a
+    /// hit restarts its idle window: [`AppCore::retrieve_as`] does, and
+    /// [`AppCore::preview`] does not. A store error is logged and read as a
+    /// miss, so a locked or corrupt store shows up in the logs rather than as
+    /// ordinary misses.
+    fn read(
+        &self,
+        identity: &Identity,
+        id: &RefId,
+        range: Option<&RetrieveRange>,
+        touch: bool,
+    ) -> Retrieved {
+        match self.refs.get(&identity.tenant, id, touch) {
             Ok(Lookup::Hit(record)) => slice(
                 &record.fragment,
                 range,
@@ -90,10 +148,7 @@ impl AppCore {
                 tracing::warn!(%error, "ref store read failed; reporting a miss");
                 Retrieved::miss()
             }
-        };
-
-        self.record_retrieval(identity, handle, &result, request, surface, time_ms, status);
-        result
+        }
     }
 
     /// Retain and verify fragments before publishing their handles.

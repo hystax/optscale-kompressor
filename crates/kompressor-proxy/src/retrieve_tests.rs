@@ -1,5 +1,6 @@
 use super::*;
 use kompressor_core::Config;
+use kompressor_store::ManualClock;
 use kompressor_store::memory::MemoryRefStore;
 
 pub(crate) fn retriever() -> Retriever {
@@ -303,6 +304,163 @@ fn a_refusal_with_no_readable_handle_is_still_filed() {
     assert_eq!(filed.len(), 1);
     assert!(filed[0].withheld);
     assert_eq!(filed[0].reference, "");
+}
+
+/// An answer the budget rejects is measured, refused, and filed once as a
+/// refusal. Measuring it must not also file a successful retrieval, which
+/// would inflate the hit count and, through the prefix tracker, could
+/// promote a fragment the model never received.
+#[test]
+fn a_measured_answer_the_budget_refuses_is_filed_only_as_a_refusal() {
+    let (retriever, events, handle) = holding_lines(200);
+    let tokens = retriever.measure(&call(json!({"ref": handle}))).tokens();
+    assert!(
+        tokens > 1,
+        "the fragment is larger than a one-token allowance"
+    );
+    retriever.refuse(&call(json!({"ref": handle})));
+
+    let filed: Vec<_> = events
+        .drain()
+        .into_iter()
+        .filter_map(|event| match event {
+            kompressor_stats::events::Event::Retrieval(e) => Some(e),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(filed.len(), 1, "one refusal and no delivered retrieval");
+    assert!(filed[0].withheld);
+    assert!(!filed[0].found, "a refused answer must not read as a hit");
+}
+
+/// A fragment that has expired is read once, so it is filed once, as
+/// expired, and the model is told the same. Measuring and filing used to
+/// read it twice: the first read deleted it, and the second found nothing
+/// and filed a plain miss.
+#[test]
+fn an_expired_fragment_is_filed_once_as_expired() {
+    use kompressor_store::types::{PutMeta, RefStore, Tenant};
+
+    let clock = ManualClock::at(1_000);
+    let store = MemoryRefStore::new().with_clock(clock.clock());
+    let fragment = "alpha one\nbravo two";
+    let id = kompressor_engine::refs::ref_for(fragment);
+    store
+        .put_many(
+            &Tenant::new(""),
+            &[(id, fragment.to_string())],
+            &PutMeta::new(kompressor_engine::types::Kind::Text).with_ttl(10),
+        )
+        .unwrap();
+    clock.advance(3_600);
+
+    let (sink, events) = kompressor_stats::writer::capturing_sink(64);
+    let core = AppCore::new(Config::default(), Arc::new(store), sink);
+    let retriever = Retriever::new(
+        Arc::new(core),
+        Identity::anonymous(),
+        "req-1".into(),
+        "openai_chat".into(),
+        None,
+        std::sync::Arc::new(crate::prefixcache::PrefixTracker::new(
+            std::time::Duration::ZERO,
+        )),
+        Some(1),
+    );
+
+    let measured = retriever.measure(&call(json!({"ref": id.to_string()})));
+    let (payload, _) = retriever.commit(measured);
+    let parsed: Value = serde_json::from_str(&payload).unwrap();
+    assert_eq!(parsed["found"], false);
+    assert_eq!(parsed["expired"], true);
+
+    let filed: Vec<_> = events
+        .drain()
+        .into_iter()
+        .filter_map(|event| match event {
+            kompressor_stats::events::Event::Retrieval(e) => Some(e),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(filed.len(), 1, "one filing for the one read");
+    assert!(filed[0].expired, "filed as expired, not as a plain miss");
+    assert!(!filed[0].found);
+}
+
+/// A fragment with a 100-second idle window, read at `t = 1090` (90 seconds
+/// in), and the core and retriever that read it. The store is shared with the
+/// core so the test can ask whether the fragment is still there, through
+/// `peek`, which reads without touching the idle window.
+fn idle_window_fixture() -> (Retriever, Arc<AppCore>, ManualClock, String) {
+    use kompressor_store::types::{PutMeta, RefStore, Tenant};
+
+    let clock = ManualClock::at(1_000);
+    let store = MemoryRefStore::new().with_clock(clock.clock());
+    let fragment = "alpha one\nbravo two";
+    let id = kompressor_engine::refs::ref_for(fragment);
+    store
+        .put_many(
+            &Tenant::new(""),
+            &[(id, fragment.to_string())],
+            &PutMeta::new(kompressor_engine::types::Kind::Text).with_ttl(100),
+        )
+        .unwrap();
+    clock.advance(90);
+
+    let core = Arc::new(AppCore::new(
+        Config::default(),
+        Arc::new(store),
+        kompressor_stats::writer::null_sink(),
+    ));
+    let retriever = Retriever::new(
+        core.clone(),
+        Identity::anonymous(),
+        "req-1".into(),
+        "openai_chat".into(),
+        None,
+        std::sync::Arc::new(crate::prefixcache::PrefixTracker::new(
+            std::time::Duration::ZERO,
+        )),
+        Some(1),
+    );
+    (retriever, core, clock, id.to_string())
+}
+
+/// Committing an answer files a retrieval, and that retrieval restarts the
+/// idle window. Measured 90 seconds into a 100-second window, the fragment
+/// must still be there at `t = 1180`, past the original deadline of 1100.
+#[test]
+fn committing_an_answer_restarts_its_idle_window() {
+    let (retriever, core, clock, handle) = idle_window_fixture();
+    let measured = retriever.measure(&call(json!({"ref": handle})));
+    let (payload, _) = retriever.commit(measured);
+    assert_eq!(
+        serde_json::from_str::<Value>(&payload).unwrap()["found"],
+        true
+    );
+
+    clock.advance(90);
+    let id = kompressor_engine::RefId::parse(&handle).unwrap();
+    assert!(
+        core.peek(&Identity::anonymous(), &id).is_some(),
+        "the commit refreshed the idle window, so the fragment survives its original deadline"
+    );
+}
+
+/// Refusing a measured answer files nothing, so it must not extend the idle
+/// window either: the fragment expires at its original deadline.
+#[test]
+fn refusing_an_answer_does_not_restart_its_idle_window() {
+    let (retriever, core, clock, handle) = idle_window_fixture();
+    let _ = retriever.measure(&call(json!({"ref": handle})));
+    retriever.refuse(&call(json!({"ref": handle})));
+
+    clock.advance(90);
+    let id = kompressor_engine::RefId::parse(&handle).unwrap();
+    assert!(
+        core.peek(&Identity::anonymous(), &id).is_none(),
+        "a refusal does not touch the fragment, so it expires at its original deadline"
+    );
 }
 
 #[test]
